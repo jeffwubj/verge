@@ -88,12 +88,22 @@ public struct GameHUDView: View {
             .opacity(hud.phase == .paused ? 0.35 : 1.0)
             .allowsHitTesting(hud.phase == .playing)
 
-            // Top-center celebrations: milestone banner, with "+N" popups just beneath it.
-            // Drawn above the HUD row; the banner is short-lived and never hit-testable.
+            // Top-center celebrations: milestone banner, with "+N" popups just beneath it,
+            // plus the transient district transition pill when no milestone banner occupies the slot.
+            // Drawn above the HUD row; none of these layers are hit-testable.
             if hud.phase == .playing {
                 celebrationOverlay
                     .padding(.top, 50)
                     .frame(maxHeight: .infinity, alignment: .top)
+
+                if let district = hud.districtBanner, !district.isEmpty, hud.milestoneBanner == nil {
+                    districtBannerPill(title: district)
+                        .id(hud.districtBannerID)
+                        .padding(.top, hud.missionToast == nil ? 50 : 82)
+                        .frame(maxHeight: .infinity, alignment: .top)
+                        .transition(.move(edge: .top).combined(with: .opacity))
+                        .allowsHitTesting(false)
+                }
             }
 
             // Pause modal card
@@ -103,6 +113,8 @@ public struct GameHUDView: View {
             }
         }
         .animation(.spring(response: 0.26, dampingFraction: 0.82), value: hud.phase)
+        .animation(.spring(response: 0.30, dampingFraction: 0.82), value: hud.districtBanner)
+        .animation(.spring(response: 0.30, dampingFraction: 0.82), value: hud.districtBannerID)
         .onChange(of: hud.calloutID) { _, _ in
             showCalloutToast()
         }
@@ -143,6 +155,35 @@ public struct GameHUDView: View {
             }
         }
         .frame(maxWidth: .infinity)
+        .allowsHitTesting(false)
+    }
+
+    private func districtBannerPill(title: String) -> some View {
+        let cityAccent = Color(hex: hud.selectedCity.profile.skyAccentHex)
+        return HStack(spacing: 6) {
+            Image(systemName: "mappin.and.ellipse")
+                .font(.system(size: 11, weight: .bold))
+                .foregroundStyle(cityAccent)
+            Text(title)
+                .font(.system(size: 12, weight: .heavy, design: .rounded))
+                .tracking(0.4)
+                .foregroundStyle(.white.opacity(0.96))
+                .lineLimit(1)
+                .minimumScaleFactor(0.8)
+        }
+        .padding(.horizontal, 13)
+        .padding(.vertical, 5)
+        .background(
+            Capsule()
+                .fill(.ultraThinMaterial)
+                .overlay(Capsule().fill(palette.hudBgColor.opacity(0.76)))
+        )
+        .overlay(
+            Capsule()
+                .stroke(cityAccent.opacity(0.62), lineWidth: 1.0)
+        )
+        .shadow(color: cityAccent.opacity(0.28), radius: 8, x: 0, y: 2)
+        .shadow(color: .black.opacity(0.28), radius: 4, x: 0, y: 1)
         .allowsHitTesting(false)
     }
 

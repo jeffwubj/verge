@@ -339,6 +339,10 @@ public final class HUDState {
     public var scorePopup: ScorePopup?
     /// Milestone banner on screen; nil when none.
     public var milestoneBanner: MilestoneBanner?
+    /// Transient district transition banner label (e.g. "胡同早高峰"); nil when hidden.
+    public var districtBanner: String? = nil
+    /// Bumped whenever a district banner is shown so the HUD restarts its transition.
+    public var districtBannerID: Int = 0
 
     /// Awards inside this window merge into one popup so rapid combos read as a single number.
     private static let scorePopupMergeWindow: TimeInterval = 0.45
@@ -439,6 +443,11 @@ public final class HUDState {
         }
     }
 
+    public func showDistrictBanner(_ title: String) {
+        districtBanner = title
+        districtBannerID &+= 1
+    }
+
     public func showCoachCue(_ cue: CoachCue, slideStartHint: Bool = false) {
         coachCue = cue
         coachSlideStartHint = cue == .slide && slideStartHint
@@ -511,6 +520,7 @@ public final class HUDState {
         showSlideTipOnGameOver = false
         scorePopup = nil
         milestoneBanner = nil
+        districtBanner = nil
         lastScorePopupTime = 0
     }
 

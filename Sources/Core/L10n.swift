@@ -861,6 +861,47 @@ public enum L10n {
         }
     }
 
+    // MARK: - Districts
+
+    public static func districtTitle(key: String) -> String {
+        switch key {
+        case "bj_hutong":
+            return pick(zh: "胡同早高峰", ja: "胡同の朝ラッシュ", ko: "후퉁 아침 러시", en: "Hutong Morning", fr: "Matin dans les hutongs", es: "Mañana en el hutong")
+        case "bj_ring2":
+            return pick(zh: "二环车潮", ja: "第二環状線ラッシュ", ko: "2환순환도로 정체", en: "2nd Ring Traffic", fr: "Trafic du 2e périph'", es: "Tráfico del 2.º anillo")
+        case "bj_cbd":
+            return pick(zh: "国贸 CBD", ja: "国貿 CBD", ko: "궈마오 CBD", en: "Guomao CBD", fr: "CBD de Guomao", es: "CBD de Guomao")
+        case "bj_changan":
+            return pick(zh: "深夜长安街", ja: "深夜の長安街", ko: "심야의 창안제", en: "Midnight Avenue", fr: "Avenue de minuit", es: "Avenida de medianoche")
+        case "bkk_traffic":
+            return pick(zh: "素坤逸大堵车", ja: "スクンビット大渋滞", ko: "수쿰빗 대정체", en: "Sukhumvit Gridlock", fr: "Embouteillage Sukhumvit", es: "Atasco en Sukhumvit")
+        case "bkk_bts":
+            return pick(zh: "BTS 轻轨高架", ja: "BTS 高架鉄道", ko: "BTS 고가철도", en: "BTS Skytrain", fr: "Skytrain BTS", es: "Skytrain BTS")
+        case "bkk_market":
+            return pick(zh: "霓虹夜市", ja: "ネオン夜市", ko: "네온 야시장", en: "Neon Night Market", fr: "Marché nocturne néon", es: "Mercado nocturno neón")
+        case "bkk_river":
+            return pick(zh: "湄南河畔天灯", ja: "チャオプラヤー川ランタン", ko: "짜오프라야 강 등불", en: "River Lantern Run", fr: "Lanternes sur le fleuve", es: "Faroles junto al río")
+        case "ny_brownstone":
+            return pick(zh: "格林威治红砖", ja: "グリニッジのレンガ街", ko: "그리니치 벽돌 골목", en: "Brownstone Alley", fr: "Ruelle en grès brun", es: "Callejón brownstone")
+        case "ny_bridge":
+            return pick(zh: "黄车堵桥", ja: "イエローキャブ渋滞橋", ko: "옐로캡 정체 다리", en: "Yellow Cab Jam", fr: "Bouchon de taxis jaunes", es: "Atasco de taxis amarillos")
+        case "ny_times":
+            return pick(zh: "时代广场", ja: "タイムズスクエア", ko: "타임스 스퀘어", en: "Times Square", fr: "Times Square", es: "Times Square")
+        case "ny_spire":
+            return pick(zh: "曼哈顿尖塔", ja: "ミッドタウンの尖塔", ko: "미드타운 첨탑", en: "Midtown Spires", fr: "Flèches de Midtown", es: "Agujas de Midtown")
+        case "generic_downtown":
+            return pick(zh: "市中心街区", ja: "ダウンタウン", ko: "도심 거리", en: "Downtown", fr: "Centre-ville", es: "Centro urbano")
+        case "generic_traffic":
+            return pick(zh: "晚高峰高架", ja: "夕ラッシュ高架", ko: "퇴근길 고가도로", en: "Rush Overpass", fr: "Viaduc de pointe", es: "Viaducto en hora pico")
+        case "generic_neon":
+            return pick(zh: "霓虹商业区", ja: "ネオン繁華街", ko: "네온 상업지구", en: "Neon District", fr: "Quartier néon", es: "Distrito neón")
+        case "generic_express":
+            return pick(zh: "极速天际线", ja: "スカイライン急行", ko: "스카이라인 익스프레스", en: "Skyline Express", fr: "Express skyline", es: "Expreso horizonte")
+        default:
+            return key
+        }
+    }
+
     // MARK: - Modifier Callouts
 
     public static var shieldSavedCallout: String {

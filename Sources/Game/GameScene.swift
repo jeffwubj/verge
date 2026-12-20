@@ -1,5 +1,8 @@
 import CoreGraphics
 import Foundation
+#if DEBUG
+import os
+#endif
 import SpriteKit
 import UIKit
 
@@ -76,6 +79,16 @@ public final class GameScene: SKScene {
     private var lastMissionUpdateDistance: Int = 0
     private var lastMissionUpdateCombo: Int = 0
 
+    #if DEBUG
+    private static let perfLog = Logger(subsystem: "com.jeffwubj.verge", category: "perf")
+    private let perfLabel = SKLabelNode(fontNamed: "Menlo-Bold")
+    private var perfFrames: Int = 0
+    private var perfWindowStart: TimeInterval = 0
+    private var perfMaxGapMs: Double = 0
+    private var perfLastCause: String = "ok"
+    private var perfLastDisplayTime: TimeInterval = 0
+    #endif
+
     // MARK: - Haptics
 
     private let lightHaptic = UIImpactFeedbackGenerator(style: .light)
@@ -134,6 +147,17 @@ public final class GameScene: SKScene {
         flashOverlay.size = CGSize(width: viewportSize.width * 1.4, height: viewportSize.height * 1.4)
         cameraNode.addChild(flashOverlay)
 
+        #if DEBUG
+        perfLabel.fontSize = 9.5
+        perfLabel.fontColor = UIColor(red: 0.25, green: 1.0, blue: 0.85, alpha: 0.92)
+        perfLabel.horizontalAlignmentMode = .center
+        perfLabel.verticalAlignmentMode = .bottom
+        perfLabel.position = CGPoint(x: 0, y: -viewportSize.height * 0.5 + 8)
+        perfLabel.zPosition = 200
+        perfLabel.text = "PERF: warming..."
+        cameraNode.addChild(perfLabel)
+        #endif
+
         levelBuilder = LevelBuilder(worldLayer: worldLayer, foregroundLayer: foregroundLayer, theme: palette)
 
         audio.setMuted(hud.isMuted)
@@ -180,6 +204,9 @@ public final class GameScene: SKScene {
             parallax?.resize(to: newSize)
             weather?.resize(to: newSize)
             flashOverlay.size = CGSize(width: newSize.width * 1.4, height: newSize.height * 1.4)
+            #if DEBUG
+            perfLabel.position = CGPoint(x: 0, y: -newSize.height * 0.5 + 8)
+            #endif
         }
     }
 
@@ -420,17 +447,42 @@ public final class GameScene: SKScene {
 
         let dt = min(max(rawDt, 0), 1.0 / 30.0)
 
+        #if DEBUG
+        perfFrames += 1
+        let gapMs = rawDt * 1000.0
+        if gapMs > perfMaxGapMs && rawDt < 0.25 {
+            perfMaxGapMs = gapMs
+        }
+        let nowWall = CACurrentMediaTime()
+        if perfWindowStart == 0 {
+            perfWindowStart = nowWall
+            perfLastDisplayTime = nowWall
+        }
+        #endif
+
         switch hud.phase {
         case .menu:
             updateMenuAttract(dt: dt)
         case .playing:
-            updatePlaying(dt: dt)
+            updatePlaying(dt: dt, rawGapMs: rawDt * 1000.0)
         case .paused:
             // Freeze simulation cleanly while paused.
             break
         case .gameOver:
             updateGameOverBackdrop(dt: dt)
         }
+
+        #if DEBUG
+        if nowWall - perfLastDisplayTime >= 0.5 {
+            let elapsed = max(0.001, nowWall - perfWindowStart)
+            let fps = Int((Double(perfFrames) / elapsed).rounded())
+            perfLabel.text = String(format: "%dfps | max %.0fms | %@ | n=%d", fps, perfMaxGapMs, perfLastCause, levelBuilder.chunks.count)
+            perfFrames = 0
+            perfWindowStart = nowWall
+            perfMaxGapMs = 0
+            perfLastDisplayTime = nowWall
+        }
+        #endif
     }
 
     // MARK: - Menu Live Attract Mode
@@ -483,17 +535,28 @@ public final class GameScene: SKScene {
 
     // MARK: - Active Gameplay Update
 
-    private func updatePlaying(dt: TimeInterval) {
+    private func updatePlaying(dt: TimeInterval, rawGapMs: Double) {
         let palette = hud.selectedTheme.palette
+
+        #if DEBUG
+        let tStart = CACurrentMediaTime()
+        let wasHitstop = hitstopTimer > 0
+        #endif
 
         // Decay screen flash & quake even during hitstop frames for crisp impact feel.
         updateCameraEffects(dt: dt)
         updateBeatAndMissionToasts(dt: dt)
+        #if DEBUG
+        let tAfterHud = CACurrentMediaTime()
+        #endif
         playerNode.trailSkin = hud.selectedTrailSkin
 
         if hitstopTimer > 0 {
             hitstopTimer = max(0, hitstopTimer - dt)
             applyCameraTransform()
+            #if DEBUG
+            perfLastCause = "hitstop"
+            #endif
             return
         }
 
@@ -537,6 +600,9 @@ public final class GameScene: SKScene {
             isNearTakeoffEdge: nearEdge
         )
         handlePlayerEvents(playerEvents)
+        #if DEBUG
+        let tAfterPhys = CACurrentMediaTime()
+        #endif
 
         // Update level set-pieces, windows, doves, recycling & lookahead.
         let camLeft = currentCameraX - (viewportSize.width * currentZoom) * 0.5
@@ -550,11 +616,17 @@ public final class GameScene: SKScene {
             cameraRightX: camRight
         )
         handleLevelEvents(levelEvents)
+        #if DEBUG
+        let tAfterBuild = CACurrentMediaTime()
+        #endif
 
         // Obstacle collisions & clean overhead slide rewards.
         if !controller.isDead {
             evaluateObstacles()
         }
+        #if DEBUG
+        let tAfterObs = CACurrentMediaTime()
+        #endif
 
         // Award distance score.
         if controller.distanceMeters > lastDistanceMeters {
@@ -569,11 +641,17 @@ public final class GameScene: SKScene {
         // Update camera target smoothly.
         updateCameraTracking(dt: dt)
         applyCameraTransform()
+        #if DEBUG
+        let tAfterPlayer = CACurrentMediaTime()
+        #endif
 
         // Update parallax & weather in camera space.
         let worldSpeed = controller.isDead ? 0 : controller.velocity.x
         parallax.update(dt: dt, cameraX: currentCameraX, cameraY: currentCameraY, worldSpeedX: worldSpeed)
         weather.update(dt: dt, worldSpeedX: worldSpeed, isDashing: controller.isDashing)
+        #if DEBUG
+        let tAfterBG = CACurrentMediaTime()
+        #endif
 
         // Delayed transition into gameOver card so fall/impact reads dramatically.
         if controller.isDead {
@@ -595,6 +673,26 @@ public final class GameScene: SKScene {
             hudSyncTimer = 0
             pushHUDStats(force: false)
         }
+
+        #if DEBUG
+        let hudMs = (tAfterHud - tStart) * 1000.0
+        let physMs = (tAfterPhys - tAfterHud) * 1000.0
+        let buildMs = (tAfterBuild - tAfterPhys) * 1000.0
+        let obsMs = (tAfterObs - tAfterBuild) * 1000.0
+        let playerMs = (tAfterPlayer - tAfterObs) * 1000.0
+        let bgMs = (tAfterBG - tAfterPlayer) * 1000.0
+        let totalCpuMs = (tAfterBG - tStart) * 1000.0
+        if rawGapMs > 14.0 || totalCpuMs > 6.0 {
+            let phases: [(String, Double)] = [
+                ("build", buildMs), ("bg", bgMs), ("player", playerMs),
+                ("phys", physMs), ("hud", hudMs), ("obs", obsMs)
+            ]
+            let top = phases.max(by: { $0.1 < $1.1 }) ?? ("gpu", 0)
+            let cause = totalCpuMs < 3.0 ? "gpu/sys" : String(format: "%@ %.1fms", top.0, top.1)
+            perfLastCause = wasHitstop ? "hitstop" : cause
+            Self.perfLog.notice("[HITCH] gap=\(rawGapMs, format: .fixed(precision: 1)) cpu=\(totalCpuMs, format: .fixed(precision: 1)) build=\(buildMs, format: .fixed(precision: 1)) bg=\(bgMs, format: .fixed(precision: 1)) player=\(playerMs, format: .fixed(precision: 1)) phys=\(physMs, format: .fixed(precision: 1)) hud=\(hudMs, format: .fixed(precision: 1)) obs=\(obsMs, format: .fixed(precision: 1)) chunks=\(self.levelBuilder.chunks.count) dist=\(self.controller.distanceMeters)")
+        }
+        #endif
     }
 
     private func updateGameOverBackdrop(dt: TimeInterval) {

@@ -1,16 +1,18 @@
 import SwiftUI
 
-/// The three one-thumb gestures the game understands.
+/// The four one-thumb gestures the game understands.
 public enum GestureCueKind: CaseIterable {
     case tap
     case swipeDown
     case swipeRight
+    case swipeUp
 
     var title: String {
         switch self {
         case .tap: return L10n.gestureJumpTitle
         case .swipeDown: return L10n.gestureSlideTitle
         case .swipeRight: return L10n.gestureDashTitle
+        case .swipeUp: return L10n.gestureFlightTitle
         }
     }
 
@@ -19,6 +21,7 @@ public enum GestureCueKind: CaseIterable {
         case .tap: return L10n.gestureJumpDetail
         case .swipeDown: return L10n.gestureSlideDetail
         case .swipeRight: return L10n.gestureDashDetail
+        case .swipeUp: return L10n.gestureFlightDetail
         }
     }
 
@@ -28,12 +31,13 @@ public enum GestureCueKind: CaseIterable {
         case .tap: return L10n.gestureJumpDetailShort
         case .swipeDown: return L10n.gestureSlideDetailShort
         case .swipeRight: return L10n.gestureDashDetailShort
+        case .swipeUp: return L10n.gestureFlightDetailShort
         }
     }
 }
 
 /// Looping animated touch dot that demonstrates a gesture: a pulsing dot for a tap,
-/// or a dot travelling down / right with a short fading trail for a swipe.
+/// or a dot travelling down / right / up with a short fading trail for a swipe.
 ///
 /// Purely decorative; callers keep it hit-test disabled so it never swallows a jump tap.
 public struct GestureCueDot: View {
@@ -78,13 +82,13 @@ public struct GestureCueDot: View {
                     .frame(width: dot, height: dot)
                     .scaleEffect(p < 0.18 ? 0.82 : 1.0)
 
-            case .swipeDown, .swipeRight:
+            case .swipeDown, .swipeRight, .swipeUp:
                 // Dot eases along the path during the first 60% of the loop, then rests.
                 let progress = CGFloat(min(1, phase / 0.6))
                 let eased = 1 - pow(1 - progress, 2)
                 let fade = phase > 0.8 ? (1 - phase) / 0.2 : 1
                 let dx: CGFloat = kind == .swipeRight ? 1 : 0
-                let dy: CGFloat = kind == .swipeDown ? 1 : 0
+                let dy: CGFloat = kind == .swipeDown ? 1 : (kind == .swipeUp ? -1 : 0)
                 let start = -travel * 0.5
 
                 // Trail: three ghost dots lagging behind the head.
@@ -104,7 +108,7 @@ public struct GestureCueDot: View {
                     .opacity(fade)
 
                 // Small arrow head at the end of the path.
-                Image(systemName: kind == .swipeDown ? "chevron.down" : "chevron.right")
+                Image(systemName: kind == .swipeDown ? "chevron.down" : (kind == .swipeUp ? "chevron.up" : "chevron.right"))
                     .font(.system(size: size * 0.22, weight: .black))
                     .foregroundStyle(tint.opacity(0.7))
                     .offset(x: dx * travel * 0.5, y: dy * travel * 0.5)
@@ -133,18 +137,20 @@ public struct GestureLegendChip: View {
                 Text(kind.title)
                     .font(.system(size: compact ? 9 : 10.5, weight: .black, design: .rounded))
                     .foregroundStyle(.white)
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.7)
                 Text(compact ? kind.shortDetail : kind.detail)
                     .font(.system(size: compact ? 8.5 : 9, weight: .medium, design: .rounded))
                     .foregroundStyle(.white.opacity(0.78))
                     .lineLimit(1)
-                    .minimumScaleFactor(0.75)
+                    .minimumScaleFactor(0.7)
             }
         }
         .allowsHitTesting(false)
     }
 }
 
-/// Row of the three gesture chips.
+/// Row of the four gesture chips.
 public struct GestureLegendRow: View {
     public var tint: Color = .white
     public var compact: Bool = false
@@ -155,11 +161,11 @@ public struct GestureLegendRow: View {
     }
 
     public var body: some View {
-        HStack(spacing: compact ? 10 : 14) {
+        HStack(spacing: compact ? 8 : 11) {
             ForEach(Array(GestureCueKind.allCases.enumerated()), id: \.offset) { index, kind in
                 if index > 0 {
                     Text("·")
-                        .font(.system(size: 11, weight: .bold))
+                        .font(.system(size: compact ? 9 : 11, weight: .bold))
                         .foregroundStyle(.white.opacity(0.4))
                 }
                 GestureLegendChip(kind: kind, tint: tint, compact: compact)

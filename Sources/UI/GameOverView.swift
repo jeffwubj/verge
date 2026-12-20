@@ -38,6 +38,7 @@ public struct GameOverView: View {
 
             VStack(spacing: 12) {
                 headerBlock
+                outfitRankRecap
                 statGrid
                 if hud.showSlideTipOnGameOver {
                     slideTipLine
@@ -159,6 +160,55 @@ public struct GameOverView: View {
             statTile(label: L10n.slides, value: "\(stats.slides)", unit: nil, highlight: false)
             statTile(label: L10n.dashes, value: "\(stats.dashes)", unit: nil, highlight: false)
         }
+    }
+
+    private var outfitRankRecap: some View {
+        let sharp = stats.outfitStage <= 1
+        return HStack(spacing: 8) {
+            HStack(spacing: 6) {
+                Image(systemName: sharp ? "sparkles" : "person.fill")
+                    .font(.system(size: 10, weight: .black))
+                Text(L10n.outfitRank(forStage: stats.outfitStage))
+                    .font(.system(size: 11, weight: .black, design: .rounded))
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.75)
+            }
+            .foregroundStyle(sharp ? accentForeground : .white.opacity(0.88))
+            .padding(.horizontal, 11)
+            .padding(.vertical, 5)
+            .background(
+                Capsule()
+                    .fill(sharp ? palette.accentColor : .white.opacity(0.10))
+            )
+            .overlay(
+                Capsule()
+                    .stroke(sharp ? palette.accentColor.opacity(0.7) : .white.opacity(0.18), lineWidth: 0.9)
+            )
+            .shadow(color: sharp ? palette.accentColor.opacity(0.35) : .clear, radius: 6, x: 0, y: 2)
+
+            if sharp {
+                Text(L10n.dignityBonus)
+                    .font(.system(size: 10, weight: .bold, design: .rounded))
+                    .foregroundStyle(palette.accentColor)
+                    .lineLimit(1)
+            }
+
+            if stats.flights > 0 {
+                HStack(spacing: 4) {
+                    Image(systemName: "paperplane.fill")
+                        .font(.system(size: 9, weight: .black))
+                    Text("\(L10n.statFlights) \(stats.flights)")
+                        .font(.system(size: 10, weight: .black, design: .rounded))
+                        .monospacedDigit()
+                }
+                .foregroundStyle(Color(red: 1.0, green: 0.85, blue: 0.25))
+                .padding(.horizontal, 9)
+                .padding(.vertical, 4)
+                .background(Capsule().fill(Color(red: 1.0, green: 0.85, blue: 0.25).opacity(0.16)))
+                .overlay(Capsule().stroke(Color(red: 1.0, green: 0.85, blue: 0.25).opacity(0.55), lineWidth: 0.8))
+            }
+        }
+        .allowsHitTesting(false)
     }
 
     private func statTile(label: String, value: String, unit: String?, highlight: Bool) -> some View {

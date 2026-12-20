@@ -516,10 +516,11 @@ public struct MenuOverlayView: View {
         }
     }
 
-    /// Animated one-thumb gesture legend: tap = jump, swipe down = slide, swipe right = dash.
+    /// Animated one-thumb gesture legend: tap, swipe down, swipe right, swipe up.
+    /// Four chips use the compact-friendly spacing in `GestureLegendRow` so landscape iPhones stay unclipped.
     private var controlLegend: some View {
         GestureLegendRow(tint: palette.accentColor)
-            .padding(.horizontal, 14)
+            .padding(.horizontal, 12)
             .padding(.vertical, 4)
             .background(Capsule().fill(Color.black.opacity(0.30)))
             .overlay(Capsule().stroke(.white.opacity(0.12), lineWidth: 0.7))

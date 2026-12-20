@@ -18,6 +18,7 @@ public final class PlayerNode: SKNode {
         case stumble(tier: Int)
         case slide
         case dash
+        case fly
     }
 
     private static let runFrames = Array(0...15)
@@ -56,6 +57,12 @@ public final class PlayerNode: SKNode {
     // MARK: - Nodes & State
 
     public let sprite: SKSpriteNode
+    private let flightOverlay: SKSpriteNode
+    private let flightFlame: SKSpriteNode
+    private let coatWingTexture: SKTexture
+    private let paperPlaneTexture: SKTexture
+    private let jetChairTexture: SKTexture
+    private let flameFrames: [SKTexture]
     public var trailSkin: TrailSkin = TrailSkin.loadSaved()
     /// Fired when the salaryman sheds office gear. Argument is the new outfit stage (`1...4`).
     public var onOutfitShed: ((Int) -> Void)?
@@ -70,16 +77,21 @@ public final class PlayerNode: SKNode {
     private var afterimageToggle: Bool = false
     private var afterimageStep: Int = 0
     private var slideSparkTimer: TimeInterval = 0
+    private var flightTrailTimer: TimeInterval = 0
+    private var flightFlameTimer: TimeInterval = 0
+    private var flightFlameIndex: Int = 0
     private var flipRemaining: TimeInterval = 0
     private var lastDoubleJumpCounter: Int = 0
     private var lastDashCounter: Int = 0
+    private var lastFlightCounter: Int = 0
     private var wasOnFloor: Bool = true
     private var hasSynced: Bool = false
 
     // MARK: - Initialization
 
     public override init() {
-        let allStages = (0...4).map { AssetManifest.shared.playerFrames(stage: $0) }
+        let assets = AssetManifest.shared
+        let allStages = (0...4).map { assets.playerFrames(stage: $0) }
         self.stageFrames = allStages
         let initialTexture = allStages.first?.first
         self.sprite = SKSpriteNode(
@@ -87,7 +99,25 @@ public final class PlayerNode: SKNode {
             color: .white,
             size: CGSize(width: 30, height: 30)
         )
+        self.coatWingTexture = assets.texture(named: "flight-coat-wing")
+        self.coatWingTexture.filteringMode = .nearest
+        self.paperPlaneTexture = assets.texture(named: "flight-paper-plane")
+        self.paperPlaneTexture.filteringMode = .nearest
+        self.jetChairTexture = assets.texture(named: "flight-jet-chair")
+        self.jetChairTexture.filteringMode = .nearest
+        let slicedFlames = assets.sliceHorizontalSheet(named: "flight-flame", frameWidth: 16, frameHeight: 14)
+        self.flameFrames = slicedFlames
+        self.flightOverlay = SKSpriteNode(texture: self.coatWingTexture, color: .white, size: CGSize(width: 36, height: 22))
+        self.flightFlame = SKSpriteNode(texture: slicedFlames.first, color: .white, size: CGSize(width: 16, height: 14))
         super.init()
+
+        flightOverlay.isHidden = true
+        flightOverlay.zPosition = -1
+        addChild(flightOverlay)
+
+        flightFlame.isHidden = true
+        flightFlame.zPosition = -0.5
+        addChild(flightFlame)
 
         sprite.texture?.filteringMode = .nearest
         sprite.position = Self.standingSpriteOffset
@@ -111,12 +141,24 @@ public final class PlayerNode: SKNode {
         afterimageToggle = false
         afterimageStep = 0
         slideSparkTimer = 0
+        flightTrailTimer = 0
+        flightFlameTimer = 0
+        flightFlameIndex = 0
         flipRemaining = 0
         lastDoubleJumpCounter = 0
         lastDashCounter = 0
+        lastFlightCounter = 0
         wasOnFloor = true
         hasSynced = false
         outfitStage = 0
+
+        flightOverlay.isHidden = true
+        flightOverlay.zRotation = 0
+        flightOverlay.xScale = 1.0
+        flightOverlay.yScale = 1.0
+        flightOverlay.alpha = 1.0
+        flightFlame.isHidden = true
+        flightFlame.alpha = 1.0
 
         sprite.xScale = 1.0
         sprite.yScale = 1.0
@@ -161,29 +203,15 @@ public final class PlayerNode: SKNode {
 
         if let forced = forcedOutfitStage {
             setOutfitStage(forced, animated: false)
-        } else if !controller.isDead {
-            let activeMotion = !controller.isOnFloor || controller.isStumbling || controller.isDashing
-            let targetStage: Int
-            if outfitStage < 1 && (distanceMeters >= 80 || (distanceMeters >= 45 && activeMotion)) {
-                targetStage = 1
-            } else if outfitStage < 2 && (distanceMeters >= 220 || (distanceMeters >= 180 && activeMotion)) {
-                targetStage = 2
-            } else if outfitStage < 3 && (distanceMeters >= 400 || (distanceMeters >= 360 && activeMotion)) {
-                targetStage = 3
-            } else if outfitStage < 4 && (distanceMeters >= 620 || (distanceMeters >= 580 && activeMotion)) {
-                targetStage = 4
-            } else {
-                targetStage = outfitStage
-            }
-            if targetStage > outfitStage {
-                setOutfitStage(targetStage, animated: true)
-            }
+        } else if controller.outfitStage != outfitStage {
+            setOutfitStage(controller.outfitStage, animated: controller.outfitStage > outfitStage && !controller.isDead)
         }
 
         if !hasSynced {
             hasSynced = true
             lastDoubleJumpCounter = controller.doubleJumpCounter
             lastDashCounter = controller.dashCounter
+            lastFlightCounter = controller.flightCounter
             wasOnFloor = controller.isOnFloor
         }
 
@@ -208,8 +236,22 @@ public final class PlayerNode: SKNode {
             }
         }
 
-        // Cancel flip when grounded or dashing.
-        if controller.isOnFloor || controller.isDashing {
+        // Detect flight start double-ring golden launch burst VFX.
+        if controller.flightCounter != lastFlightCounter {
+            lastFlightCounter = controller.flightCounter
+            flightTrailTimer = 0
+            flightFlameTimer = 0
+            if let parent {
+                let gold = UIColor(red: 1.0, green: 0.85, blue: 0.28, alpha: 1.0)
+                let white = UIColor(red: 1.0, green: 0.98, blue: 0.88, alpha: 1.0)
+                spawnJumpRing(at: position, in: parent, color: gold)
+                spawnJumpRing(at: CGPoint(x: position.x - 4, y: position.y - 3), in: parent, color: white)
+                spawnDustPuff(at: position, count: 14, in: parent, color: gold)
+            }
+        }
+
+        // Cancel flip when grounded, dashing, or flying.
+        if controller.isOnFloor || controller.isDashing || controller.isFlying {
             flipRemaining = 0
         }
 
@@ -240,43 +282,54 @@ public final class PlayerNode: SKNode {
         let frameIndex = frameIndexFor(state: currentState, elapsed: animTime)
         applyFrame(index: frameIndex)
 
-        // Apply pose, scale, rotation, and tint.
-        if controller.isDashing {
-            sprite.position = Self.standingSpriteOffset
-            sprite.xScale = 1.18
-            sprite.yScale = 0.92
-            sprite.zRotation = -0.08
-            sprite.color = theme.accent
-            sprite.colorBlendFactor = 0.72
-            sprite.alpha = 1.0
-        } else if controller.isSliding {
-            sprite.position = Self.slidingSpriteOffset
-            sprite.xScale = Self.slideScaleX
-            sprite.yScale = Self.slideScaleY
-            sprite.zRotation = Self.slideRotation
-            sprite.color = theme.accent
-            sprite.colorBlendFactor = 0.14
-            sprite.alpha = 1.0
-        } else {
-            sprite.position = Self.standingSpriteOffset
-            sprite.xScale = 1.0
-            sprite.yScale = 1.0
-            sprite.color = .white
-            sprite.colorBlendFactor = 0
-            sprite.alpha = controller.isDead ? 0.85 : 1.0
+        // Apply pose, scale, rotation, tint, and stage-specific flight overlays.
+        let invulnFlicker: CGFloat = (!controller.isDead && !controller.isFlying && controller.shedInvulnTimer > 0)
+            ? (sin(controller.shedInvulnTimer * 44.0) > 0 ? 0.55 : 1.0)
+            : 1.0
 
-            if flipRemaining > 0 {
-                flipRemaining = max(0, flipRemaining - safeDt)
-                let progress = CGFloat(1.0 - (flipRemaining / Self.flipDuration))
-                sprite.zRotation = -progress * .pi * 2.0
-            } else if controller.isFastFalling {
-                sprite.zRotation = -0.22
-                sprite.xScale = 0.90
-                sprite.yScale = 1.12
-            } else if controller.isDead {
-                sprite.zRotation += CGFloat(safeDt) * -6.5
+        if controller.isFlying {
+            updateFlightVisuals(controller: controller, dt: safeDt, theme: theme, parent: parent)
+        } else {
+            flightOverlay.isHidden = true
+            flightFlame.isHidden = true
+            flightTrailTimer = 0
+            if controller.isDashing {
+                sprite.position = Self.standingSpriteOffset
+                sprite.xScale = 1.18
+                sprite.yScale = 0.92
+                sprite.zRotation = -0.08
+                sprite.color = theme.accent
+                sprite.colorBlendFactor = 0.72
+                sprite.alpha = 1.0
+            } else if controller.isSliding {
+                sprite.position = Self.slidingSpriteOffset
+                sprite.xScale = Self.slideScaleX
+                sprite.yScale = Self.slideScaleY
+                sprite.zRotation = Self.slideRotation
+                sprite.color = theme.accent
+                sprite.colorBlendFactor = 0.14
+                sprite.alpha = invulnFlicker
             } else {
-                sprite.zRotation = 0
+                sprite.position = Self.standingSpriteOffset
+                sprite.xScale = 1.0
+                sprite.yScale = 1.0
+                sprite.color = .white
+                sprite.colorBlendFactor = 0
+                sprite.alpha = controller.isDead ? 0.85 : invulnFlicker
+
+                if flipRemaining > 0 {
+                    flipRemaining = max(0, flipRemaining - safeDt)
+                    let progress = CGFloat(1.0 - (flipRemaining / Self.flipDuration))
+                    sprite.zRotation = -progress * .pi * 2.0
+                } else if controller.isFastFalling {
+                    sprite.zRotation = -0.22
+                    sprite.xScale = 0.90
+                    sprite.yScale = 1.12
+                } else if controller.isDead {
+                    sprite.zRotation += CGFloat(safeDt) * -6.5
+                } else {
+                    sprite.zRotation = 0
+                }
             }
         }
 
@@ -385,6 +438,9 @@ public final class PlayerNode: SKNode {
     // MARK: - Private Animation Helpers
 
     private func resolvedState(for controller: PlayerController) -> AnimState {
+        if controller.isFlying {
+            return .fly
+        }
         if controller.isDashing {
             return .dash
         }
@@ -446,7 +502,219 @@ public final class PlayerNode: SKNode {
 
         case .dash:
             return Self.runFastFrames[Int(elapsed * 32.0) % Self.runFastFrames.count]
+
+        case .fly:
+            if outfitStage == 2 {
+                // Barefoot wind-kicking glide!
+                return Self.runFastFrames[Int(elapsed * 22.0) % Self.runFastFrames.count]
+            } else if outfitStage >= 3 {
+                // Riding giant paper plane / jet office chair.
+                return Self.jumpFrames[1]
+            }
+            return Self.jumpFrames[2]
         }
+    }
+
+    private func updateFlightVisuals(
+        controller: PlayerController,
+        dt: TimeInterval,
+        theme: ThemePalette,
+        parent: SKNode?
+    ) {
+        let gold = UIColor(red: 1.0, green: 0.86, blue: 0.30, alpha: 1.0)
+        let warnBlink: CGFloat = controller.isFlightWarning
+            ? (sin(controller.flightTimer * 28.0) > 0 ? 0.58 : 1.0)
+            : 1.0
+        let bob = CGFloat(sin(animTime * 9.0)) * 1.6
+
+        // Takeoff burst punch (0.0 -> 0.38s): dramatic squash-stretch + upward nose pitch!
+        let launchT = min(1.0, max(0.0, CGFloat(controller.flightElapsed / 0.38)))
+        let launchPop = launchT < 1.0 ? sin(launchT * .pi) : 0.0
+        // Smooth dynamic pitch responding to vertical steering (hold = nose up, release = nose down).
+        let steerTilt = max(-0.26, min(0.28, controller.velocity.y / 900.0))
+        // Wall-bump recoil wobble + bright flash.
+        let bumpActive = controller.flightWallBumpTimer > 0
+        let bumpJitter: CGFloat = bumpActive ? CGFloat(sin(controller.flightWallBumpTimer * 58.0)) * 2.4 : 0.0
+        let bumpAlpha: CGFloat = bumpActive ? (sin(controller.flightWallBumpTimer * 44.0) > 0 ? 0.62 : 1.0) : 1.0
+
+        // Advance exhaust flame animation.
+        if !flameFrames.isEmpty {
+            flightFlameTimer += dt
+            if flightFlameTimer >= 0.045 {
+                flightFlameTimer = 0
+                flightFlameIndex = (flightFlameIndex + 1) % flameFrames.count
+                flightFlame.texture = flameFrames[flightFlameIndex]
+            }
+        }
+
+        flightOverlay.isHidden = false
+        flightOverlay.alpha = warnBlink * bumpAlpha
+        sprite.alpha = warnBlink * bumpAlpha
+        if bumpActive {
+            sprite.color = UIColor(red: 1.0, green: 0.42, blue: 0.25, alpha: 1.0)
+            sprite.colorBlendFactor = 0.48
+        } else if controller.isFlightWarning {
+            sprite.color = UIColor(red: 1.0, green: 0.58, blue: 0.25, alpha: 1.0)
+            sprite.colorBlendFactor = 0.28
+        } else {
+            sprite.color = gold
+            sprite.colorBlendFactor = 0.14 + launchPop * 0.22
+        }
+
+        switch outfitStage {
+        case 0:
+            // Stage 0: Trench coat wing snaps wide open + briefcase boost flame!
+            let wingPop: CGFloat = launchT < 1.0 ? (0.55 + launchT * 0.45 + launchPop * 0.22) : 1.0
+            flightOverlay.texture = coatWingTexture
+            flightOverlay.size = CGSize(width: 40, height: 24)
+            flightOverlay.xScale = wingPop
+            flightOverlay.yScale = wingPop + CGFloat(sin(animTime * 11.0)) * 0.06
+            flightOverlay.position = CGPoint(x: -5 + bumpJitter, y: 11 + bob)
+            flightOverlay.zRotation = -0.10 + steerTilt + launchPop * 0.22
+            flightOverlay.zPosition = -1
+
+            flightFlame.isHidden = flameFrames.isEmpty
+            let fScale: CGFloat = 1.0 + launchPop * 0.45
+            flightFlame.size = CGSize(width: 18 * fScale, height: 14 * fScale)
+            flightFlame.position = CGPoint(x: -14 + bumpJitter, y: 4 + bob)
+            flightFlame.zRotation = steerTilt * 0.7
+            flightFlame.alpha = 0.94 * warnBlink
+
+            sprite.position = CGPoint(x: 2 + bumpJitter, y: 8 + bob)
+            sprite.xScale = 1.06 + launchPop * 0.20
+            sprite.yScale = 0.96 - launchPop * 0.12
+            sprite.zRotation = -0.34 + steerTilt + launchPop * 0.20
+
+        case 1:
+            // Stage 1: Wingsuit trench coat glide (no briefcase).
+            let wingPop: CGFloat = launchT < 1.0 ? (0.55 + launchT * 0.45 + launchPop * 0.24) : 1.0
+            flightOverlay.texture = coatWingTexture
+            flightOverlay.size = CGSize(width: 44, height: 25)
+            flightOverlay.xScale = wingPop
+            flightOverlay.yScale = wingPop + CGFloat(sin(animTime * 10.0)) * 0.08
+            flightOverlay.position = CGPoint(x: -3 + bumpJitter, y: 12 + bob)
+            flightOverlay.zRotation = -0.06 + steerTilt + launchPop * 0.20
+            flightOverlay.zPosition = -1
+            flightFlame.isHidden = true
+
+            sprite.position = CGPoint(x: 1 + bumpJitter, y: 8 + bob)
+            sprite.xScale = 1.04 + launchPop * 0.18
+            sprite.yScale = 0.98 - launchPop * 0.10
+            sprite.zRotation = -0.28 + steerTilt + launchPop * 0.18
+
+        case 2:
+            // Stage 2: Barefoot coat glider frantically kicking air rings!
+            let wingPop: CGFloat = launchT < 1.0 ? (0.55 + launchT * 0.45 + launchPop * 0.20) : 1.0
+            flightOverlay.texture = coatWingTexture
+            flightOverlay.size = CGSize(width: 42, height: 24)
+            flightOverlay.xScale = wingPop
+            flightOverlay.yScale = wingPop + CGFloat(sin(animTime * 14.0)) * 0.10
+            flightOverlay.position = CGPoint(x: -4 + bumpJitter, y: 12 + bob)
+            flightOverlay.zRotation = 0.04 + steerTilt
+            flightOverlay.zPosition = -1
+            flightFlame.isHidden = true
+
+            sprite.position = CGPoint(x: bumpJitter, y: 7 + bob)
+            sprite.xScale = 1.0 + launchPop * 0.14
+            sprite.yScale = 1.0 - launchPop * 0.08
+            sprite.zRotation = -0.14 + steerTilt
+
+        case 3:
+            // Stage 3: Giant folded A4 paper plane swoops in from below with pitch-up!
+            let swoopY: CGFloat = (1.0 - launchT) * -14.0
+            flightOverlay.texture = paperPlaneTexture
+            flightOverlay.size = CGSize(width: 44, height: 26)
+            flightOverlay.xScale = -(1.0 + launchPop * 0.16)
+            flightOverlay.yScale = 1.0 + launchPop * 0.12
+            flightOverlay.position = CGPoint(x: 2 + bumpJitter, y: -3 + bob + swoopY)
+            flightOverlay.zRotation = 0.06 + steerTilt + launchPop * 0.24 + CGFloat(sin(animTime * 7.0)) * 0.04
+            flightOverlay.zPosition = -1
+            flightFlame.isHidden = true
+
+            sprite.position = CGPoint(x: bumpJitter, y: 12 + bob + swoopY * 0.4)
+            sprite.xScale = 1.0 + launchPop * 0.14
+            sprite.yScale = 1.0 - launchPop * 0.08
+            sprite.zRotation = -0.06 + steerTilt * 0.7
+
+        default:
+            // Stage 4: Jet-powered spinning office chair pops a wheelie on ignition!
+            let wheelie: CGFloat = launchPop * 0.34
+            flightOverlay.texture = jetChairTexture
+            flightOverlay.size = CGSize(width: 36, height: 28)
+            flightOverlay.xScale = 1.0 + launchPop * 0.12
+            flightOverlay.yScale = 1.0 + launchPop * 0.08
+            flightOverlay.position = CGPoint(x: -1 + bumpJitter, y: -4 + bob)
+            flightOverlay.zRotation = -0.12 + steerTilt + wheelie
+            flightOverlay.zPosition = -0.8
+
+            flightFlame.isHidden = flameFrames.isEmpty
+            let fScale: CGFloat = 1.0 + launchPop * 0.65
+            flightFlame.size = CGSize(width: 24 * fScale, height: 18 * fScale)
+            flightFlame.position = CGPoint(x: -20 + bumpJitter - launchPop * 4, y: -9 + bob)
+            flightFlame.zRotation = 0.06 + steerTilt + wheelie * 0.6
+            flightFlame.alpha = 1.0 * warnBlink
+
+            sprite.position = CGPoint(x: 2 + bumpJitter, y: 11 + bob)
+            sprite.xScale = 1.02 + launchPop * 0.16
+            sprite.yScale = 1.02 - launchPop * 0.10
+            sprite.zRotation = -0.10 + steerTilt + wheelie * 0.6
+        }
+
+        // Stage-flavored flight trail particles + speed lines.
+        guard let parent else { return }
+        flightTrailTimer += dt
+        let interval: TimeInterval = (outfitStage == 4 || outfitStage == 0) ? 0.04 : 0.058
+        if flightTrailTimer >= interval {
+            flightTrailTimer = 0
+            // Crisp horizontal speed streak behind the runner for exhilarating motion feel.
+            spawnFlightSpeedLine(near: position, in: parent, color: gold)
+            switch outfitStage {
+            case 0:
+                let p = CGPoint(x: position.x - 16, y: position.y + 4 + bob)
+                spawnSlideSpark(at: p, in: parent, color: gold)
+                if Bool.random() { spawnFlightPaper(at: p, in: parent) }
+            case 1:
+                let p = CGPoint(x: position.x - 18, y: position.y + 8 + bob)
+                spawnSlideSpark(at: p, in: parent, color: UIColor(red: 1.0, green: 0.68, blue: 0.25, alpha: 0.95))
+            case 2:
+                let feet = CGPoint(x: position.x - 10, y: position.y - 4 + bob)
+                spawnDustPuff(at: feet, count: 2, in: parent, color: UIColor(white: 0.98, alpha: 0.82))
+            case 3:
+                let tail = CGPoint(x: position.x - 18, y: position.y - 2 + bob)
+                spawnFlightPaper(at: tail, in: parent)
+            default:
+                let nozzle = CGPoint(x: position.x - 24, y: position.y - 9 + bob)
+                spawnSlideSpark(at: nozzle, in: parent, color: theme.secondaryAccent)
+                spawnSlideSpark(at: nozzle, in: parent, color: gold)
+            }
+        }
+    }
+
+    private func spawnFlightSpeedLine(near origin: CGPoint, in parent: SKNode, color: UIColor) {
+        let len = CGFloat.random(in: 22...54)
+        let line = SKSpriteNode(color: color.withAlphaComponent(CGFloat.random(in: 0.25...0.52)), size: CGSize(width: len, height: 1.4))
+        line.position = CGPoint(
+            x: origin.x + CGFloat.random(in: -10...22),
+            y: origin.y + CGFloat.random(in: -22...22)
+        )
+        line.zPosition = zPosition - 2
+        parent.addChild(line)
+        let move = SKAction.moveBy(x: -CGFloat.random(in: 85...150), y: 0, duration: 0.24)
+        line.run(.sequence([.group([move, .fadeOut(withDuration: 0.24)]), .removeFromParent()]))
+    }
+
+    private func spawnFlightPaper(at origin: CGPoint, in parent: SKNode) {
+        let tex = AssetManifest.shared.texture(named: "shed-paper")
+        tex.filteringMode = .nearest
+        let node = SKSpriteNode(texture: tex, size: CGSize(width: 8, height: 6))
+        node.position = CGPoint(x: origin.x, y: origin.y + CGFloat.random(in: -5...5))
+        node.zPosition = zPosition - 1
+        node.alpha = 0.92
+        parent.addChild(node)
+        let move = SKAction.moveBy(x: CGFloat.random(in: -62 ... -34), y: CGFloat.random(in: -18...14), duration: 0.55)
+        move.timingMode = .easeOut
+        let spin = SKAction.rotate(byAngle: CGFloat.random(in: -5...5), duration: 0.55)
+        node.run(.sequence([.group([move, spin, .fadeOut(withDuration: 0.55)]), .removeFromParent()]))
     }
 
     private func applyFrame(index: Int, force: Bool = false) {

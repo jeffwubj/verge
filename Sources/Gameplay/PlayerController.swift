@@ -15,19 +15,22 @@ public struct PlayerInput: Equatable {
     public var slideHeld: Bool
     public var slideJustPressed: Bool
     public var dashJustPressed: Bool
+    public var flightJustPressed: Bool
 
     public init(
         jumpHeld: Bool = false,
         jumpJustPressed: Bool = false,
         slideHeld: Bool = false,
         slideJustPressed: Bool = false,
-        dashJustPressed: Bool = false
+        dashJustPressed: Bool = false,
+        flightJustPressed: Bool = false
     ) {
         self.jumpHeld = jumpHeld
         self.jumpJustPressed = jumpJustPressed
         self.slideHeld = slideHeld
         self.slideJustPressed = slideJustPressed
         self.dashJustPressed = dashJustPressed
+        self.flightJustPressed = flightJustPressed
     }
 }
 
@@ -41,6 +44,10 @@ public enum PlayerEvent: Equatable {
     case slideEnded
     case dashStarted
     case smashedObstacle
+    case flightStarted
+    case flightEnded
+    case flightWallBump
+    case outfitShed(stage: Int)
     case died(reason: DeathReason)
 }
 
@@ -93,6 +100,7 @@ public final class PlayerController {
     public private(set) var isSliding: Bool = false
     public private(set) var isFastFalling: Bool = false
     public private(set) var isDashing: Bool = false
+    public private(set) var isFlying: Bool = false
     public private(set) var isStumbling: Bool = false
     public private(set) var isDead: Bool = false
     /// Set by the scene when the runner is on a crane surface to switch footstep SFX.
@@ -118,6 +126,17 @@ public final class PlayerController {
     public private(set) var lastJumpWasPerfect: Bool = false
     public private(set) var startX: CGFloat = 0
 
+    public private(set) var flightTimer: TimeInterval = 0
+    public private(set) var flightElapsed: TimeInterval = 0
+    public private(set) var flightCounter: Int = 0
+    public private(set) var flightGlideTimer: TimeInterval = 0
+    public private(set) var flightWallBumpTimer: TimeInterval = 0
+    public var isFlightWarning: Bool { isFlying && flightTimer <= GameConfig.flightWarningDuration }
+    public private(set) var outfitStage: Int = 0
+    public private(set) var shedInvulnTimer: TimeInterval = 0
+    public var isDashReady: Bool { energy >= GameConfig.dashMinEnergy }
+    public var isFlightReady: Bool { energy >= GameConfig.flightMinEnergy }
+
     /// Animation/SFX speed tier matching original Canabalt thresholds (`1...4`).
     public var speedTier: Int {
         if velocity.x < 150 { return 1 }
@@ -133,6 +152,8 @@ public final class PlayerController {
     private var maxFallTimer: TimeInterval = 0
     private var footstepTimer: TimeInterval = 0
     private var dashBaseVelocityX: CGFloat = 0
+    private var flightBaseVelocityX: CGFloat = 0
+    private var flightWallBumpCooldown: TimeInterval = 0
     private var coyotePerfectEligible: Bool = false
 
     // MARK: - Initialization & Reset
@@ -151,6 +172,7 @@ public final class PlayerController {
         isSliding = false
         isFastFalling = false
         isDashing = false
+        isFlying = false
         isStumbling = false
         isDead = false
         onCrane = false
@@ -172,11 +194,21 @@ public final class PlayerController {
         dashCounter = 0
         lastJumpWasPerfect = false
 
+        flightTimer = 0
+        flightCounter = 0
+        flightGlideTimer = 0
+        flightWallBumpTimer = 0
+        flightWallBumpCooldown = 0
+        outfitStage = 0
+        shedInvulnTimer = 0
+        flightElapsed = 0
+
         slideCooldownTimer = 0
         dashHangTimer = 0
         maxFallTimer = 0
         footstepTimer = 0
         dashBaseVelocityX = GameConfig.initialVelocityX
+        flightBaseVelocityX = GameConfig.initialVelocityX
         coyotePerfectEligible = false
     }
 
@@ -209,8 +241,10 @@ public final class PlayerController {
             return events
         }
 
+        let dashBoost = (isDashing || isFlying) ? 0 : GameConfig.dashSpeedBoost * (input.dashJustPressed ? 1 : 0)
+        let flightBoost = isFlying ? 0 : GameConfig.flightSpeedBoost * (input.flightJustPressed ? 1 : 0)
         let estimatedMove = max(
-            abs(velocity.x) + (isDashing ? 0 : GameConfig.dashSpeedBoost * (input.dashJustPressed ? 1 : 0)),
+            abs(velocity.x) + dashBoost + flightBoost,
             max(abs(velocity.y), abs(GameConfig.fastFallVelocity))
         ) * CGFloat(clampedDt)
 
@@ -227,7 +261,8 @@ public final class PlayerController {
                     jumpJustPressed: false,
                     slideHeld: input.slideHeld,
                     slideJustPressed: false,
-                    dashJustPressed: false
+                    dashJustPressed: false,
+                    flightJustPressed: false
                 )
             }
 
@@ -250,14 +285,14 @@ public final class PlayerController {
 
     /// Applies an obstacle collision result.
     ///
-    /// - Dashing smashes right through both `.low` and `.overhead` obstacles.
+    /// - Dashing or flying smashes right through both `.low` and `.overhead` obstacles.
     /// - Sliding passes safely underneath `.overhead` obstacles.
-    /// - Otherwise, the runner stumbles and drops to 70% horizontal velocity.
+    /// - Otherwise, the runner stumbles, may shed one outfit stage, and drops to 70% horizontal velocity.
     @discardableResult
     public func applyObstacleClip(kind: ObstacleKind) -> [PlayerEvent] {
         guard !isDead else { return [] }
 
-        if isDashing {
+        if isDashing || isFlying {
             return [.smashedObstacle]
         }
 
@@ -265,12 +300,20 @@ public final class PlayerController {
             return []
         }
 
+        var events: [PlayerEvent] = []
         velocity.x = max(
             GameConfig.initialVelocityX * 0.5,
             velocity.x * Self.obstacleStumbleSpeedFactor
         )
         triggerStumble()
-        return [.stumbled]
+        events.append(.stumbled)
+        tryShedOutfit(events: &events)
+        return events
+    }
+
+    /// Returns `true` when a dash or flight smash destroys a bomb instead of killing the runner.
+    public func smashBombIfInvulnerable() -> Bool {
+        isDashing || isFlying
     }
 
     /// Terminates the current run with the given reason and contextual epitaph key.
@@ -282,10 +325,13 @@ public final class PlayerController {
         deathReason = reason
         epitaphKey = reason.rawValue
         isDashing = false
+        isFlying = false
         isSliding = false
         isFastFalling = false
         dashTimer = 0
         slideTimer = 0
+        flightTimer = 0
+        flightGlideTimer = 0
         jumpHoldTimer = -1
         jumpBufferTimer = 0
         coyoteTimer = 0
@@ -335,17 +381,124 @@ public final class PlayerController {
             jumpBufferTimer = max(0, jumpBufferTimer - dt)
         }
 
-        // Passive surge energy recharge when not dashing.
-        if !isDashing {
+        shedInvulnTimer = max(0, shedInvulnTimer - dt)
+
+        // Passive surge energy recharge when not dashing or flying.
+        if !isDashing && !isFlying {
             addEnergy(GameConfig.passiveEnergyRate * dt)
         }
 
-        // 1. Surge Dash activation.
-        if input.dashJustPressed && !isDashing && energy >= GameConfig.dashMinEnergy {
+        // 1. Flight activation (100% energy). Takes priority over dash so a full meter
+        // is not spent on a simultaneous surge.
+        if input.flightJustPressed && !isFlying && energy >= GameConfig.flightMinEnergy {
+            beginFlight(events: &events)
+        }
+
+        // 2. Surge Dash activation.
+        if input.dashJustPressed && !isDashing && !isFlying && energy >= GameConfig.dashMinEnergy {
             activateDash(solidRects: solidRects, events: &events)
         }
 
-        // 2. Horizontal speed & active dash timer.
+        // 3. Flight vertical steering, cruise, roof skimming & wall bump handling.
+        if isFlying {
+            flightWallBumpTimer = max(0, flightWallBumpTimer - dt)
+            flightWallBumpCooldown = max(0, flightWallBumpCooldown - dt)
+
+            // Ignore a same-frame slide so a leftover swipe cannot cancel flight on takeoff.
+            if input.slideJustPressed && flightElapsed > 0 {
+                endFlight(earlyDive: true, events: &events)
+            } else {
+                flightTimer -= dt
+                flightElapsed += dt
+
+                // Vertical steering: during the initial takeoff swoop (unless steering), arc cleanly
+                // up toward `flightCruiseY`. Afterwards: hold screen to climb, release to glide down.
+                let targetVy: CGFloat
+                if flightElapsed < GameConfig.flightRiseDuration && !input.jumpHeld {
+                    let targetY = GameConfig.flightCruiseY
+                    targetVy = (targetY - position.y) * 9.0
+                } else if input.jumpHeld {
+                    targetVy = GameConfig.flightClimbSpeed
+                } else {
+                    targetVy = -GameConfig.flightDescendSpeed
+                }
+                let vyBlend = min(1, CGFloat(dt) * 14.0)
+                velocity.y += (targetVy - velocity.y) * vyBlend
+
+                // Horizontal step + wall bump / vault resolution (never tunnel or die mid-flight).
+                let prevMaxX = hitbox.maxX
+                position.x += velocity.x * fdt
+                var wallHitThisStep = false
+                for rect in solidRects {
+                    let current = hitbox
+                    guard current.intersects(rect) else { continue }
+                    let hitLeftFace = prevMaxX <= rect.minX + Self.sweptFaceTolerance
+                        || (current.maxX - rect.minX) < (rect.maxY - current.minY)
+                    guard hitLeftFace else { continue }
+
+                    let stepHeight = rect.maxY - current.minY
+                    if stepHeight > 0 && stepHeight <= GameConfig.flightWallVaultTolerance {
+                        // Grazing near a roof lip: skim smoothly over the edge without penalty.
+                        position.y = rect.maxY + size.height * 0.5
+                        velocity.y = max(velocity.y, 0)
+                    } else if stepHeight > 0 {
+                        // Side wall impact: emergency climb clear of the wall + brief time penalty.
+                        position.y = rect.maxY + size.height * 0.5
+                        velocity.y = max(velocity.y, 175)
+                        wallHitThisStep = true
+                    }
+                }
+                if wallHitThisStep && flightWallBumpCooldown <= 0 {
+                    flightWallBumpCooldown = 0.35
+                    flightWallBumpTimer = 0.25
+                    flightTimer -= GameConfig.flightWallPenalty
+                    events.append(.flightWallBump)
+                }
+
+                // Vertical step + roof skimming + ceiling/floor clamps.
+                let prevMinY = hitbox.minY
+                position.y += velocity.y * fdt
+                for rect in solidRects {
+                    let current = hitbox
+                    let horizontalCheck = current.insetBy(dx: Self.collisionInset, dy: 0)
+                    guard horizontalCheck.width > 0, horizontalCheck.intersects(rect) else { continue }
+                    if velocity.y <= 0 && prevMinY >= rect.maxY - Self.sweptFaceTolerance && current.minY <= rect.maxY {
+                        position.y = rect.maxY + size.height * 0.5
+                        velocity.y = 0
+                    } else if current.intersects(rect) && position.y < rect.maxY + size.height * 0.5 {
+                        position.y = rect.maxY + size.height * 0.5
+                        velocity.y = max(velocity.y, 0)
+                    }
+                }
+                if position.y > GameConfig.flightMaxY {
+                    position.y = GameConfig.flightMaxY
+                    velocity.y = min(velocity.y, 0)
+                } else if position.y < GameConfig.flightMinY {
+                    position.y = GameConfig.flightMinY
+                    velocity.y = max(velocity.y, 0)
+                }
+
+                if flightTimer <= 0 {
+                    endFlight(earlyDive: false, events: &events)
+                    // Ensure ending flight never drops the runner inside a tall roof.
+                    for rect in solidRects where hitbox.intersects(rect) {
+                        if position.y < rect.maxY + size.height * 0.5 {
+                            position.y = rect.maxY + size.height * 0.5
+                        }
+                    }
+                }
+            }
+        }
+
+        if isFlying {
+            let meters = max(0, Int((position.x - startX) / Self.pixelsPerMeter))
+            if meters > distanceMeters {
+                distanceMeters = meters
+            }
+            return events
+        }
+
+        // 4. Horizontal speed & active dash timer.
         if isDashing {
             dashTimer -= dt
             velocity.y = 0
@@ -358,7 +511,7 @@ public final class PlayerController {
             velocity.x = min(GameConfig.maxVelocityX, max(0, velocity.x + accel * fdt))
         }
 
-        // 3. Slide start / continuation / exit (ground) and fast-fall (air).
+        // 5. Slide start / continuation / exit (ground) and fast-fall (air).
         if isOnFloor && !isDashing {
             if !isSliding && (input.slideJustPressed || input.slideHeld) && slideCooldownTimer <= 0 {
                 beginSlide(events: &events)
@@ -377,7 +530,7 @@ public final class PlayerController {
             }
         }
 
-        // 4. Jump (ground/coyote + buffered) and double jump.
+        // 6. Jump (ground/coyote + buffered) and double jump.
         if !isDashing {
             let canGroundJump = isOnFloor || coyoteTimer > 0
             if jumpBufferTimer > 0 && canGroundJump {
@@ -411,22 +564,35 @@ public final class PlayerController {
             }
         }
 
-        // 5. Gravity (suspended during horizontal Surge Dash and brief post-dash hang time).
+        // 7. Gravity (suspended during horizontal Surge Dash and brief post-dash hang time).
+        // After flight, a short glide uses reduced gravity and a gentle downward cap.
         if !isDashing && dashHangTimer <= 0 {
-            let maxFallSpeed = isFastFalling ? GameConfig.fastFallVelocity : -GameConfig.maxJumpSpeed
-            velocity.y -= GameConfig.gravity * fdt
+            let gliding = flightGlideTimer > 0
+            if gliding {
+                flightGlideTimer = max(0, flightGlideTimer - dt)
+            }
+            let gravity = gliding ? GameConfig.gravity * 0.28 : GameConfig.gravity
+            let maxFallSpeed: CGFloat
+            if isFastFalling {
+                maxFallSpeed = GameConfig.fastFallVelocity
+            } else if gliding {
+                maxFallSpeed = -GameConfig.maxJumpSpeed * 0.45
+            } else {
+                maxFallSpeed = -GameConfig.maxJumpSpeed
+            }
+            velocity.y -= gravity * fdt
             if velocity.y < maxFallSpeed {
                 velocity.y = maxFallSpeed
             }
         }
 
-        // 6. Axis-separated X integration & left-wall resolution.
+        // 8. Axis-separated X integration & left-wall resolution.
         resolveHorizontalMovement(dt: fdt, solidRects: solidRects, events: &events)
         if isDead {
             return events
         }
 
-        // 7. Axis-separated Y integration & floor/ceiling resolution.
+        // 9. Axis-separated Y integration & floor/ceiling resolution.
         resolveVerticalMovement(
             dt: dt,
             input: input,
@@ -435,14 +601,14 @@ public final class PlayerController {
             events: &events
         )
 
-        // 8. High-fall tracking.
+        // 10. High-fall tracking.
         if !isOnFloor && !isDashing && velocity.y <= -GameConfig.maxJumpSpeed + 1.0 {
             maxFallTimer += dt
         } else if isOnFloor {
             maxFallTimer = 0
         }
 
-        // 9. Footsteps while running on ground.
+        // 11. Footsteps while running on ground.
         if isOnFloor && !isSliding && !isDashing {
             let stepInterval = max(0.15, (1.0 - velocity.x / GameConfig.maxVelocityX) * 0.35)
             footstepTimer += dt
@@ -454,7 +620,7 @@ public final class PlayerController {
             footstepTimer = 0
         }
 
-        // 10. Stumble recovery timer.
+        // 12. Stumble recovery timer.
         if isStumbling {
             stumbleTimer -= dt
             // In Y-up coordinates, descending past -140? Original Canabalt cleared stumble
@@ -465,13 +631,13 @@ public final class PlayerController {
             }
         }
 
-        // 11. Distance progression & abyss death.
+        // 13. Distance progression & abyss death.
         let meters = max(0, Int((position.x - startX) / Self.pixelsPerMeter))
         if meters > distanceMeters {
             distanceMeters = meters
         }
 
-        if position.y < GameConfig.abyssY && !isDashing {
+        if position.y < GameConfig.abyssY && !isDashing && !isFlying {
             events.append(contentsOf: kill(reason: .fall))
         }
 
@@ -500,6 +666,11 @@ public final class PlayerController {
             let hitLeftFace = prevMaxX <= rect.minX + Self.sweptFaceTolerance
                 || (current.maxX - rect.minX) < (rect.maxY - current.minY)
             guard hitLeftFace else { continue }
+
+            if isFlying {
+                // Flight ignores wall death and does not clamp or auto-step.
+                continue
+            }
 
             let stepHeight = rect.maxY - current.minY
             let tolerance = isDashing ? Self.dashVaultTolerance : Self.autoStepTolerance
@@ -573,6 +744,7 @@ public final class PlayerController {
             airJumpsRemaining = 1
             coyoteTimer = GameConfig.coyoteTime
             coyotePerfectEligible = isNearTakeoffEdge
+            flightGlideTimer = 0
 
             if !wasOnFloor {
                 if isFastFalling || input.slideHeld {
@@ -589,6 +761,7 @@ public final class PlayerController {
                     if isHard {
                         triggerStumble()
                         events.append(.stumbled)
+                        tryShedOutfit(events: &events)
                     }
                 }
             }
@@ -680,6 +853,67 @@ public final class PlayerController {
             slideCooldownTimer = GameConfig.slideCooldown
         }
         events.append(.slideEnded)
+    }
+
+    private func tryShedOutfit(events: inout [PlayerEvent]) {
+        guard !isDead, !isDashing, !isFlying, shedInvulnTimer <= 0, outfitStage < 4 else { return }
+        outfitStage += 1
+        shedInvulnTimer = GameConfig.shedInvulnDuration
+        events.append(.outfitShed(stage: outfitStage))
+    }
+
+    private func beginFlight(events: inout [PlayerEvent]) {
+        addEnergy(-GameConfig.flightEnergyCost)
+        if isDashing {
+            flightBaseVelocityX = max(dashBaseVelocityX, GameConfig.initialVelocityX)
+            isDashing = false
+            dashTimer = 0
+        } else {
+            flightBaseVelocityX = max(velocity.x, GameConfig.initialVelocityX)
+        }
+        if isSliding {
+            endSlide(applyCooldown: false, events: &events)
+        }
+        isSliding = false
+        isFastFalling = false
+        isStumbling = false
+        stumbleTimer = 0
+        isFlying = true
+        flightTimer = GameConfig.flightDuration
+        flightElapsed = 0
+        flightCounter += 1
+        isOnFloor = false
+        flightGlideTimer = 0
+        jumpHoldTimer = -1
+        velocity.x = min(
+            GameConfig.maxVelocityX,
+            max(flightBaseVelocityX, 320) + GameConfig.flightSpeedBoost
+        )
+        velocity.y = 0
+        events.append(.flightStarted)
+    }
+
+    private func endFlight(earlyDive: Bool, events: inout [PlayerEvent]) {
+        isFlying = false
+        flightTimer = 0
+        if earlyDive {
+            let restored = max(flightBaseVelocityX, velocity.x - GameConfig.flightSpeedBoost * 0.6)
+            velocity.x = min(GameConfig.maxVelocityX, max(0, restored))
+            isFastFalling = true
+            velocity.y = GameConfig.fastFallVelocity
+            airJumpsRemaining = max(airJumpsRemaining, 1)
+        } else {
+            velocity.x = min(
+                GameConfig.maxVelocityX,
+                max(flightBaseVelocityX, GameConfig.initialVelocityX)
+            )
+            velocity.y = 0
+            flightGlideTimer = GameConfig.flightGlideDuration
+            coyoteTimer = GameConfig.coyoteTime
+            airJumpsRemaining = max(airJumpsRemaining, 1)
+            maxFallTimer = 0
+        }
+        events.append(.flightEnded)
     }
 
     private func activateDash(solidRects: [CGRect], events: inout [PlayerEvent]) {

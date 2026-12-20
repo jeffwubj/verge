@@ -193,6 +193,18 @@ public enum L10n {
         pick(zh: "冲刺 · 能量过半", ja: "ダッシュ · エネルギー半分以上", ko: "대시 · 에너지 절반 이상", en: "Dash · half energy", fr: "Sprint · mi-énergie", es: "Impulso · media energía")
     }
 
+    public static var gestureFlightTitle: String {
+        pick(zh: "上滑", ja: "上スワイプ", ko: "위로 스와이프", en: "Swipe up", fr: "Glisser vers le haut", es: "Deslizar arriba")
+    }
+
+    public static var gestureFlightDetail: String {
+        pick(zh: "满格起飞逃班", ja: "満タンで飛行して脱出", ko: "가득 차면 비행으로 탈출", en: "Fly at 100%", fr: "Voler à 100 %", es: "Volar al 100 %")
+    }
+
+    public static var gestureFlightDetailShort: String {
+        pick(zh: "满格起飞", ja: "満タンで飛行", ko: "가득 차면 비행", en: "Fly (MAX)", fr: "Vol (MAX)", es: "Volar (MÁX)")
+    }
+
     // MARK: - In-run Coach Cues
 
     public static var coachSlideCue: String {
@@ -203,8 +215,12 @@ public enum L10n {
         pick(zh: "能量过半 · 向右滑冲刺", ja: "エネルギー充填 · 右スワイプでダッシュ", ko: "에너지 충전 · 오른쪽으로 스와이프해 대시", en: "Surge ready · swipe right to dash", fr: "Énergie prête · glissez à droite pour sprinter", es: "Energía lista · desliza a la derecha para impulsarte")
     }
 
+    public static var coachFlightCue: String {
+        pick(zh: "能量已满 · 上滑起飞！", ja: "満タン！上スワイプで飛行！", ko: "충전 완료! 위로 스와이프해 비행!", en: "MAX! Swipe up to Fly!", fr: "PLEIN ! Glissez vers le haut pour voler !", es: "¡AL MÁXIMO! ¡Desliza arriba para volar!")
+    }
+
     public static var coachFumbleHint: String {
-        pick(zh: "下滑 滑铲 · 右滑 冲刺", ja: "下スワイプでスライディング · 右スワイプでダッシュ", ko: "아래로 스와이프 슬라이딩 · 오른쪽으로 스와이프 대시", en: "Swipe down to slide · right to dash", fr: "Glissez vers le bas pour glisser · à droite pour sprinter", es: "Desliza abajo para deslizarte · a la derecha para impulsarte")
+        pick(zh: "下滑 滑铲 · 右滑 冲刺 · 上滑 起飞", ja: "下スワイプでスライディング · 右スワイプでダッシュ · 上スワイプで飛行", ko: "아래로 스와이프 슬라이딩 · 오른쪽으로 스와이프 대시 · 위로 스와이프 비행", en: "Swipe down to slide · right to dash · up to fly", fr: "Glissez vers le bas pour glisser · à droite pour sprinter · vers le haut pour voler", es: "Desliza abajo para deslizarte · a la derecha para impulsarte · arriba para volar")
     }
 
     public static var gameOverSlideTip: String {
@@ -233,13 +249,40 @@ public enum L10n {
     public static func surgeReadyCue(_ percent: Int) -> String {
         let clamped = min(max(percent, 0), 100)
         return pick(
-            zh: "蓄力 \(clamped)% · 右滑冲刺",
+            zh: "\(clamped)% · 右滑冲刺",
             ja: "\(clamped)% · 右スワイプでダッシュ",
             ko: "\(clamped)% · 오른쪽으로 스와이프해 대시",
-            en: "\(clamped)% · Swipe right to dash",
-            fr: "\(clamped) % · Glissez à droite",
-            es: "\(clamped) % · Desliza a la derecha"
+            en: "\(clamped)% · Swipe → to Dash",
+            fr: "\(clamped) % · Glissez → pour sprinter",
+            es: "\(clamped) % · Desliza → para impulsarte"
         )
+    }
+
+    public static var surgeDashBadge: String {
+        pick(zh: "→ 冲刺", ja: "→ ダッシュ", ko: "→ 대시", en: "→ DASH", fr: "→ SPRINT", es: "→ IMPULSO")
+    }
+
+    public static var surgeFlightBadge: String {
+        pick(zh: "↑ 起飞", ja: "↑ 飛行", ko: "↑ 비행", en: "↑ FLY", fr: "↑ VOL", es: "↑ VOLAR")
+    }
+
+    public static var surgeNeedFullHint: String {
+        pick(zh: "满格可起飞", ja: "満タンで飛行", ko: "가득 차야 비행", en: "Full to Fly", fr: "Plein pour voler", es: "Lleno para volar")
+    }
+
+    public static var flightActiveHint: String {
+        pick(
+            zh: "按住爬升 · 松手缓降 · 下滑降落",
+            ja: "長押し上昇 · 離して下降 · ↓で着地",
+            ko: "길게 상승 · 떼면 하강 · ↓ 착지",
+            en: "Hold ↑ · Release ↓ · Swipe ↓ Dive",
+            fr: "Maintenir ↑ · Relâcher ↓ · ↓ Piqué",
+            es: "Mantener ↑ · Soltar ↓ · ↓ Picado"
+        )
+    }
+
+    public static var flightEndingHint: String {
+        pick(zh: "即将降落!", ja: "まもなく着陸!", ko: "곧 착륙!", en: "Landing soon!", fr: "Atterrissage imminent !", es: "¡Aterrizaje inminente!")
     }
 
     // MARK: - Score Popups & Milestones
@@ -348,6 +391,30 @@ public enum L10n {
         case 3: return shedCoat
         case 4: return shedShirt
         default: return nil
+        }
+    }
+
+    public static var dignityBonus: String {
+        pick(zh: "体面加成", ja: "身だしなみボーナス", ko: "단정 보너스", en: "Sharp Bonus", fr: "Bonus soigné", es: "Bonus de estilo")
+    }
+
+    public static var outfitIntegrityLabel: String {
+        pick(zh: "装备", ja: "装備", ko: "장비", en: "Gear", fr: "Équipement", es: "Equipo")
+    }
+
+    /// End-of-run outfit recap. Stage `0` is fully dressed; `4+` is down to a tank top.
+    public static func outfitRank(forStage stage: Int) -> String {
+        switch max(0, stage) {
+        case 0:
+            return pick(zh: "体面准点", ja: "完璧な装い", ko: "완벽한 차림", en: "Spotless", fr: "Impeccable", es: "Impecable")
+        case 1:
+            return pick(zh: "轻装体面", ja: "まだきちんとしている", ko: "아직 단정", en: "Still Sharp", fr: "Encore soigné", es: "Aún impecable")
+        case 2:
+            return pick(zh: "光脚狂奔", ja: "裸足疾走", ko: "맨발 질주", en: "Barefoot", fr: "Pieds nus", es: "Descalzo")
+        case 3:
+            return pick(zh: "风衣已丢", ja: "コートなし", ko: "코트 없음", en: "Coatless", fr: "Sans manteau", es: "Sin abrigo")
+        default:
+            return pick(zh: "背心逃亡", ja: "ランニング逃亡", ko: "나시 도주", en: "Tank-Top Run", fr: "Course en débardeur", es: "Carrera en camiseta")
         }
     }
 
@@ -460,6 +527,10 @@ public enum L10n {
 
     public static var dashes: String {
         pick(zh: "冲刺", ja: "ダッシュ", ko: "대시", en: "Dashes", fr: "Sprints", es: "Impulsos")
+    }
+
+    public static var statFlights: String {
+        pick(zh: "起飞", ja: "飛行", ko: "비행", en: "Flights", fr: "Vols", es: "Vuelos")
     }
 
     public static var playAgain: String {

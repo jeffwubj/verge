@@ -55,4 +55,23 @@ public enum GameConfig {
     public static let slideEnergyGain: Double = 0.18
     public static let passiveEnergyRate: Double = 0.03
     public static let comboDecayTime: TimeInterval = 4.5
+
+    // MARK: - Flight & Hit-Driven Outfit Shedding
+
+    public static let flightDuration: TimeInterval = 2.6
+    public static let flightMinEnergy: Double = 1.0
+    public static let flightEnergyCost: Double = 1.0
+    public static let flightCruiseY: CGFloat = 242
+    public static let flightMinY: CGFloat = 68
+    public static let flightMaxY: CGFloat = 276
+    public static let flightClimbSpeed: CGFloat = 260
+    public static let flightDescendSpeed: CGFloat = 195
+    public static let flightWallPenalty: TimeInterval = 0.55
+    public static let flightWallVaultTolerance: CGFloat = 26
+    public static let flightRiseDuration: TimeInterval = 0.35
+    public static let flightWarningDuration: TimeInterval = 0.6
+    public static let flightGlideDuration: TimeInterval = 0.25
+    public static let flightSpeedBoost: CGFloat = 200
+    public static let flightPickupScore: Int = 50
+    public static let shedInvulnDuration: TimeInterval = 0.45
 }

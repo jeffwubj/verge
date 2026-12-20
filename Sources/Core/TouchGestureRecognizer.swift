@@ -31,12 +31,14 @@ public enum TouchGestureAction: Equatable, Sendable {
     case slideHoldEnded(TouchID)
     /// Swipe right recognised. Trigger the surge dash.
     case dash(TouchID)
+    /// Swipe up recognised. Trigger flight.
+    case flight(TouchID)
     /// The finger travelled far enough to be a swipe but matched neither direction.
     /// No gameplay effect; the HUD uses it for a one-time directional hint.
     case ambiguousSwipe(TouchID)
 }
 
-/// Pure, deterministic classifier that turns raw touch streams into jump / slide / dash actions.
+/// Pure, deterministic classifier that turns raw touch streams into jump / slide / dash / flight actions.
 ///
 /// Coordinates are UIKit points (y grows downward); thresholds are in points. Feed it every
 /// touch event and, because a perfectly still finger produces no move events, call
@@ -44,7 +46,8 @@ public enum TouchGestureAction: Equatable, Sendable {
 ///
 /// Jump latency: a tap queues its jump `jumpCommitDelay` (90 ms) after touch-down, or earlier
 /// if the finger lifts sooner. A swipe that classifies inside that window never queues a jump,
-/// which is what stops swipe-down from also jumping and swipe-right from jumping after the dash.
+/// which is what stops swipe-down from also jumping, swipe-up from jumping into flight, and
+/// swipe-right from jumping after the dash.
 public struct TouchGestureRecognizer {
     // MARK: - Tuning
 
@@ -67,6 +70,17 @@ public struct TouchGestureRecognizer {
     /// Recent-motion window used for the dash direction test, so a downward swipe whose tail
     /// curls sideways is judged by where it started, not by the curl.
     public static let dashRecentWindow: TimeInterval = 0.12
+    /// Net upward travel from the origin required for flight. UIKit Y grows downward, so
+    /// upward travel is `origin.y - last.y`.
+    public static let flightMinUp: CGFloat = 26
+    /// Upward travel must exceed horizontal travel by this factor.
+    public static let flightVerticalDominance: CGFloat = 1.4
+    /// Window over which a fast upward flick is measured.
+    public static let flightFlickWindow: TimeInterval = 0.08
+    /// Minimum upward travel inside the flick window.
+    public static let flightFlickMinUp: CGFloat = 16
+    /// Minimum upward speed (pt/s) inside the flick window.
+    public static let flightFlickMinSpeed: CGFloat = 340
     /// Travel (either axis) past which an unclassified swipe is reported as ambiguous.
     public static let ambiguousMinTravel: CGFloat = 22
     /// How much further back than a window samples are kept.
@@ -172,6 +186,10 @@ public struct TouchGestureRecognizer {
                 case .dash:
                     actions.append(.dash(id))
                     state.phase = .spent
+                case .flight:
+                    actions.append(.flight(id))
+                    // Spent so a swipe-up never queues a jump for that touch.
+                    state.phase = .spent
                 }
             } else if state.phase == .pending && time - state.startTime >= Self.jumpCommitDelay {
                 // Still not a swipe after the commit window: this is a jump (possibly a held one).
@@ -210,6 +228,7 @@ public struct TouchGestureRecognizer {
                 switch swipe {
                 case .slide: actions.append(.slide(id))
                 case .dash: actions.append(.dash(id))
+                case .flight: actions.append(.flight(id))
                 }
             } else {
                 actions.append(.jumpPressed(id))
@@ -248,6 +267,9 @@ public struct TouchGestureRecognizer {
                 case .dash:
                     actions.append(.dash(id))
                     state.phase = .spent
+                case .flight:
+                    actions.append(.flight(id))
+                    state.phase = .spent
                 }
             } else {
                 actions.append(.jumpPressed(id))
@@ -278,11 +300,14 @@ public struct TouchGestureRecognizer {
     private enum Swipe {
         case slide
         case dash
+        case flight
     }
 
     private func classifySwipe(_ state: TouchState) -> Swipe? {
         let dx = state.last.x - state.origin.x
         let dy = state.last.y - state.origin.y
+        // UIKit Y grows downward, so upward travel is negative dy.
+        let up = state.origin.y - state.last.y
 
         // Slide: net downward travel dominates.
         if dy >= Self.slideMinDown && dy >= abs(dx) * Self.slideVerticalDominance {
@@ -296,6 +321,22 @@ public struct TouchGestureRecognizer {
            flick.duration > 0,
            flick.dy / CGFloat(flick.duration) >= Self.slideFlickMinSpeed {
             return .slide
+        }
+
+        // Flight: net upward travel dominates.
+        if up >= Self.flightMinUp && up >= abs(dx) * Self.flightVerticalDominance {
+            return .flight
+        }
+
+        // Flight: fast upward flick over the most recent samples, even if net travel is short.
+        if let flick = motion(in: state, window: Self.flightFlickWindow) {
+            let flickUp = -flick.dy
+            if flickUp >= Self.flightFlickMinUp,
+               flickUp >= abs(flick.dx) * Self.flightVerticalDominance,
+               flick.duration > 0,
+               flickUp / CGFloat(flick.duration) >= Self.flightFlickMinSpeed {
+                return .flight
+            }
         }
 
         // Dash: net rightward travel dominates, and the recent motion is rightward too.
@@ -333,7 +374,7 @@ public struct TouchGestureRecognizer {
     }
 
     private func trimHistory(_ state: inout TouchState, now: TimeInterval) {
-        let keep = max(Self.slideFlickWindow, Self.dashRecentWindow) + Self.historySlack
+        let keep = max(Self.slideFlickWindow, Self.flightFlickWindow, Self.dashRecentWindow) + Self.historySlack
         let cutoff = now - keep
         // Keep one sample older than the cutoff so a window is never left without a start point.
         if let firstInside = state.samples.firstIndex(where: { $0.time >= cutoff }), firstInside > 1 {

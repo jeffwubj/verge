@@ -457,10 +457,10 @@ public final class LevelBuilder {
                 foregroundLayer.addChild(node)
                 chunk.detachedNodes.append(node)
 
-                let vx = max(140, playerVelocityX) + rng.cgFloat(in: -50...90)
-                let vy: CGFloat = smashed ? 210 : 140
-                let spin = rng.cgFloat(in: -12...12)
-                let duration: TimeInterval = 0.85
+                let vx = max(140, playerVelocityX) + rng.cgFloat(in: smashed ? 20...140 : -50...90)
+                let vy: CGFloat = smashed ? 280 : 140
+                let spin = rng.cgFloat(in: smashed ? -18...18 : -12...12)
+                let duration: TimeInterval = smashed ? 0.95 : 0.85
                 let motion = SKAction.customAction(withDuration: duration) { target, elapsed in
                     let t = CGFloat(elapsed)
                     target.position = CGPoint(
@@ -473,16 +473,14 @@ public final class LevelBuilder {
                     }
                 }
                 node.run(SKAction.sequence([motion, SKAction.removeFromParent()]))
-            } else {
-                // Overhead beam struck or smashed through while dashing.
                 if smashed {
-                    obs.node.run(SKAction.sequence([
-                        SKAction.group([
-                            SKAction.scale(to: 1.08, duration: 0.08),
-                            SKAction.fadeAlpha(to: 0.28, duration: 0.14)
-                        ]),
-                        SKAction.removeFromParent()
-                    ]))
+                    spawnOfficeDebrisBurst(at: startWorldPos, playerVelocityX: playerVelocityX, into: chunk)
+                }
+            } else {
+                // Overhead beam struck or smashed through while dashing / flying.
+                if smashed {
+                    spawnTubeShatterBurst(at: worldPos, playerVelocityX: playerVelocityX, into: chunk)
+                    obs.node.removeFromParent()
                 } else {
                     obs.node.run(SKAction.sequence([
                         SKAction.moveBy(x: 6, y: 2, duration: 0.05),
@@ -1006,6 +1004,158 @@ public final class LevelBuilder {
             velocityY: -1600,
             crushableNodes: crushableNodes
         )
+    }
+
+    /// Spins six office-prop gibs outward from a smashed low obstacle.
+    private func spawnOfficeDebrisBurst(
+        at origin: CGPoint,
+        playerVelocityX: CGFloat,
+        into chunk: SequenceChunk
+    ) {
+        let frames: [SKTexture]
+        if AssetManifest.shared.hasImage(named: "demo_gibs") {
+            frames = AssetManifest.shared.sliceHorizontalSheet(
+                named: "demo_gibs",
+                frameWidth: 10,
+                frameHeight: 10
+            )
+        } else {
+            frames = []
+        }
+        let fallbackColors: [UIColor] = [
+            UIColor(white: 0.82, alpha: 1),
+            UIColor(red: 0.72, green: 0.55, blue: 0.32, alpha: 1),
+            UIColor(red: 0.28, green: 0.32, blue: 0.38, alpha: 1),
+            UIColor(red: 0.55, green: 0.22, blue: 0.18, alpha: 1)
+        ]
+
+        for i in 0..<6 {
+            let sprite: SKSpriteNode
+            if let tex = frames.isEmpty ? nil : frames[i % frames.count] {
+                sprite = SKSpriteNode(texture: tex, size: CGSize(width: 10, height: 10))
+            } else {
+                sprite = SKSpriteNode(
+                    color: fallbackColors[i % fallbackColors.count],
+                    size: CGSize(width: 6, height: 5)
+                )
+            }
+            sprite.position = origin
+            sprite.zPosition = 21
+            foregroundLayer.addChild(sprite)
+            chunk.detachedNodes.append(sprite)
+
+            let angle = CGFloat(i) / 6.0 * (.pi * 2) + rng.cgFloat(in: -0.25...0.25)
+            let speed = rng.cgFloat(in: 90...210)
+            let vx = cos(angle) * speed + max(40, playerVelocityX * 0.18)
+            let vy = sin(angle) * speed + rng.cgFloat(in: 40...140)
+            runSmashParticle(
+                sprite,
+                vx: vx,
+                vy: vy,
+                gravity: -620,
+                angularVelocity: rng.cgFloat(in: -16...16),
+                lifetime: Double(rng.cgFloat(in: 0.7...1.05))
+            )
+        }
+    }
+
+    /// Tube-shatter burst for a smashed overhead fluorescent housing.
+    private func spawnTubeShatterBurst(
+        at origin: CGPoint,
+        playerVelocityX: CGFloat,
+        into chunk: SequenceChunk
+    ) {
+        let flash = SKSpriteNode(color: .white, size: CGSize(width: 72, height: 22))
+        flash.position = origin
+        flash.zPosition = 24
+        flash.blendMode = .add
+        foregroundLayer.addChild(flash)
+        chunk.detachedNodes.append(flash)
+        flash.run(SKAction.sequence([
+            SKAction.group([
+                SKAction.fadeOut(withDuration: 0.12),
+                SKAction.scale(to: 1.35, duration: 0.12)
+            ]),
+            SKAction.removeFromParent()
+        ]))
+
+        let shards = AssetManifest.shared.hasImage(named: "glass")
+            ? AssetManifest.shared.glassShards
+            : []
+        for i in 0..<8 {
+            let sprite: SKSpriteNode
+            if !shards.isEmpty {
+                sprite = SKSpriteNode(texture: shards[i % shards.count], size: CGSize(width: 8, height: 8))
+            } else {
+                let tint: UIColor = (i % 2 == 0)
+                    ? UIColor(white: 0.96, alpha: 1)
+                    : UIColor(red: 0.72, green: 0.94, blue: 1.0, alpha: 1)
+                sprite = SKSpriteNode(color: tint, size: CGSize(width: 5, height: 3))
+            }
+            sprite.position = CGPoint(
+                x: origin.x + rng.cgFloat(in: -8...8),
+                y: origin.y + rng.cgFloat(in: -4...6)
+            )
+            sprite.zPosition = 22
+            foregroundLayer.addChild(sprite)
+            chunk.detachedNodes.append(sprite)
+
+            let vx = max(80, playerVelocityX) * rng.cgFloat(in: 0.35...1.05) + rng.cgFloat(in: 20...90)
+            let vy = rng.cgFloat(in: -40...70)
+            runSmashParticle(
+                sprite,
+                vx: vx,
+                vy: vy,
+                gravity: -540,
+                angularVelocity: rng.cgFloat(in: -14...14),
+                lifetime: Double(rng.cgFloat(in: 0.55...0.9))
+            )
+        }
+
+        let sparkColors: [UIColor] = [
+            UIColor(red: 1.0, green: 0.84, blue: 0.28, alpha: 1),
+            UIColor(red: 0.45, green: 0.95, blue: 1.0, alpha: 1)
+        ]
+        for i in 0..<4 {
+            let spark = SKSpriteNode(color: sparkColors[i % sparkColors.count], size: CGSize(width: 3, height: 3))
+            spark.position = origin
+            spark.zPosition = 23
+            spark.blendMode = .add
+            foregroundLayer.addChild(spark)
+            chunk.detachedNodes.append(spark)
+            runSmashParticle(
+                spark,
+                vx: rng.cgFloat(in: -40...160) + playerVelocityX * 0.12,
+                vy: rng.cgFloat(in: 20...140),
+                gravity: -380,
+                angularVelocity: 0,
+                lifetime: Double(rng.cgFloat(in: 0.22...0.4))
+            )
+        }
+    }
+
+    private func runSmashParticle(
+        _ node: SKSpriteNode,
+        vx: CGFloat,
+        vy: CGFloat,
+        gravity: CGFloat,
+        angularVelocity: CGFloat,
+        lifetime: TimeInterval
+    ) {
+        let t = CGFloat(lifetime)
+        let dx = vx * t
+        let totalDy = vy * t + 0.5 * gravity * t * t
+        let rotate = SKAction.rotate(byAngle: angularVelocity * t, duration: lifetime)
+        let fade = SKAction.sequence([
+            SKAction.wait(forDuration: lifetime * 0.55),
+            SKAction.fadeOut(withDuration: lifetime * 0.45)
+        ])
+        let move = SKAction.moveBy(x: dx, y: totalDy, duration: lifetime)
+        move.timingMode = .easeIn
+        node.run(SKAction.sequence([
+            SKAction.group([move, rotate, fade]),
+            SKAction.removeFromParent()
+        ]))
     }
 
     private func cachedGibFrames() -> [SKTexture] {

@@ -755,6 +755,276 @@ def make_shed_shirt() -> Canvas:
     return c
 
 
+def _stamp_map(c: Canvas, ox: int, oy: int, rows: list[str], pal: dict[str, RGBA]) -> None:
+    """Blit a crisp '.'-transparent pixel map. Every row must share one width."""
+    width = len(rows[0])
+    for y, row in enumerate(rows):
+        if len(row) != width:
+            raise ValueError(f"pixel map row {y} width {len(row)} != {width}")
+        for x, ch in enumerate(row):
+            if ch == ".":
+                continue
+            c.set(ox + x, oy + y, pal[ch])
+
+
+# =============================================================================
+# 1b. FLIGHT OVERLAYS, JET EXHAUST, AND HIGH-ALTITUDE PICKUPS
+#    Coat wing / paper plane / jet chair match the salaryman outfit stages.
+# =============================================================================
+
+# Task camel glider hexes, slightly richer than the running-coat midtones.
+FLIGHT_COAT = (198, 162, 110, 255)     # #C6A26E
+FLIGHT_COAT_HI = (225, 199, 152, 255)  # #E1C798
+FLIGHT_COAT_SH = (169, 132, 82, 255)   # #A98452
+FLIGHT_COAT_DK = (104, 88, 66, 255)
+FLIGHT_COAT_LAPEL = (132, 108, 74, 255)
+
+
+def make_flight_coat_wing() -> Canvas:
+    # Wide billowing camel trench-coat glider, three-quarter profile facing right.
+    c = Canvas(36, 22)
+    pal = {
+        "M": FLIGHT_COAT, "H": FLIGHT_COAT_HI, "S": FLIGHT_COAT_SH,
+        "D": FLIGHT_COAT_DK, "L": FLIGHT_COAT_LAPEL,
+        "K": P.SUIT, "W": P.SHIRT,
+    }
+    rows = [
+        "....................................",
+        ".........HHHH.......................",
+        ".......HHMMMMHH.....................",
+        ".....HHMMMMMMMMSS...................",
+        "....SMMMMMMMMMMMMS..................",
+        "....SMMMMMMMMMMMMSS...HHHHHH........",
+        ".....SMMMMMMMMMMMMSS.HHHHHHHHHH.....",
+        ".....SMMMMMMMMMMMMMHHHHHHHHHHHHHH...",
+        "......SMMMMMMMMMMHHHHHHLLHHHHHHHHH..",
+        "......SMMMMMMMMMHHHHHHHLLLLHHHHHHH..",
+        ".......SMMMMMMMHHHHHHHHHHLLLHHHHHHH.",
+        "........SMMMMMHHHHHHHHHHHHHHHHHHHHH.",
+        ".........SMMMHHHHHHHHHHHHHHHHHHHHHH.",
+        "..........SMHHHHHHHHHHHHHHHHHHHHHHH.",
+        "...........KWHHHHHHHHHHHHHHHHHHHHH..",
+        "..........SHHHHHHHHHHHHHHHHHHHHHH...",
+        ".........SSHHHHHHHHHHHHHHHHHHHHH....",
+        "........SSSHHHHHHHHHHHHHHHHHHHH.....",
+        ".......SSSSDDDDDDDDDDDDDDDDDDD......",
+        "........SSDDDDDDDDDDDDDDDDDD........",
+        ".........SDDDDDDDDDDDDDDDD..........",
+        "....................................",
+    ]
+    _stamp_map(c, 0, 0, rows, pal)
+    c.set(18, 18, P.BUCKLE)
+    return c
+
+
+def make_flight_paper_plane() -> Canvas:
+    # Folded A4 resignation-letter dart pointing right.
+    c = Canvas(36, 22)
+    pal = {
+        "W": P.WHITE,
+        "I": (255, 255, 255, 255),
+        "G": P.SHIRT_SHADE,
+        "B": P.GLASS_LIGHT,
+        "b": P.GLASS_MID,
+        "R": P.TIE,
+        "r": P.TIE_HI,
+    }
+    rows = [
+        "....................................",
+        "....................................",
+        "................................I...",
+        ".............................IIWI...",
+        "..........................IIIWWWI...",
+        ".......................IIIWWWWWWI...",
+        "....................IIIWWWWWWWWWI...",
+        ".................IIIWWWWWWWWWWWWI...",
+        "..............IIIWWWWWWWWWWWWWWWI...",
+        "...........IIIWWWWWRRWWWWWWWWWWWI...",
+        "........IIIWWWWWWWRrWWWWWWWWWWWWI...",
+        ".....IIIWWWWWWWWWWWWWWWWWWWWWWWWI...",
+        "..IIWWWWWWWWWWWWWWWWWWWWWWWWWWWWI...",
+        ".WGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGW...",
+        "..BBWWWWWWWWWWWWWWWWWWWWWWWGGGGW....",
+        "...bbBBWWWWWWWWWWWWWWWWWGGGGGW......",
+        ".....bbBBBBWWWWWWWWWWGGGGGGW........",
+        ".......bbBBBBWWWWWGGGGGGW...........",
+        ".........bbBBBBGGGGGGW..............",
+        "...........bbBBBGW..................",
+        "....................................",
+        "....................................",
+    ]
+    _stamp_map(c, 0, 0, rows, pal)
+    return c
+
+
+def make_flight_jet_chair() -> Canvas:
+    # Charcoal ergonomic chair tilted forward, twin jet pods, flying right.
+    c = Canvas(34, 26)
+    pal = {
+        "K": P.SUIT, "k": P.SUIT_HI, "d": P.SUIT_BACK, "v": P.VOID,
+        "m": P.MID_DARK, "C": P.MID_LIGHT, "c": P.MID, "H": P.BRIGHT,
+        "O": P.EMBER, "o": P.WARN, "S": P.MID, "s": P.MID_DARK, "A": P.DARK,
+    }
+    rows = [
+        "..................................",
+        ".....ddddd........................",
+        "....dKKKKKd.......................",
+        "....dKkkkKd.......................",
+        "....dKKKKKKd......................",
+        "....dKKKKKKKd.....................",
+        "....dKKKKKKKKd....................",
+        "....dKKKKKKKKKd...................",
+        ".....dKKKKKKKKKd..................",
+        "......dKKKKKKKKKKd................",
+        ".......dKKKKKKKKKKKmmmmmmm........",
+        "........kkKKKKKKKKKKKKKKKmm.......",
+        ".........KKKKKKKKKKKKKKKKKK.......",
+        ".........KKKKKKKKKKKKKKKKKv.......",
+        ".........kkkkkkkkkkkkkkkkkv.......",
+        "..........vvvvvvvvvvvvvvvv........",
+        ".......OOO.....OOO......C.........",
+        "......OoOoO...OoOoO....CHC........",
+        "......SsssS...SsssS....CHC........",
+        "......SsssS...SsssS.....C.........",
+        ".......SSS.....SSS.....CHC........",
+        ".......................CHC........",
+        "......................cCCCc.......",
+        ".....................cAA.AAc......",
+        ".....................cA...Ac......",
+        "......................c...c.......",
+    ]
+    _stamp_map(c, 0, 0, rows, pal)
+    return c
+
+
+def make_flight_flame() -> Canvas:
+    # 3 frames of 16x14 jet exhaust pointing LEFT; length grows across frames.
+    c = Canvas(48, 14)
+    pal = {
+        "O": (214, 72, 48, 255),
+        "o": (176, 56, 40, 255),
+        "M": (242, 168, 46, 255),
+        "G": (255, 214, 96, 255),
+        "C": (168, 232, 248, 255),
+        "W": (240, 250, 255, 255),
+    }
+    frames = [
+        [
+            "................",
+            "................",
+            "................",
+            "............O...",
+            ".........OOMM...",
+            ".......OOMMGGW..",
+            "......OOMMGGCWW.",
+            "......oOMMGGCWW.",
+            ".......OOMMGGW..",
+            ".........OOMM...",
+            "............O...",
+            "................",
+            "................",
+            "................",
+        ],
+        [
+            "................",
+            "................",
+            "..........O.....",
+            ".......OOMMM....",
+            ".....OOMMGGW....",
+            "....OOMMGGCWW...",
+            "...oOMMGGCCWWW..",
+            "...OOMMGGCCWWW..",
+            "....OOMMGGCWW...",
+            ".....OOMMGGW....",
+            ".......OOMMM....",
+            "..........O.....",
+            "................",
+            "................",
+        ],
+        [
+            "................",
+            "........O.......",
+            "......OOMM......",
+            "....OOMMGGW.....",
+            "...OOMMGGCWW....",
+            "..oOMMGGCCWWW...",
+            ".OOMMGGCCWWWWW..",
+            ".oOMMGGCCWWWWW..",
+            "..OOMMGGCCWWW...",
+            "...OOMMGGCWW....",
+            "....OOMMGGW.....",
+            "......OOMM......",
+            "........O.......",
+            "................",
+        ],
+    ]
+    for i, rows in enumerate(frames):
+        _stamp_map(c, i * 16, 0, rows, pal)
+    return c
+
+
+def make_flight_pickup() -> Canvas:
+    # 3 frames of 12x12: takeout coffee, paid-leave voucher, 6PM sunset star.
+    c = Canvas(36, 12)
+    pal = {
+        "C": (110, 72, 44, 255), "c": (78, 50, 30, 255),
+        "U": (210, 214, 220, 255), "u": P.WHITE, "L": (232, 236, 242, 255),
+        "S": (236, 226, 204, 255), "s": (214, 200, 176, 255),
+        "H": (176, 196, 168, 255),
+        "Y": (255, 224, 102, 255), "y": (242, 168, 46, 255),
+        "E": (176, 118, 32, 255), "G": (255, 244, 196, 255),
+        "A": (255, 214, 78, 255), "a": (226, 154, 42, 255),
+        "W": (255, 248, 220, 255), "R": (242, 140, 72, 255),
+        "P": (214, 96, 48, 255),
+    }
+    coffee = [
+        "....S.s.....",
+        "...S...S....",
+        "....s.S.....",
+        "...LLLLLL.H.",
+        "..LuuuuuuLH.",
+        "..UUUUUUUU..",
+        "..CCCCCCCC..",
+        "..CcCCCCcC..",
+        "..CCCCCCCC..",
+        "...CCCCCC...",
+        "...cCCCCc...",
+        "....cccc....",
+    ]
+    voucher = [
+        "............",
+        "EEEEEEEEEEEG",
+        "EYYYYYYYYYYE",
+        "E.YyyyyyyYE.",
+        "EYY.GHHG.YE.",
+        "EYYyyyyyyYE.",
+        "E.YyyyyyyYE.",
+        "EYYYYYYYYYYE",
+        "EEEEEEEEEEEE",
+        "............",
+        "............",
+        "............",
+    ]
+    star = [
+        ".....W......",
+        "..R..A..P...",
+        "...A.A.A....",
+        ".A..AAA..A..",
+        "..AAWAWAA...",
+        "AAAWWWWWAAA.",
+        "..AAWAWAA...",
+        ".P..AAA..R..",
+        "...A.A.A....",
+        "..a..A..a...",
+        ".....a......",
+        "............",
+    ]
+    _stamp_map(c, 0, 0, coffee, pal)
+    _stamp_map(c, 12, 0, voucher, pal)
+    _stamp_map(c, 24, 0, star, pal)
+    return c
+
+
 # =============================================================================
 # 2. OBSTACLES, DOORS, DOVE, GLASS, SMOKE, BOMB, WALKER, GIBS
 # =============================================================================
@@ -2218,6 +2488,11 @@ def build_catalog() -> dict[str, Callable[[], Canvas]]:
         "shed-shoe": make_shed_shoe,
         "shed-jacket": make_shed_jacket,
         "shed-shirt": make_shed_shirt,
+        "flight-coat-wing": make_flight_coat_wing,
+        "flight-paper-plane": make_flight_paper_plane,
+        "flight-jet-chair": make_flight_jet_chair,
+        "flight-flame": make_flight_flame,
+        "flight-pickup": make_flight_pickup,
         "obstacles": make_obstacles,
         "obstacles2": make_obstacles2,
         "dove": make_dove,

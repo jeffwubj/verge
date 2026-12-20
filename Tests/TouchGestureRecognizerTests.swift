@@ -200,6 +200,54 @@ final class TouchGestureRecognizerTests: XCTestCase {
         XCTAssertEqual(r.activeTouchCount, 0)
     }
 
+    // MARK: - Flight
+
+    func testQuickSwipeUpFliesAndNeverJumps() {
+        var r = TouchGestureRecognizer()
+        let origin = CGPoint(x: 100, y: 200)
+        _ = r.touchBegan(id: 1, location: origin, time: 0)
+        var actions = swipe(&r, id: 1, from: origin, to: CGPoint(x: 104, y: 150), startTime: 0, duration: 0.06)
+        actions += r.commitPendingJumps(now: 0.15)
+        actions += r.touchEnded(id: 1, time: 0.2, cancelled: false)
+        XCTAssertTrue(actions.contains(.flight(1)), "got \(actions)")
+        XCTAssertFalse(containsJump(actions), "swipe-up must never queue a jump: \(actions)")
+        XCTAssertFalse(actions.contains(.slide(1)))
+        XCTAssertFalse(actions.contains(.dash(1)))
+    }
+
+    func testFastShortFlickUpCountsAsFlight() {
+        var r = TouchGestureRecognizer()
+        let origin = CGPoint(x: 100, y: 200)
+        _ = r.touchBegan(id: 1, location: origin, time: 0)
+        // 18 pt up in 30 ms = 600 pt/s: under the 26 pt net threshold but a clear upward flick.
+        var actions = swipe(&r, id: 1, from: origin, to: CGPoint(x: 101, y: 182), startTime: 0, duration: 0.03)
+        actions += r.touchEnded(id: 1, time: 0.04, cancelled: false)
+        XCTAssertTrue(actions.contains(.flight(1)), "got \(actions)")
+        XCTAssertFalse(containsJump(actions), "got \(actions)")
+        XCTAssertFalse(actions.contains(.slide(1)))
+        XCTAssertFalse(actions.contains(.dash(1)))
+    }
+
+    func testSwipeDownAndSwipeRightStillClassifyAccuratelyBesideFlight() {
+        var down = TouchGestureRecognizer()
+        let downOrigin = CGPoint(x: 100, y: 150)
+        _ = down.touchBegan(id: 1, location: downOrigin, time: 0)
+        let downActions = swipe(&down, id: 1, from: downOrigin, to: CGPoint(x: 103, y: 198), startTime: 0, duration: 0.06)
+        XCTAssertTrue(downActions.contains(.slide(1)), "got \(downActions)")
+        XCTAssertFalse(downActions.contains(.flight(1)))
+        XCTAssertFalse(containsJump(downActions))
+
+        var right = TouchGestureRecognizer()
+        let rightOrigin = CGPoint(x: 100, y: 200)
+        _ = right.touchBegan(id: 2, location: rightOrigin, time: 0)
+        var rightActions = swipe(&right, id: 2, from: rightOrigin, to: CGPoint(x: 152, y: 203), startTime: 0, duration: 0.07)
+        rightActions += right.touchEnded(id: 2, time: 0.12, cancelled: false)
+        XCTAssertTrue(rightActions.contains(.dash(2)), "got \(rightActions)")
+        XCTAssertFalse(rightActions.contains(.flight(2)))
+        XCTAssertFalse(containsJump(rightActions))
+        XCTAssertFalse(rightActions.contains(.slide(2)))
+    }
+
     func testCancelAllReleasesHeldInputs() {
         var r = TouchGestureRecognizer()
         _ = r.touchBegan(id: 1, location: CGPoint(x: 80, y: 200), time: 0)

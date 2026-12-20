@@ -33,6 +33,7 @@ public enum CalloutKind: String, Equatable {
     case surge
     case newRecord
     case warning
+    case flight
 }
 
 public enum MusicTrack: String, CaseIterable, Identifiable {
@@ -110,6 +111,10 @@ public struct RunStats: Equatable {
     public var isNewRecord: Bool
     public var epitaph: String
     public var epitaphSub: String
+    /// Successful swipe-up flights this run.
+    public var flights: Int
+    /// Outfit shed stage at the end of the run (`0` intact … `4` tank top).
+    public var outfitStage: Int
 
     public init(
         distanceMeters: Int = 0,
@@ -123,7 +128,9 @@ public struct RunStats: Equatable {
         energy: Double = 0,
         isNewRecord: Bool = false,
         epitaph: String = "",
-        epitaphSub: String = ""
+        epitaphSub: String = "",
+        flights: Int = 0,
+        outfitStage: Int = 0
     ) {
         self.distanceMeters = distanceMeters
         self.score = score
@@ -137,6 +144,8 @@ public struct RunStats: Equatable {
         self.isNewRecord = isNewRecord
         self.epitaph = epitaph
         self.epitaphSub = epitaphSub
+        self.flights = max(0, flights)
+        self.outfitStage = max(0, outfitStage)
     }
 }
 
@@ -147,6 +156,7 @@ public enum CoachCue: Equatable {
     case slide
     case dash
     case fumble
+    case flight
 }
 
 /// Persisted "has the player learned this gesture" flags (UserDefaults `verge.coach.*`).
@@ -155,6 +165,9 @@ public enum CoachStore {
     public static let dashDoneKey = "verge.coach.dashDone"
     /// How many runs have already shown the dash cue (the lesson repeats at most once).
     public static let dashShownRunsKey = "verge.coach.dashShownRuns"
+    public static let flightDoneKey = "verge.coach.flightDone"
+    /// How many runs have already shown the flight cue.
+    public static let flightShownRunsKey = "verge.coach.flightShownRuns"
     /// How many runs have started; used to keep the early slide cue on the first few runs.
     public static let runsPlayedKey = "verge.coach.runsPlayed"
 
@@ -173,6 +186,16 @@ public enum CoachStore {
         set { UserDefaults.standard.set(newValue, forKey: dashShownRunsKey) }
     }
 
+    public static var flightDone: Bool {
+        get { UserDefaults.standard.bool(forKey: flightDoneKey) }
+        set { UserDefaults.standard.set(newValue, forKey: flightDoneKey) }
+    }
+
+    public static var flightShownRuns: Int {
+        get { UserDefaults.standard.integer(forKey: flightShownRunsKey) }
+        set { UserDefaults.standard.set(newValue, forKey: flightShownRunsKey) }
+    }
+
     public static var runsPlayed: Int {
         get { UserDefaults.standard.integer(forKey: runsPlayedKey) }
         set { UserDefaults.standard.set(newValue, forKey: runsPlayedKey) }
@@ -188,12 +211,19 @@ public enum CoachStore {
         runsPlayed < 3
     }
 
-    public static func reset() {
+    public static func resetAll() {
         let defaults = UserDefaults.standard
         defaults.removeObject(forKey: slideDoneKey)
         defaults.removeObject(forKey: dashDoneKey)
         defaults.removeObject(forKey: dashShownRunsKey)
+        defaults.removeObject(forKey: flightDoneKey)
+        defaults.removeObject(forKey: flightShownRunsKey)
         defaults.removeObject(forKey: runsPlayedKey)
+    }
+
+    /// Existing call sites (including debug `--reset-coach`) keep working.
+    public static func reset() {
+        resetAll()
     }
 }
 
@@ -269,6 +299,14 @@ public final class HUDState {
     public var energyReady: Bool
     /// True while a surge dash is in progress, so the HUD can hide the ready cue.
     public var isDashing: Bool
+    /// True while the player is in a swipe-up flight.
+    public var isFlying: Bool = false
+    /// True when remaining flight time is low, so the HUD can flash the landing warning.
+    public var isFlightWarning: Bool = false
+    /// Outfit shed stage mirrored for the compact HUD integrity strip (`0...4`).
+    public var outfitStage: Int = 0
+    /// Incremented when the player swipes up below 100% energy so the surge gauge flashes.
+    public var flightBlockedPulseID: Int = 0
     /// True when the current slide cue is the early-run onboarding prompt.
     public var coachSlideStartHint: Bool
     /// Normalized remaining combo timer in `0...1`.
@@ -335,6 +373,10 @@ public final class HUDState {
         self.calloutKind = .perfect
         self.energyReady = stats.energy >= GameConfig.dashMinEnergy
         self.isDashing = false
+        self.isFlying = false
+        self.isFlightWarning = false
+        self.outfitStage = stats.outfitStage
+        self.flightBlockedPulseID = 0
         self.coachSlideStartHint = false
         self.comboTimeRemaining = 0
         self.coachCue = nil
@@ -387,6 +429,9 @@ public final class HUDState {
         coachCueID &+= 1
     }
 
+    /// Full charge required to fly. Derived from `stats.energy` so it stays in sync.
+    public var flightReady: Bool { stats.energy >= GameConfig.flightMinEnergy }
+
     public func hideCoachCue(_ cue: CoachCue? = nil) {
         if cue == nil || coachCue == cue {
             coachCue = nil
@@ -422,6 +467,10 @@ public final class HUDState {
         comboTimeRemaining = 0
         energyReady = false
         isDashing = false
+        isFlying = false
+        isFlightWarning = false
+        outfitStage = 0
+        flightBlockedPulseID = 0
         coachCue = nil
         coachSlideStartHint = false
         showSlideTipOnGameOver = false

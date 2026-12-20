@@ -21,6 +21,10 @@ public struct GameHUDView: View {
     @State private var displayedCalloutText: String = ""
     @State private var displayedCalloutKind: CalloutKind = .perfect
     @State private var calloutHideTask: Task<Void, Never>?
+    @State private var surgeBlockedScale: CGFloat = 1
+    @State private var surgeBlockedOffset: CGFloat = 0
+    @State private var showSurgeNeedFullHint = false
+    @State private var surgeNeedFullHintTask: Task<Void, Never>?
 
     public init(
         hud: HUDState,
@@ -103,8 +107,13 @@ public struct GameHUDView: View {
         .onChange(of: hud.calloutID) { _, _ in
             showCalloutToast()
         }
+        .onChange(of: hud.flightBlockedPulseID) { _, newID in
+            guard newID > 0, hud.stats.energy < GameConfig.flightMinEnergy else { return }
+            flashBlockedFlightMeter()
+        }
         .onDisappear {
             calloutHideTask?.cancel()
+            surgeNeedFullHintTask?.cancel()
         }
     }
 
@@ -143,69 +152,143 @@ public struct GameHUDView: View {
     @ViewBuilder
     private var coachCueOverlay: some View {
         ZStack {
-            if let cue = hud.coachCue, hud.phase == .playing {
-                HStack(spacing: 10) {
-                    switch cue {
-                    case .slide:
-                        GestureCueDot(kind: .swipeDown, tint: palette.accentColor, size: 40)
-                        Text(hud.coachSlideStartHint ? L10n.coachSlideStartCue : L10n.coachSlideCue)
-                    case .dash:
-                        let percent = Int((hud.stats.energy * 100).rounded())
-                        GestureCueDot(kind: .swipeRight, tint: palette.secondaryAccentColor, size: 40)
-                        Text(L10n.surgeReadyCue(percent))
-                    case .fumble:
-                        GestureCueDot(kind: .swipeDown, tint: .white.opacity(0.9), size: 26)
-                        GestureCueDot(kind: .swipeRight, tint: .white.opacity(0.9), size: 26)
-                        Text(L10n.coachFumbleHint)
-                    }
+            if hud.phase == .playing {
+                if hud.isFlying {
+                    flyingCuePill
+                } else if hud.coachCue == .slide {
+                    slideCuePill
+                } else if hud.coachCue == .flight || hud.flightReady {
+                    flightReadyCuePill
+                } else if (hud.coachCue == .dash || hud.energyReady), !hud.isDashing {
+                    dashReadyCuePill
+                } else if hud.coachCue == .fumble {
+                    fumbleCuePill
                 }
-                .font(.system(size: cue == .fumble ? 11 : 14, weight: .heavy, design: .rounded))
-                .foregroundStyle(.white)
-                .padding(.horizontal, 16)
-                .padding(.vertical, cue == .fumble ? 6 : 8)
-                .background(
-                    Capsule()
-                        .fill(palette.hudBgColor.opacity(0.86))
-                )
-                .overlay(
-                    Capsule()
-                        .stroke((cue == .dash ? palette.secondaryAccentColor : palette.accentColor).opacity(0.7), lineWidth: 1.1)
-                )
-                .shadow(color: palette.accentColor.opacity(0.35), radius: 12, x: 0, y: 3)
-                .id(hud.coachCueID)
-                .transition(.opacity.combined(with: .scale(scale: 0.9)))
-            } else if hud.phase == .playing,
-                      hud.energyReady,
-                      !hud.isDashing,
-                      hud.coachCue != .slide {
-                let percent = Int((hud.stats.energy * 100).rounded())
-                HStack(spacing: 8) {
-                    GestureCueDot(kind: .swipeRight, tint: palette.secondaryAccentColor, size: 32)
-                    Text(L10n.surgeReadyCue(percent))
-                        .font(.system(size: 13, weight: .heavy, design: .rounded))
-                        .foregroundStyle(.white)
-                        .lineLimit(1)
-                        .minimumScaleFactor(0.75)
-                }
-                .padding(.horizontal, 14)
-                .padding(.vertical, 7)
-                .background(
-                    Capsule()
-                        .fill(palette.hudBgColor.opacity(0.86))
-                )
-                .overlay(
-                    Capsule()
-                        .stroke(palette.secondaryAccentColor.opacity(0.72), lineWidth: 1.1)
-                )
-                .shadow(color: palette.secondaryAccentColor.opacity(0.32), radius: 10, x: 0, y: 3)
-                .transition(.opacity.combined(with: .scale(scale: 0.92)))
             }
         }
         .frame(maxWidth: .infinity)
         .animation(.spring(response: 0.28, dampingFraction: 0.8), value: hud.coachCue)
         .animation(.spring(response: 0.28, dampingFraction: 0.8), value: hud.energyReady)
+        .animation(.spring(response: 0.28, dampingFraction: 0.8), value: hud.flightReady)
         .animation(.spring(response: 0.22, dampingFraction: 0.82), value: hud.isDashing)
+        .animation(.spring(response: 0.22, dampingFraction: 0.82), value: hud.isFlying)
+        .animation(.easeOut(duration: 0.16), value: hud.isFlightWarning)
         .allowsHitTesting(false)
+    }
+
+    private var flyingCuePill: some View {
+        let warning = hud.isFlightWarning
+        let tint = warning
+            ? Color(red: 1.0, green: 0.38, blue: 0.28)
+            : Color(red: 1.0, green: 0.85, blue: 0.25)
+        return HStack(spacing: 8) {
+            Image(systemName: warning ? "exclamationmark.triangle.fill" : "paperplane.fill")
+                .font(.system(size: 13, weight: .black))
+                .foregroundStyle(tint)
+            Text(warning ? L10n.flightEndingHint : L10n.flightActiveHint)
+                .font(.system(size: 13, weight: .heavy, design: .rounded))
+                .foregroundStyle(.white)
+                .lineLimit(1)
+                .minimumScaleFactor(0.75)
+        }
+        .padding(.horizontal, 14)
+        .padding(.vertical, 7)
+        .background(
+            Capsule()
+                .fill(palette.hudBgColor.opacity(0.78))
+                .overlay(Capsule().fill(tint.opacity(0.16)))
+        )
+        .overlay(
+            Capsule()
+                .stroke(tint.opacity(warning ? 0.92 : 0.7), lineWidth: warning ? 1.4 : 1.1)
+        )
+        .shadow(color: tint.opacity(warning ? 0.55 : 0.34), radius: warning ? 12 : 10, x: 0, y: 3)
+        .scaleEffect(warning && hud.beatPulse > 0.5 ? 1.05 : 1.0)
+        .transition(.opacity.combined(with: .scale(scale: 0.92)))
+    }
+
+    private var slideCuePill: some View {
+        HStack(spacing: 10) {
+            GestureCueDot(kind: .swipeDown, tint: palette.accentColor, size: 40)
+            Text(hud.coachSlideStartHint ? L10n.coachSlideStartCue : L10n.coachSlideCue)
+        }
+        .font(.system(size: 14, weight: .heavy, design: .rounded))
+        .foregroundStyle(.white)
+        .padding(.horizontal, 16)
+        .padding(.vertical, 8)
+        .background(Capsule().fill(palette.hudBgColor.opacity(0.86)))
+        .overlay(Capsule().stroke(palette.accentColor.opacity(0.7), lineWidth: 1.1))
+        .shadow(color: palette.accentColor.opacity(0.35), radius: 12, x: 0, y: 3)
+        .id(hud.coachCueID)
+        .transition(.opacity.combined(with: .scale(scale: 0.9)))
+    }
+
+    private var flightReadyCuePill: some View {
+        let gold = Color(red: 1.0, green: 0.85, blue: 0.25)
+        return TimelineView(.animation(minimumInterval: 1.0 / 30.0)) { context in
+            let t = context.date.timeIntervalSinceReferenceDate
+            let breath = 1.0 + 0.035 * sin(t * 3.2)
+            HStack(spacing: 10) {
+                GestureCueDot(kind: .swipeUp, tint: gold, size: 40)
+                Text(L10n.coachFlightCue)
+                    .font(.system(size: 15, weight: .black, design: .rounded))
+                    .foregroundStyle(.white)
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.72)
+            }
+            .padding(.horizontal, 18)
+            .padding(.vertical, 9)
+            .background(
+                Capsule()
+                    .fill(palette.hudBgColor.opacity(0.88))
+                    .overlay(Capsule().fill(gold.opacity(0.18)))
+            )
+            .overlay(
+                Capsule()
+                    .stroke(gold.opacity(0.92), lineWidth: 1.5)
+            )
+            .shadow(color: gold.opacity(0.55), radius: 14, x: 0, y: 3)
+            .scaleEffect(breath)
+        }
+        .id(hud.coachCueID)
+        .transition(.opacity.combined(with: .scale(scale: 0.9)))
+    }
+
+    private var dashReadyCuePill: some View {
+        let percent = Int((hud.stats.energy * 100).rounded())
+        return HStack(spacing: 8) {
+            GestureCueDot(kind: .swipeRight, tint: palette.secondaryAccentColor, size: 36)
+            Text(L10n.surgeReadyCue(percent))
+                .font(.system(size: 13, weight: .heavy, design: .rounded))
+                .foregroundStyle(.white)
+                .lineLimit(1)
+                .minimumScaleFactor(0.75)
+        }
+        .padding(.horizontal, 14)
+        .padding(.vertical, 7)
+        .background(Capsule().fill(palette.hudBgColor.opacity(0.86)))
+        .overlay(Capsule().stroke(palette.secondaryAccentColor.opacity(0.78), lineWidth: 1.2))
+        .shadow(color: palette.secondaryAccentColor.opacity(0.36), radius: 10, x: 0, y: 3)
+        .id(hud.coachCue == .dash ? hud.coachCueID : 0)
+        .transition(.opacity.combined(with: .scale(scale: 0.92)))
+    }
+
+    private var fumbleCuePill: some View {
+        HStack(spacing: 8) {
+            GestureCueDot(kind: .swipeDown, tint: .white.opacity(0.9), size: 26)
+            GestureCueDot(kind: .swipeRight, tint: .white.opacity(0.9), size: 26)
+            GestureCueDot(kind: .swipeUp, tint: Color(red: 1.0, green: 0.85, blue: 0.25), size: 26)
+            Text(L10n.coachFumbleHint)
+        }
+        .font(.system(size: 11, weight: .heavy, design: .rounded))
+        .foregroundStyle(.white)
+        .padding(.horizontal, 16)
+        .padding(.vertical, 6)
+        .background(Capsule().fill(palette.hudBgColor.opacity(0.86)))
+        .overlay(Capsule().stroke(palette.accentColor.opacity(0.7), lineWidth: 1.1))
+        .shadow(color: palette.accentColor.opacity(0.35), radius: 12, x: 0, y: 3)
+        .id(hud.coachCueID)
+        .transition(.opacity.combined(with: .scale(scale: 0.9)))
     }
 
     // MARK: - Top Row
@@ -310,7 +393,7 @@ public struct GameHUDView: View {
 
                 Rectangle()
                     .fill(.white.opacity(0.2))
-                    .frame(width: 1, height: 18)
+                    .frame(width: 1, height: 28)
 
                 // Distance
                 HStack(alignment: .firstTextBaseline, spacing: 2) {
@@ -325,7 +408,7 @@ public struct GameHUDView: View {
 
                 Rectangle()
                     .fill(.white.opacity(0.2))
-                    .frame(width: 1, height: 18)
+                    .frame(width: 1, height: 28)
 
                 // Score
                 VStack(alignment: .trailing, spacing: 0) {
@@ -341,7 +424,7 @@ public struct GameHUDView: View {
 
                 Rectangle()
                     .fill(.white.opacity(0.2))
-                    .frame(width: 1, height: 18)
+                    .frame(width: 1, height: 28)
 
                 // Speed
                 VStack(alignment: .trailing, spacing: 0) {
@@ -355,7 +438,7 @@ public struct GameHUDView: View {
                 }
             }
             .padding(.horizontal, 12)
-            .padding(.vertical, 6)
+            .padding(.vertical, 8)
             .background(
                 RoundedRectangle(cornerRadius: 12, style: .continuous)
                     .fill(.ultraThinMaterial)
@@ -368,6 +451,8 @@ public struct GameHUDView: View {
                 RoundedRectangle(cornerRadius: 12, style: .continuous)
                     .stroke(.white.opacity(0.18), lineWidth: 0.8)
             )
+
+            outfitIntegrityStrip
 
             // Combo badge with shrinking timer bar
             if hud.stats.combo > 1 {
@@ -415,70 +500,263 @@ public struct GameHUDView: View {
         .animation(.spring(response: 0.22, dampingFraction: 0.78), value: hud.stats.combo > 1)
     }
 
-    /// Non-interactive surge charge gauge: bolt ring, live percent, and a compact capsule
-    /// with a 50% dash-threshold tick. Glows and pulses on the beat once energy is ready.
+    private static let flightGold = Color(red: 1.0, green: 0.878, blue: 0.400)
+    private static let flightAmber = Color(red: 1.0, green: 0.584, blue: 0.0)
+    private static let outfitSymbols = ["briefcase.fill", "shoeprints.fill", "tshirt.fill", "person.fill"]
+
+    /// Compact 4-item outfit integrity strip under the telemetry card.
+    private var outfitIntegrityStrip: some View {
+        HStack(spacing: 4) {
+            Text(L10n.outfitIntegrityLabel)
+                .font(.system(size: 8, weight: .bold, design: .rounded))
+                .foregroundStyle(.white.opacity(0.55))
+            ForEach(0..<4, id: \.self) { index in
+                let kept = index >= hud.outfitStage
+                ZStack {
+                    Circle()
+                        .fill(kept ? palette.accentColor.opacity(0.22) : .white.opacity(0.06))
+                    Image(systemName: Self.outfitSymbols[index])
+                        .font(.system(size: 8, weight: .bold))
+                        .foregroundStyle(kept ? palette.accentColor : .white.opacity(0.22))
+                    if !kept {
+                        Capsule()
+                            .fill(.white.opacity(0.55))
+                            .frame(width: 12, height: 1.2)
+                            .rotationEffect(.degrees(-42))
+                    }
+                }
+                .frame(width: 16, height: 16)
+                .overlay(
+                    Circle()
+                        .stroke(kept ? palette.accentColor.opacity(0.55) : .white.opacity(0.12), lineWidth: 0.7)
+                )
+            }
+        }
+        .padding(.horizontal, 7)
+        .padding(.vertical, 3)
+        .background(Capsule().fill(palette.hudBgColor.opacity(0.78)))
+        .overlay(Capsule().stroke(.white.opacity(0.14), lineWidth: 0.7))
+        .allowsHitTesting(false)
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(L10n.outfitIntegrityLabel)
+        .accessibilityValue(L10n.outfitRank(forStage: hud.outfitStage))
+    }
+
+    /// Non-interactive surge charge gauge. Three readable tiers: charging, dash-ready, flight-ready.
+    /// Fixed-size layout with no GeometryReader so the percent text never clips.
     private var surgeMeter: some View {
+        let shouldAnimate = hud.flightReady || hud.energyReady
+        return Group {
+            if shouldAnimate {
+                TimelineView(.animation(minimumInterval: 1.0 / 30.0)) { context in
+                    surgeMeterContent(now: context.date.timeIntervalSinceReferenceDate)
+                }
+            } else {
+                surgeMeterContent(now: 0)
+            }
+        }
+        .scaleEffect(surgeBlockedScale)
+        .offset(x: surgeBlockedOffset)
+        .overlay(alignment: .bottom) {
+            if showSurgeNeedFullHint {
+                Text(L10n.surgeNeedFullHint)
+                    .font(.system(size: 8.5, weight: .black, design: .rounded))
+                    .foregroundStyle(Self.flightGold)
+                    .padding(.horizontal, 6)
+                    .padding(.vertical, 2)
+                    .background(Capsule().fill(palette.hudBgColor.opacity(0.92)))
+                    .overlay(Capsule().stroke(Self.flightGold.opacity(0.8), lineWidth: 0.8))
+                    .offset(y: 16)
+                    .transition(.opacity.combined(with: .scale(scale: 0.86)))
+            }
+        }
+        .accessibilityLabel(L10n.surgeMeterLabel)
+        .accessibilityValue(L10n.surgeCharging(Int((hud.stats.energy * 100).rounded())))
+    }
+
+    private func surgeMeterContent(now: TimeInterval) -> some View {
         let energy = CGFloat(hud.stats.energy)
         let percent = Int((hud.stats.energy * 100).rounded())
-        let ready = hud.energyReady
-        let pulse = ready && hud.beatPulse > 0.5
+        let dashReady = hud.energyReady && !hud.flightReady
+        let flightReady = hud.flightReady
+        let beatPulse = hud.beatPulse > 0.5
+        let flightPulse = flightReady ? (0.5 + 0.5 * sin(now * 5.4)) : 0
+        let shimmerX = dashReady || flightReady
+            ? CGFloat((now.truncatingRemainder(dividingBy: 1.15) / 1.15) * 88 - 12)
+            : 0
+        let ringScale: CGFloat = {
+            if flightReady { return 1.0 + CGFloat(0.06 + 0.05 * flightPulse) }
+            if dashReady && beatPulse { return 1.12 }
+            return 1.0
+        }()
+        let percentColor: Color = {
+            if flightReady { return Self.flightGold }
+            if dashReady { return palette.secondaryAccentColor }
+            return .white.opacity(0.94)
+        }()
 
-        return HStack(spacing: 6) {
+        return HStack(spacing: 7) {
             ZStack {
+                if flightReady {
+                    Circle()
+                        .stroke(Self.flightGold.opacity(0.22 + 0.18 * flightPulse), lineWidth: 5)
+                        .frame(width: 42, height: 42)
+                        .blur(radius: 0.4)
+                    Circle()
+                        .stroke(Self.flightAmber.opacity(0.28 + 0.22 * flightPulse), lineWidth: 2.4)
+                        .frame(width: 40, height: 40)
+                } else if dashReady {
+                    Circle()
+                        .fill(palette.secondaryAccentColor.opacity(beatPulse ? 0.28 : 0.14))
+                        .frame(width: 40, height: 40)
+                        .blur(radius: 3)
+                }
+
                 Circle()
-                    .stroke(.white.opacity(ready ? 0.28 : 0.16), lineWidth: 2.4)
+                    .stroke(
+                        flightReady
+                            ? Self.flightGold.opacity(0.35)
+                            : .white.opacity(dashReady ? 0.28 : 0.16),
+                        lineWidth: 3.2
+                    )
 
                 Circle()
                     .trim(from: 0, to: energy)
                     .stroke(
-                        ready
+                        flightReady
                             ? AngularGradient(
-                                colors: [palette.accentColor, palette.secondaryAccentColor, palette.accentColor],
+                                colors: [Self.flightGold, Self.flightAmber, Self.flightGold],
                                 center: .center
                             )
-                            : AngularGradient(colors: [.white.opacity(0.45), .white.opacity(0.6)], center: .center),
-                        style: StrokeStyle(lineWidth: 2.4, lineCap: .round)
+                            : (dashReady
+                                ? AngularGradient(
+                                    colors: [palette.accentColor, palette.secondaryAccentColor, palette.accentColor],
+                                    center: .center
+                                )
+                                : AngularGradient(colors: [.white.opacity(0.45), .white.opacity(0.62)], center: .center)),
+                        style: StrokeStyle(lineWidth: 3.2, lineCap: .round)
                     )
                     .rotationEffect(.degrees(-90))
                     .animation(.linear(duration: 0.08), value: energy)
 
-                Image(systemName: "bolt.fill")
-                    .font(.system(size: 9, weight: .black))
-                    .foregroundStyle(ready ? palette.accentColor : .white.opacity(0.42))
+                Image(systemName: flightReady ? "paperplane.fill" : "bolt.fill")
+                    .font(.system(size: 13, weight: .black))
+                    .foregroundStyle(
+                        flightReady
+                            ? Self.flightGold
+                            : (dashReady ? palette.secondaryAccentColor : .white.opacity(0.48))
+                    )
+                    .shadow(color: flightReady ? Self.flightGold.opacity(0.7) : .clear, radius: 4)
             }
-            .frame(width: 22, height: 22)
-            .scaleEffect(pulse ? 1.12 : 1.0)
-            .shadow(color: ready ? palette.accentColor.opacity(pulse ? 0.7 : 0.4) : .clear, radius: pulse ? 7 : 4)
+            .frame(width: 34, height: 34)
+            .scaleEffect(ringScale)
+            .shadow(
+                color: flightReady
+                    ? Self.flightGold.opacity(0.45 + 0.35 * flightPulse)
+                    : (dashReady ? palette.secondaryAccentColor.opacity(beatPulse ? 0.72 : 0.4) : .clear),
+                radius: flightReady ? 9 : (dashReady ? (beatPulse ? 8 : 5) : 0)
+            )
 
-            VStack(alignment: .leading, spacing: 2) {
-                Text("\(percent)%")
-                    .font(.system(size: 10.5, weight: .black, design: .rounded))
-                    .monospacedDigit()
-                    .foregroundStyle(ready ? palette.accentColor : .white.opacity(0.92))
-                    .lineLimit(1)
+            VStack(alignment: .leading, spacing: 3) {
+                HStack(spacing: 5) {
+                    Text("\(percent)%")
+                        .font(.system(size: 13, weight: .black, design: .rounded))
+                        .monospacedDigit()
+                        .foregroundStyle(percentColor)
+                        .lineLimit(1)
+
+                    if flightReady {
+                        Text(L10n.surgeFlightBadge)
+                            .font(.system(size: 8.5, weight: .black, design: .rounded))
+                            .foregroundStyle(Color(red: 0.18, green: 0.10, blue: 0.02))
+                            .padding(.horizontal, 5)
+                            .padding(.vertical, 1.5)
+                            .background(Capsule().fill(Self.flightGold))
+                    } else if dashReady {
+                        Text(L10n.surgeDashBadge)
+                            .font(.system(size: 8.5, weight: .black, design: .rounded))
+                            .foregroundStyle(palette.secondaryAccent.isLight ? Color(red: 0.08, green: 0.09, blue: 0.12) : .white)
+                            .padding(.horizontal, 5)
+                            .padding(.vertical, 1.5)
+                            .background(Capsule().fill(palette.secondaryAccentColor.opacity(0.92)))
+                    }
+                }
 
                 ZStack(alignment: .leading) {
                     Capsule()
                         .fill(.white.opacity(0.18))
-                        .frame(width: 44, height: 4)
+                        .frame(width: 68, height: 7)
                     Capsule()
-                        .fill(ready ? palette.accentColor : .white.opacity(0.62))
-                        .frame(width: max(2, 44 * energy), height: 4)
+                        .fill(
+                            flightReady
+                                ? LinearGradient(colors: [Self.flightGold, Self.flightAmber], startPoint: .leading, endPoint: .trailing)
+                                : (dashReady
+                                    ? LinearGradient(colors: [palette.secondaryAccentColor, palette.accentColor], startPoint: .leading, endPoint: .trailing)
+                                    : LinearGradient(colors: [.white.opacity(0.55), .white.opacity(0.72)], startPoint: .leading, endPoint: .trailing))
+                        )
+                        .frame(width: max(3, 68 * energy), height: 7)
+                    if dashReady || flightReady {
+                        Capsule()
+                            .fill(
+                                LinearGradient(
+                                    colors: [.clear, .white.opacity(flightReady ? 0.7 : 0.45), .clear],
+                                    startPoint: .leading,
+                                    endPoint: .trailing
+                                )
+                            )
+                            .frame(width: 16, height: 7)
+                            .offset(x: shimmerX)
+                            .mask(
+                                Capsule()
+                                    .frame(width: max(3, 68 * energy), height: 7)
+                                    .frame(width: 68, alignment: .leading)
+                            )
+                    }
                     Rectangle()
-                        .fill(.white.opacity(0.78))
-                        .frame(width: 1, height: 6)
-                        .offset(x: 21.5)
+                        .fill(.white.opacity(0.9))
+                        .frame(width: 1.2, height: 9)
+                        .offset(x: 33.5)
+                    if flightReady {
+                        Circle()
+                            .fill(Self.flightGold)
+                            .frame(width: 7, height: 7)
+                            .offset(x: 61)
+                            .shadow(color: Self.flightGold.opacity(0.8), radius: 3)
+                    }
                 }
-                .frame(width: 44, height: 6)
+                .frame(width: 68, height: 9)
             }
             .fixedSize()
         }
         .fixedSize()
-        .animation(.easeOut(duration: 0.14), value: hud.beatPulse)
-        .animation(.easeOut(duration: 0.2), value: ready)
-        .opacity(ready ? 1.0 : 0.90)
-        .accessibilityLabel(L10n.surgeMeterLabel)
-        .accessibilityValue(L10n.surgeCharging(percent))
+        .opacity(dashReady || flightReady ? 1.0 : 0.92)
+    }
+
+    private func flashBlockedFlightMeter() {
+        surgeNeedFullHintTask?.cancel()
+        withAnimation(.spring(response: 0.16, dampingFraction: 0.42)) {
+            surgeBlockedScale = 1.16
+            surgeBlockedOffset = 3.5
+            showSurgeNeedFullHint = true
+        }
+        surgeNeedFullHintTask = Task { @MainActor in
+            try? await Task.sleep(for: .milliseconds(90))
+            guard !Task.isCancelled else { return }
+            withAnimation(.spring(response: 0.18, dampingFraction: 0.5)) {
+                surgeBlockedOffset = -3.5
+            }
+            try? await Task.sleep(for: .milliseconds(90))
+            guard !Task.isCancelled else { return }
+            withAnimation(.spring(response: 0.2, dampingFraction: 0.62)) {
+                surgeBlockedScale = 1.0
+                surgeBlockedOffset = 0
+            }
+            try? await Task.sleep(for: .milliseconds(920))
+            guard !Task.isCancelled else { return }
+            withAnimation(.easeOut(duration: 0.18)) {
+                showSurgeNeedFullHint = false
+            }
+        }
     }
 
     // MARK: - Pause Modal
@@ -647,6 +925,8 @@ public struct GameHUDView: View {
             return Color(red: 1.0, green: 0.44, blue: 0.34)
         case .slide, .doubleJump:
             return palette.calloutSwiftUIColor
+        case .flight:
+            return Color(red: 1.0, green: 0.85, blue: 0.25)
         }
     }
 }

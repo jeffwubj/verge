@@ -289,6 +289,9 @@ private final class GameSKView: SKView {
             case .dash:
                 gameScene.triggerDash()
 
+            case .flight:
+                gameScene.triggerFlight()
+
             case .ambiguousSwipe:
                 gameScene.noteAmbiguousSwipe()
             }
@@ -323,6 +326,10 @@ private final class GameSKView: SKView {
 
             case .keyboardLeftShift, .keyboardRightShift, .keyboardD, .keyboardRightArrow:
                 gameScene.triggerDash()
+                handled = true
+
+            case .keyboardF:
+                gameScene.triggerFlight()
                 handled = true
 
             case .keyboardR:

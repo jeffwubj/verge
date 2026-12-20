@@ -59,6 +59,7 @@ public final class GameScene: SKScene {
     private var slideQueued = false
     private var swipeSlideTimer: TimeInterval = 0
     private var dashQueued = false
+    private var flightQueued = false
 
     // MARK: - Gesture Coach State (per run)
 
@@ -67,9 +68,11 @@ public final class GameScene: SKScene {
     /// Slide cue lingers this long after the runner passes the beam without sliding.
     private static let slideCueLingerAfterBeam: TimeInterval = 1.5
     private static let dashCueDuration: TimeInterval = 4.0
+    private static let flightCueDuration: TimeInterval = 4.5
     private static let fumbleHintDuration: TimeInterval = 1.8
-    /// The dash lesson is shown in at most this many runs before it retires on its own.
+    /// The dash / flight lessons are shown in at most this many runs before retiring on their own.
     private static let dashCueMaxRuns = 2
+    private static let flightCueMaxRuns = 2
     /// Gentle early-run slide prompt window after the runner starts moving.
     private static let earlySlideCueStart: TimeInterval = 0.25
     private static let earlySlideCueEnd: TimeInterval = 4.8
@@ -77,6 +80,7 @@ public final class GameScene: SKScene {
     private var runElapsed: TimeInterval = 0
     private var coachSlideDone = false
     private var coachDashDone = false
+    private var coachFlightDone = false
     /// Beam the current slide lesson is about; nil until the cue has been shown this run.
     private var slideCueBeamID: UUID?
     private var slideCueShownThisRun = false
@@ -89,10 +93,12 @@ public final class GameScene: SKScene {
     private var slideCueBeamHit = false
     private var dashCueShownThisRun = false
     private var dashCueTimer: TimeInterval = 0
+    private var flightCueShownThisRun = false
+    private var flightCueTimer: TimeInterval = 0
     private var fumbleHintShownThisRun = false
     private var fumbleHintTimer: TimeInterval = 0
     #if DEBUG
-    /// `--show-coach=slide|dash` pins a cue on screen for screenshots.
+    /// `--show-coach=slide|dash|flight` pins a cue on screen for screenshots.
     private var debugForcedCoachCue: CoachCue?
     private var debugForcedMilestone: Milestone?
     private var debugForcedScorePopup: Int?
@@ -100,6 +106,9 @@ public final class GameScene: SKScene {
     private var debugForcedOutfitStage: Int?
     /// `--surge=75` pins surge energy at 75% for charge-meter screenshots.
     private var debugForcedSurgeEnergy: Double?
+    /// `--flight-demo` fills energy to 100% and auto-triggers flight after launch for screenshots.
+    private var debugFlightDemo = false
+    private var debugFlightDemoTriggered = false
     #endif
 
     // MARK: - Run Scoring
@@ -110,6 +119,11 @@ public final class GameScene: SKScene {
     private var perfectJumps = 0
     private var slidesCount = 0
     private var dashesCount = 0
+    private var flightsCount = 0
+    private var flightPickupNodes: [SKSpriteNode] = []
+    private var flightPickupFrames: [SKTexture] = []
+    private var flightPickupSpawnTimer: TimeInterval = 0
+    private var flightPickupIndex: Int = 0
     private var lastDistanceMeters = 0
     /// Distance / score thresholds celebrated with the top banner.
     private var milestones = RunMilestones()
@@ -231,6 +245,12 @@ public final class GameScene: SKScene {
             debugForcedCoachCue = .slide
         } else if args.contains("--show-coach=dash") {
             debugForcedCoachCue = .dash
+        } else if args.contains("--show-coach=flight") {
+            debugForcedCoachCue = .flight
+        }
+        if args.contains("--flight-demo") {
+            debugFlightDemo = true
+            debugForcedSurgeEnergy = 1.0
         }
         // `--show-milestone=1000` pins the distance banner, `--show-milestone=score:10000` the score banner.
         if let flag = args.first(where: { $0.hasPrefix("--show-milestone=") }) {
@@ -426,8 +446,19 @@ public final class GameScene: SKScene {
         dashQueued = true
     }
 
-    /// Called by the touch view when a swipe matched neither slide nor dash. Shows the
-    /// two valid directions once per run; purely informational.
+    public func triggerFlight() {
+        guard hud.phase == .playing else { return }
+        if controller.isFlightReady {
+            flightQueued = true
+        } else {
+            // Brief visual pulse on the surge gauge reminding player flight unlocks at 100%.
+            hud.flightBlockedPulseID &+= 1
+            lightHaptic.impactOccurred()
+        }
+    }
+
+    /// Called by the touch view when a swipe matched neither slide, dash, nor flight. Shows the
+    /// valid directions once per run; purely informational.
     public func noteAmbiguousSwipe() {
         guard hud.phase == .playing, !fumbleHintShownThisRun else { return }
         // Don't stomp an active lesson cue; the hint can wait for a later run.
@@ -444,6 +475,7 @@ public final class GameScene: SKScene {
         slideQueued = false
         swipeSlideTimer = 0
         dashQueued = false
+        flightQueued = false
     }
 
     // MARK: - Run Reset Helpers
@@ -471,6 +503,13 @@ public final class GameScene: SKScene {
         perfectJumps = 0
         slidesCount = 0
         dashesCount = 0
+        flightsCount = 0
+        flightPickupNodes.removeAll()
+        flightPickupSpawnTimer = 0
+        flightPickupIndex = 0
+        #if DEBUG
+        debugFlightDemoTriggered = false
+        #endif
         lastDistanceMeters = 0
         runElapsed = 0
         milestones.reset()
@@ -688,16 +727,24 @@ public final class GameScene: SKScene {
         let effectiveSlideHeld = slideHeld || (swipeSlideTimer > 0)
 
         // Build single-frame input snapshot.
+        #if DEBUG
+        if debugFlightDemo && !debugFlightDemoTriggered && runElapsed >= 0.35 && controller.isFlightReady {
+            debugFlightDemoTriggered = true
+            flightQueued = true
+        }
+        #endif
         let frameInput = PlayerInput(
             jumpHeld: jumpHeld,
             jumpJustPressed: jumpQueued,
             slideHeld: effectiveSlideHeld,
             slideJustPressed: slideQueued,
-            dashJustPressed: dashQueued
+            dashJustPressed: dashQueued,
+            flightJustPressed: flightQueued
         )
         jumpQueued = false
         slideQueued = false
         dashQueued = false
+        flightQueued = false
 
         // Decay combo timer.
         if combo > 0 && !controller.isDead {
@@ -745,6 +792,7 @@ public final class GameScene: SKScene {
         // Obstacle collisions & clean overhead slide rewards.
         if !controller.isDead {
             evaluateObstacles()
+            updateFlightPickups(dt: dt)
         }
         #if DEBUG
         let tAfterObs = CACurrentMediaTime()
@@ -957,6 +1005,52 @@ public final class GameScene: SKScene {
                 mediumHaptic.impactOccurred()
                 mediumHaptic.prepare()
 
+            case .flightStarted:
+                audio.playDash()
+                audio.playPerfect()
+                flightsCount += 1
+                let onBeat = audio.isInBeatWindow()
+                incrementCombo()
+                if onBeat { incrementCombo() }
+                awardBonus(150 * combo)
+                dashZoomPunch = -0.042
+                flashAlpha = max(flashAlpha, 0.30)
+                quake(0.032)
+                weather.setSpeedIntensity(1.0)
+                hud.triggerCallout(L10n.gestureFlightDetailShort, kind: .flight)
+                rigidHaptic.impactOccurred()
+                hud.isFlying = true
+                hud.isFlightWarning = false
+                seedInitialFlightPickups()
+                if !coachFlightDone {
+                    coachFlightDone = true
+                    CoachStore.flightDone = true
+                }
+                hud.hideCoachCue(.flight)
+                flightCueTimer = 0
+                pushHUDStats(force: true)
+
+            case .flightEnded:
+                hud.isFlying = false
+                hud.isFlightWarning = false
+                audio.playFlap()
+                lightHaptic.impactOccurred()
+                pushHUDStats(force: true)
+
+            case .flightWallBump:
+                audio.playWallHit()
+                quake(0.032)
+                flashAlpha = max(flashAlpha, 0.24)
+                rigidHaptic.impactOccurred()
+                let bumpOrigin = CGPoint(x: controller.hitbox.maxX + 2, y: controller.position.y)
+                playerNode.spawnDustPuff(at: bumpOrigin, count: 10, in: foregroundLayer, color: UIColor(red: 1.0, green: 0.72, blue: 0.34, alpha: 0.95))
+                playerNode.spawnJumpRing(at: bumpOrigin, in: foregroundLayer, color: UIColor(red: 1.0, green: 0.48, blue: 0.24, alpha: 1.0))
+
+            case .outfitShed:
+                // Visual tumbling item + callout are triggered via PlayerNode.onOutfitShed.
+                mediumHaptic.impactOccurred()
+                pushHUDStats(force: true)
+
             case .died(let reason):
                 clearInputs()
                 if reason == .wall {
@@ -1000,8 +1094,14 @@ public final class GameScene: SKScene {
                 rigidHaptic.prepare()
 
             case .bombKilledPlayer:
-                let events = controller.kill(reason: .bomb)
-                handlePlayerEvents(events)
+                if controller.smashBombIfInvulnerable() {
+                    awardBonus(80 * max(1, combo))
+                    flashAlpha = max(flashAlpha, 0.28)
+                    handlePlayerEvents([.smashedObstacle])
+                } else {
+                    let events = controller.kill(reason: .bomb)
+                    handlePlayerEvents(events)
+                }
 
             case .giantLegStomp:
                 audio.playGiantLeg()
@@ -1098,6 +1198,9 @@ public final class GameScene: SKScene {
         dashCueTimer = 0
         fumbleHintShownThisRun = false
         fumbleHintTimer = 0
+        flightCueShownThisRun = false
+        flightCueTimer = 0
+        coachFlightDone = CoachStore.flightDone
         hud.hideCoachCue()
 
         #if DEBUG
@@ -1109,6 +1212,9 @@ public final class GameScene: SKScene {
             } else if forced == .dash {
                 dashCueShownThisRun = true
                 dashCueTimer = .infinity
+            } else if forced == .flight {
+                flightCueShownThisRun = true
+                flightCueTimer = .infinity
             }
         }
         #endif
@@ -1131,6 +1237,7 @@ public final class GameScene: SKScene {
 
         updateEarlySlideCue()
         updateSlideLesson(dt: dt)
+        updateFlightLesson(dt: dt)
         updateDashLesson(dt: dt)
 
         if fumbleHintTimer > 0 {
@@ -1238,13 +1345,107 @@ public final class GameScene: SKScene {
 
     #if DEBUG
     private func applyDebugSurgePinIfNeeded() {
-        guard let pinned = debugForcedSurgeEnergy, !controller.isDashing else { return }
+        guard let pinned = debugForcedSurgeEnergy, !controller.isDashing, !controller.isFlying else { return }
         let delta = pinned - controller.energy
         if abs(delta) > 0.0005 {
             controller.addEnergy(delta)
         }
     }
     #endif
+
+    private func updateFlightLesson(dt: TimeInterval) {
+        guard !coachFlightDone else { return }
+
+        if flightCueTimer > 0 {
+            flightCueTimer -= dt
+            if flightCueTimer <= 0 || !hud.flightReady {
+                flightCueTimer = 0
+                hud.hideCoachCue(.flight)
+            }
+            return
+        }
+
+        guard !flightCueShownThisRun, hud.flightReady, !controller.isFlying else { return }
+        guard hud.coachCue == nil || hud.coachCue == .dash else { return }
+        guard CoachStore.flightShownRuns < Self.flightCueMaxRuns else { return }
+        flightCueShownThisRun = true
+        CoachStore.flightShownRuns += 1
+        flightCueTimer = Self.flightCueDuration
+        hud.showCoachCue(.flight)
+    }
+
+    private func seedInitialFlightPickups() {
+        if flightPickupFrames.isEmpty {
+            flightPickupFrames = AssetManifest.shared.sliceHorizontalSheet(named: "flight-pickup", frameWidth: 12, frameHeight: 12)
+        }
+        guard !flightPickupFrames.isEmpty else { return }
+        flightPickupSpawnTimer = 0.08
+        for i in 1...4 {
+            spawnFlightPickup(atX: controller.position.x + CGFloat(i) * 58)
+        }
+    }
+
+    private func spawnFlightPickup(atX x: CGFloat) {
+        if flightPickupFrames.isEmpty {
+            flightPickupFrames = AssetManifest.shared.sliceHorizontalSheet(named: "flight-pickup", frameWidth: 12, frameHeight: 12)
+        }
+        guard !flightPickupFrames.isEmpty else { return }
+        let tex = flightPickupFrames[flightPickupIndex % flightPickupFrames.count]
+        flightPickupIndex &+= 1
+        tex.filteringMode = .nearest
+
+        let node = SKSpriteNode(texture: tex, size: CGSize(width: 14, height: 14))
+        // Spread pickups across the steerable vertical band so climbing/descending is rewarding.
+        let yWave = sin(x * 0.011) * 48.0
+        let rawY = 205.0 + yWave
+        node.position = CGPoint(x: x, y: min(GameConfig.flightMaxY - 12, max(GameConfig.flightMinY + 46, rawY)))
+        node.zPosition = GameConfig.playerZ - 0.5
+        foregroundLayer.addChild(node)
+        let bob = SKAction.repeatForever(.sequence([
+            .moveBy(x: 0, y: 3, duration: 0.25),
+            .moveBy(x: 0, y: -3, duration: 0.25)
+        ]))
+        node.run(bob)
+        flightPickupNodes.append(node)
+    }
+
+    private func updateFlightPickups(dt: TimeInterval) {
+        if controller.isFlying && controller.flightTimer > 0.45 {
+            flightPickupSpawnTimer -= dt
+            if flightPickupSpawnTimer <= 0 {
+                flightPickupSpawnTimer = 0.14
+                spawnFlightPickup(atX: controller.position.x + viewportSize.width * 0.55)
+            }
+        }
+
+        guard !flightPickupNodes.isEmpty else { return }
+        let collectRect = controller.hitbox.insetBy(dx: -12, dy: -14)
+        let cullX = currentCameraX - viewportSize.width * 0.65
+        var remaining: [SKSpriteNode] = []
+        remaining.reserveCapacity(flightPickupNodes.count)
+
+        for node in flightPickupNodes {
+            if collectRect.contains(node.position) {
+                score += GameConfig.flightPickupScore * max(1, combo)
+                hud.addScorePopup(GameConfig.flightPickupScore * max(1, combo), multiplier: max(1, combo))
+                audio.playPerfect()
+                lightHaptic.impactOccurred()
+                playerNode.spawnDustPuff(
+                    at: node.position,
+                    count: 5,
+                    in: foregroundLayer,
+                    color: UIColor(red: 1.0, green: 0.88, blue: 0.34, alpha: 1.0)
+                )
+                node.removeAllActions()
+                node.run(.sequence([.group([.scale(to: 1.8, duration: 0.12), .fadeOut(withDuration: 0.12)]), .removeFromParent()]))
+            } else if node.position.x < cullX {
+                node.removeFromParent()
+            } else {
+                remaining.append(node)
+            }
+        }
+        flightPickupNodes = remaining
+    }
 
     private func updateDashLesson(dt: TimeInterval) {
         guard !coachDashDone else { return }
@@ -1258,7 +1459,7 @@ public final class GameScene: SKScene {
             return
         }
 
-        guard !dashCueShownThisRun, hud.energyReady, hud.coachCue == nil else { return }
+        guard !dashCueShownThisRun, hud.energyReady, !hud.flightReady, hud.coachCue == nil else { return }
         guard CoachStore.dashShownRuns < Self.dashCueMaxRuns else { return }
         dashCueShownThisRun = true
         CoachStore.dashShownRuns += 1
@@ -1327,6 +1528,12 @@ public final class GameScene: SKScene {
                 ? RunMilestones.nextDistanceMark(after: milestone.value)
                 : nil
         )
+        // Reward keeping outfit intact across distance milestones!
+        if milestone.kind == .distance && controller.outfitStage <= 1 {
+            let bonus = controller.outfitStage == 0 ? 150 : 80
+            awardBonus(bonus)
+            hud.triggerCallout("\(L10n.dignityBonus) +\(bonus)", kind: .perfect)
+        }
         audio.playPerfect()
         if milestone.isMajor {
             flashAlpha = max(flashAlpha, 0.16)
@@ -1359,6 +1566,9 @@ public final class GameScene: SKScene {
         hud.stats = finalStats
         hud.comboTimeRemaining = 0
         hud.isDashing = false
+        hud.isFlying = false
+        hud.isFlightWarning = false
+        hud.outfitStage = controller.outfitStage
         hud.hideCoachCue()
         // Show the tip when the coached beam was hit, or when the lesson cue was on screen
         // and the run ended before the player ever slid cleanly under a beam.
@@ -1445,10 +1655,11 @@ public final class GameScene: SKScene {
         let yBlend = min(1.0, CGFloat(dt) * (controller.isOnFloor ? 7.5 : 5.2))
         currentCameraY += (targetY - currentCameraY) * yBlend
 
-        // Subtle speed-based zoom out (1.00 -> 1.06) + crisp dash zoom punch.
+        // Subtle speed-based zoom out (1.00 -> 1.06), wider aerial framing while flying, + crisp dash zoom punch.
         let speedNorm = max(0, min(1, (controller.velocity.x - 160) / (GameConfig.maxVelocityX - 160)))
-        let targetZoom: CGFloat = 1.0 + speedNorm * 0.06 + dashZoomPunch
-        let zoomBlend = min(1.0, CGFloat(dt) * 6.5)
+        let flightZoom: CGFloat = controller.isFlying ? 0.09 : 0.0
+        let targetZoom: CGFloat = 1.0 + speedNorm * 0.06 + flightZoom + dashZoomPunch
+        let zoomBlend = min(1.0, CGFloat(dt) * (controller.isFlying ? 4.5 : 6.5))
         currentZoom += (targetZoom - currentZoom) * zoomBlend
     }
 
@@ -1497,7 +1708,9 @@ public final class GameScene: SKScene {
             energy: controller.energy,
             isNewRecord: hud.stats.isNewRecord,
             epitaph: hud.stats.epitaph,
-            epitaphSub: hud.stats.epitaphSub
+            epitaphSub: hud.stats.epitaphSub,
+            flights: flightsCount,
+            outfitStage: debugForcedOutfitStageValue ?? controller.outfitStage
         )
     }
 
@@ -1511,6 +1724,16 @@ public final class GameScene: SKScene {
         }
         if hud.isDashing != controller.isDashing {
             hud.isDashing = controller.isDashing
+        }
+        if hud.isFlying != controller.isFlying {
+            hud.isFlying = controller.isFlying
+        }
+        if hud.isFlightWarning != controller.isFlightWarning {
+            hud.isFlightWarning = controller.isFlightWarning
+        }
+        let visibleStage = debugForcedOutfitStageValue ?? controller.outfitStage
+        if hud.outfitStage != visibleStage {
+            hud.outfitStage = visibleStage
         }
         if force || abs(comboRatio - lastPushedComboRatio) > 0.015 {
             lastPushedComboRatio = comboRatio

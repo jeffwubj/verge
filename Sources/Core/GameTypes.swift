@@ -261,6 +261,11 @@ public final class HUDState {
             selectedTheme.save()
         }
     }
+    public var selectedCity: GameCity {
+        didSet {
+            selectedCity.save()
+        }
+    }
     public var selectedTrack: MusicTrack {
         didSet {
             UserDefaults.standard.set(selectedTrack.rawValue, forKey: StorageKey.selectedTrack)
@@ -307,6 +312,10 @@ public final class HUDState {
     public var isFlightWarning: Bool = false
     /// Outfit shed stage mirrored for the compact HUD integrity strip (`0...4`).
     public var outfitStage: Int = 0
+    /// Wind direction indicator for typhoon gusts (`-1` headwind, `0` calm, `1` tailwind).
+    public var windDirection: Int = 0
+    /// True while a one-time protective shield (e.g. Aurora theme) is active.
+    public var shieldActive: Bool = false
     /// Incremented when the player swipes up below 100% energy so the surge gauge flashes.
     public var flightBlockedPulseID: Int = 0
     /// True when the current slide cue is the early-run onboarding prompt.
@@ -341,6 +350,7 @@ public final class HUDState {
         phase: GamePhase = .menu,
         stats: RunStats = RunStats(),
         selectedTheme: GameTheme? = nil,
+        selectedCity: GameCity? = nil,
         selectedTrack: MusicTrack? = nil,
         selectedTrailSkin: TrailSkin? = nil,
         runMode: RunMode = .endless,
@@ -352,6 +362,7 @@ public final class HUDState {
         self.phase = phase
         self.stats = stats
         self.selectedTheme = selectedTheme ?? GameTheme.loadSaved()
+        self.selectedCity = selectedCity ?? GameCity.loadSaved()
         if let selectedTrack {
             self.selectedTrack = selectedTrack
         } else if let raw = defaults.string(forKey: StorageKey.selectedTrack),
@@ -379,6 +390,8 @@ public final class HUDState {
         self.isFlying = false
         self.isFlightWarning = false
         self.outfitStage = stats.outfitStage
+        self.windDirection = 0
+        self.shieldActive = false
         self.flightBlockedPulseID = 0
         self.coachSlideStartHint = false
         self.comboTimeRemaining = 0
@@ -490,6 +503,8 @@ public final class HUDState {
         isFlying = false
         isFlightWarning = false
         outfitStage = 0
+        windDirection = 0
+        shieldActive = false
         flightBlockedPulseID = 0
         coachCue = nil
         coachSlideStartHint = false

@@ -30,6 +30,9 @@ public final class WeatherEffects: SKNode {
         var alphaScale: CGFloat
     }
 
+    /// Horizontal wind factor in `-1...1` (negative = headwind pushing left, positive = tailwind).
+    public var windFactor: CGFloat = 0
+
     // MARK: - State
 
     private var viewportSize: CGSize
@@ -385,6 +388,8 @@ public final class WeatherEffects: SKNode {
         let spanW = halfW * 2
         let spanH = halfH * 2
         let windPush = max(0, min(320, worldSpeedX * 0.34))
+        let clampedWind = max(-1, min(1, windFactor))
+        let typhoonDrift = clampedWind * 260
 
         for i in particles.indices {
             let depth = particles[i].depth
@@ -396,15 +401,17 @@ public final class WeatherEffects: SKNode {
                 wobble = 0
             }
 
-            let dx = (particles[i].vx - windPush * depth) * dt
+            let effectiveVX = particles[i].vx + (typhoonDrift - windPush) * depth
+            let dx = effectiveVX * dt
             let dy = (particles[i].vy + wobble * 0.35) * dt
             particles[i].sprite.position.x += dx
             particles[i].sprite.position.y += dy
 
             if palette.weatherKind == .rain {
-                // Angle streaks subtly into the wind as runner accelerates.
-                let slope = abs(particles[i].vx - windPush * depth) / max(1, abs(particles[i].vy))
-                particles[i].sprite.zRotation = min(0.75, atan(slope))
+                // Angle streaks with net horizontal wind so headwinds lean steeply back
+                // and tailwinds ease vertical or tip forward.
+                let slope = -effectiveVX / max(1, abs(particles[i].vy))
+                particles[i].sprite.zRotation = max(-0.85, min(0.95, atan(slope)))
             } else if palette.weatherKind == .embers {
                 let twinkle = 0.72 + 0.28 * sin(particles[i].wobblePhase * 1.9)
                 particles[i].sprite.alpha = particles[i].baseAlpha * twinkle
@@ -418,6 +425,7 @@ public final class WeatherEffects: SKNode {
                 particles[i].sprite.position.y = CGFloat.random(in: -halfH...halfH)
             } else if particles[i].sprite.position.x > halfW {
                 particles[i].sprite.position.x -= spanW
+                particles[i].sprite.position.y = CGFloat.random(in: -halfH...halfH)
             }
 
             if particles[i].sprite.position.y < -halfH {

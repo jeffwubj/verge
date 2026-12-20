@@ -294,8 +294,8 @@ public struct GameHUDView: View {
 
     private var topHUDRow: some View {
         HStack(alignment: .top, spacing: 10) {
-            // Top-left utility buttons
-            HStack(spacing: 7) {
+            // Top-left utility buttons + compact non-interactive status pills
+            HStack(alignment: .center, spacing: 7) {
                 hudIconButton(
                     systemName: hud.phase == .paused ? "play.fill" : "pause.fill",
                     accessibilityLabel: hud.phase == .paused ? L10n.resumeAction : L10n.pauseAction,
@@ -307,6 +307,8 @@ public struct GameHUDView: View {
                     isDimmed: hud.isMuted,
                     action: onToggleMute
                 )
+                statusMicroPills
+                    .allowsHitTesting(false)
             }
 
             Spacer(minLength: 4)
@@ -326,6 +328,76 @@ public struct GameHUDView: View {
                 .layoutPriority(2)
                 .allowsHitTesting(false)
         }
+    }
+
+    private var statusMicroPills: some View {
+        HStack(spacing: 5) {
+            cityCodeBadge
+
+            if hud.shieldActive {
+                shieldStatusBadge
+                    .transition(.scale(scale: 0.8).combined(with: .opacity))
+            }
+
+            if hud.windDirection != 0 {
+                windStatusBadge
+                    .transition(.scale(scale: 0.8).combined(with: .opacity))
+            }
+        }
+        .animation(.spring(response: 0.24, dampingFraction: 0.8), value: hud.shieldActive)
+        .animation(.spring(response: 0.24, dampingFraction: 0.8), value: hud.windDirection)
+    }
+
+    private var cityCodeBadge: some View {
+        let accent = Color(hex: hud.selectedCity.profile.skyAccentHex)
+        return HStack(spacing: 4) {
+            Circle()
+                .fill(accent)
+                .frame(width: 6, height: 6)
+            Text(hud.selectedCity.profile.shortCode)
+                .font(.system(size: 9.5, weight: .black, design: .rounded))
+                .foregroundStyle(.white.opacity(0.92))
+        }
+        .padding(.horizontal, 7)
+        .padding(.vertical, 4)
+        .background(Capsule().fill(palette.hudBgColor.opacity(0.76)))
+        .overlay(Capsule().stroke(.white.opacity(0.18), lineWidth: 0.7))
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(L10n.cityLabel(for: hud.selectedCity))
+    }
+
+    private var shieldStatusBadge: some View {
+        let shieldCyan = Color(hex: 0x3DF2C8)
+        return Image(systemName: "shield.fill")
+            .font(.system(size: 10, weight: .black))
+            .foregroundStyle(shieldCyan)
+            .padding(.horizontal, 7)
+            .padding(.vertical, 4)
+            .background(
+                Capsule()
+                    .fill(palette.hudBgColor.opacity(0.84))
+                    .overlay(Capsule().fill(shieldCyan.opacity(0.18)))
+            )
+            .overlay(Capsule().stroke(shieldCyan.opacity(0.82), lineWidth: 1.0))
+            .shadow(color: shieldCyan.opacity(0.55), radius: 6, x: 0, y: 0)
+            .accessibilityLabel(L10n.shieldSavedCallout)
+    }
+
+    private var windStatusBadge: some View {
+        let isTailwind = hud.windDirection > 0
+        let windTint = isTailwind ? Color(hex: 0x7EC8FF) : Color(hex: 0xFF9F43)
+        return HStack(spacing: 3) {
+            Image(systemName: "wind")
+            Image(systemName: isTailwind ? "arrow.right" : "arrow.left")
+        }
+        .font(.system(size: 9.5, weight: .black))
+        .foregroundStyle(windTint)
+        .padding(.horizontal, 7)
+        .padding(.vertical, 4)
+        .background(Capsule().fill(palette.hudBgColor.opacity(0.84)))
+        .overlay(Capsule().stroke(windTint.opacity(0.72), lineWidth: 0.9))
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(isTailwind ? L10n.windTailwindLabel : L10n.windHeadwindLabel)
     }
 
     private func hudIconButton(
@@ -943,6 +1015,15 @@ private struct HUDPressStyle: ButtonStyle {
             .scaleEffect(configuration.isPressed ? 0.92 : 1.0)
             .brightness(configuration.isPressed ? 0.08 : 0)
             .animation(.spring(response: 0.14, dampingFraction: 0.7), value: configuration.isPressed)
+    }
+}
+
+private extension Color {
+    init(hex: UInt32, alpha: Double = 1.0) {
+        let r = Double((hex >> 16) & 0xFF) / 255.0
+        let g = Double((hex >> 8) & 0xFF) / 255.0
+        let b = Double(hex & 0xFF) / 255.0
+        self.init(.sRGB, red: r, green: g, blue: b, opacity: alpha)
     }
 }
 

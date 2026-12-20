@@ -5,6 +5,11 @@ import UIKit
 struct VergeApp: App {
     @UIApplicationDelegateAdaptor(AppDelegate.self) private var appDelegate
 
+    init() {
+        // Before the first view reads any string, so a debug `--language=` launch is honored.
+        L10n.applyLaunchArguments()
+    }
+
     var body: some Scene {
         WindowGroup {
             GameContainerView()

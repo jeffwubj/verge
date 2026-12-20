@@ -1,16 +1,56 @@
 import Foundation
 
+/// Languages the game ships. `rawValue` doubles as the in-app override key and the
+/// `--language=` launch argument used for screenshots.
 public enum AppLanguage: String, CaseIterable, Identifiable, Sendable {
     case system
     case zh
+    case ja
+    case ko
     case en
+    case fr
+    case es
 
     public var id: String { rawValue }
+}
+
+/// One player-facing string in every shipped language.
+///
+/// Every `L10n` accessor and every `L10n.pick` call site builds one of these, so adding
+/// a language means extending this struct and the compiler flags each string still missing it.
+public struct LocalizedText: Sendable, Equatable {
+    public let zh: String
+    public let ja: String
+    public let ko: String
+    public let en: String
+    public let fr: String
+    public let es: String
+
+    public init(zh: String, ja: String, ko: String, en: String, fr: String, es: String) {
+        self.zh = zh
+        self.ja = ja
+        self.ko = ko
+        self.en = en
+        self.fr = fr
+        self.es = es
+    }
+
+    public func text(for language: AppLanguage) -> String {
+        switch language {
+        case .zh: return zh
+        case .ja: return ja
+        case .ko: return ko
+        case .fr: return fr
+        case .es: return es
+        case .en, .system: return en
+        }
+    }
 }
 
 public enum L10n {
     private static let storageKey = "verge.language"
 
+    /// In-app override. `.system` follows the device's preferred languages.
     public static var preferredLanguage: AppLanguage {
         get {
             guard let raw = UserDefaults.standard.string(forKey: storageKey),
@@ -24,128 +64,189 @@ public enum L10n {
         }
     }
 
+    /// The concrete language every string resolves to right now.
+    public static var language: AppLanguage {
+        let preferred = preferredLanguage
+        return preferred == .system ? systemLanguage() : preferred
+    }
+
+    /// First supported language in the device's preference list; English when none match.
+    /// All Chinese variants (Hans, Hant, HK) read the Simplified strings the game ships.
+    public static func systemLanguage(preferred: [String] = Locale.preferredLanguages) -> AppLanguage {
+        for identifier in preferred {
+            let code = identifier.lowercased()
+            for language in AppLanguage.allCases where language != .system {
+                if code == language.rawValue || code.hasPrefix(language.rawValue + "-") {
+                    return language
+                }
+            }
+        }
+        return .en
+    }
+
+    /// Applies `--language=zh|ja|ko|en|fr|es` for screenshots and UI checks. Debug builds only.
+    public static func applyLaunchArguments(_ arguments: [String] = ProcessInfo.processInfo.arguments) {
+        #if DEBUG
+        guard let flag = arguments.first(where: { $0.hasPrefix("--language=") }),
+              let language = AppLanguage(rawValue: String(flag.dropFirst("--language=".count))),
+              language != .system else {
+            return
+        }
+        preferredLanguage = language
+        #endif
+    }
+
     public static var isChinese: Bool {
-        switch preferredLanguage {
-        case .zh:
-            return true
-        case .en:
-            return false
-        case .system:
-            return Locale.preferredLanguages.first?.hasPrefix("zh") == true
+        language == .zh
+    }
+
+    /// Chinese, Japanese, and Korean set the title in dense square glyphs, which need a
+    /// larger point size and wider tracking than the Latin-script languages.
+    public static var usesIdeographicTitle: Bool {
+        switch language {
+        case .zh, .ja, .ko: return true
+        case .en, .fr, .es, .system: return false
         }
     }
 
-    public static func pick(zh: String, en: String) -> String {
-        isChinese ? zh : en
+    public static func pick(_ text: LocalizedText) -> String {
+        text.text(for: language)
+    }
+
+    public static func pick(zh: String, ja: String, ko: String, en: String, fr: String, es: String) -> String {
+        pick(LocalizedText(zh: zh, ja: ja, ko: ko, en: en, fr: fr, es: es))
     }
 
     // MARK: - Menu
 
     public static var appTitle: String {
-        pick(zh: "准点下班", en: "OFF THE CLOCK")
+        pick(zh: "准点下班", ja: "定時退社", ko: "정시 퇴근", en: "OFF THE CLOCK", fr: "FIN DE SERVICE", es: "FIN DE JORNADA")
     }
 
     public static var subtitle: String {
-        pick(zh: "今天坚决不加班", en: "NO OVERTIME TODAY")
+        pick(zh: "今天坚决不加班", ja: "今日は絶対に残業しない", ko: "오늘은 절대 야근 안 해", en: "NO OVERTIME TODAY", fr: "PAS D'HEURES SUP' AUJOURD'HUI", es: "HOY NO HAY HORAS EXTRA")
     }
 
     public static var playButton: String {
-        pick(zh: "打卡逃跑", en: "CLOCK OUT")
+        pick(zh: "打卡逃跑", ja: "退勤ダッシュ", ko: "퇴근 도주", en: "CLOCK OUT", fr: "POINTER LA SORTIE", es: "FICHAR LA SALIDA")
     }
 
     public static var modeEndless: String {
-        pick(zh: "无尽", en: "Endless")
+        pick(zh: "无尽", ja: "エンドレス", ko: "무한", en: "Endless", fr: "Infini", es: "Infinito")
     }
 
     public static var modeDaily: String {
-        pick(zh: "每日", en: "Daily")
+        pick(zh: "每日", ja: "デイリー", ko: "일일", en: "Daily", fr: "Quotidien", es: "Diario")
     }
 
     public static var bestLabel: String {
-        pick(zh: "最佳", en: "Best")
+        pick(zh: "最佳", ja: "ベスト", ko: "최고", en: "Best", fr: "Record", es: "Récord")
     }
 
     public static var dailyBestLabel: String {
-        pick(zh: "今日", en: "Today")
+        pick(zh: "今日", ja: "今日", ko: "오늘", en: "Today", fr: "Aujourd'hui", es: "Hoy")
     }
 
     public static var drawerTitle: String {
-        pick(zh: "任务与外观", en: "Missions & Skins")
+        pick(zh: "任务与外观", ja: "ミッションとスキン", ko: "미션 & 스킨", en: "Missions & Skins", fr: "Missions et skins", es: "Misiones y aspectos")
     }
 
     public static var trailSkinTitle: String {
-        pick(zh: "冲刺尾迹皮肤", en: "Dash Trail Skins")
+        pick(zh: "冲刺尾迹皮肤", ja: "ダッシュの軌跡スキン", ko: "대시 꼬리 스킨", en: "Dash Trail Skins", fr: "Traînées de sprint", es: "Estelas de impulso")
     }
 
     // MARK: - Gesture Controls (title legend, game-over recap)
 
     public static var gestureJumpTitle: String {
-        pick(zh: "轻触", en: "Tap")
+        pick(zh: "轻触", ja: "タップ", ko: "탭", en: "Tap", fr: "Toucher", es: "Tocar")
     }
 
     public static var gestureJumpDetail: String {
-        pick(zh: "跳跃 · 空中再点 二段跳", en: "Jump · tap again midair for double jump")
+        pick(zh: "跳跃 · 空中再点 二段跳", ja: "ジャンプ · 空中で再タップで二段ジャンプ", ko: "점프 · 공중에서 다시 탭하면 이단 점프", en: "Jump · tap again midair for double jump", fr: "Sauter · retoucher en l'air pour un double saut", es: "Saltar · toca otra vez en el aire para doble salto")
     }
 
     public static var gestureSlideTitle: String {
-        pick(zh: "下滑", en: "Swipe down")
+        pick(zh: "下滑", ja: "下スワイプ", ko: "아래로 스와이프", en: "Swipe down", fr: "Glisser vers le bas", es: "Deslizar abajo")
     }
 
     public static var gestureSlideDetail: String {
-        pick(zh: "地面滑铲 · 空中速降", en: "Slide on ground · fast-fall in air")
+        pick(zh: "地面滑铲 · 空中速降", ja: "地上でスライディング · 空中で急降下", ko: "지상에서 슬라이딩 · 공중에서 급강하", en: "Slide on ground · fast-fall in air", fr: "Glissade au sol · chute rapide en l'air", es: "Deslizarse en el suelo · caída rápida en el aire")
     }
 
     public static var gestureDashTitle: String {
-        pick(zh: "右滑", en: "Swipe right")
+        pick(zh: "右滑", ja: "右スワイプ", ko: "오른쪽으로 스와이프", en: "Swipe right", fr: "Glisser à droite", es: "Deslizar a la derecha")
     }
 
     public static var gestureDashDetail: String {
-        pick(zh: "冲刺 · 能量过半可用", en: "Dash · available above half energy")
+        pick(zh: "冲刺 · 能量过半可用", ja: "ダッシュ · エネルギーが半分以上で使用可", ko: "대시 · 에너지가 절반 이상일 때 사용 가능", en: "Dash · available above half energy", fr: "Sprint · disponible au-delà de la moitié d'énergie", es: "Impulso · disponible con más de media energía")
     }
 
     public static var gestureJumpDetailShort: String {
-        pick(zh: "跳跃 · 二段跳", en: "Jump · double jump")
+        pick(zh: "跳跃 · 二段跳", ja: "ジャンプ · 二段", ko: "점프 · 이단 점프", en: "Jump · double jump", fr: "Saut · double saut", es: "Salto · doble salto")
     }
 
     public static var gestureSlideDetailShort: String {
-        pick(zh: "滑铲 · 速降", en: "Slide · fast-fall")
+        pick(zh: "滑铲 · 速降", ja: "スライディング · 急降下", ko: "슬라이딩 · 급강하", en: "Slide · fast-fall", fr: "Glissade · chute rapide", es: "Deslizar · caída rápida")
     }
 
     public static var gestureDashDetailShort: String {
-        pick(zh: "冲刺 · 能量过半", en: "Dash · half energy")
+        pick(zh: "冲刺 · 能量过半", ja: "ダッシュ · エネルギー半分以上", ko: "대시 · 에너지 절반 이상", en: "Dash · half energy", fr: "Sprint · mi-énergie", es: "Impulso · media energía")
     }
 
     // MARK: - In-run Coach Cues
 
     public static var coachSlideCue: String {
-        pick(zh: "下滑 滑铲", en: "Swipe down to slide")
+        pick(zh: "下滑 滑铲", ja: "下スワイプでスライディング", ko: "아래로 스와이프해 슬라이딩", en: "Swipe down to slide", fr: "Glissez vers le bas pour glisser", es: "Desliza abajo para deslizarte")
     }
 
     public static var coachDashCue: String {
-        pick(zh: "能量过半 · 向右滑冲刺", en: "Surge ready · swipe right to dash")
+        pick(zh: "能量过半 · 向右滑冲刺", ja: "エネルギー充填 · 右スワイプでダッシュ", ko: "에너지 충전 · 오른쪽으로 스와이프해 대시", en: "Surge ready · swipe right to dash", fr: "Énergie prête · glissez à droite pour sprinter", es: "Energía lista · desliza a la derecha para impulsarte")
     }
 
     public static var coachFumbleHint: String {
-        pick(zh: "下滑 滑铲 · 右滑 冲刺", en: "Swipe down to slide · right to dash")
+        pick(zh: "下滑 滑铲 · 右滑 冲刺", ja: "下スワイプでスライディング · 右スワイプでダッシュ", ko: "아래로 스와이프 슬라이딩 · 오른쪽으로 스와이프 대시", en: "Swipe down to slide · right to dash", fr: "Glissez vers le bas pour glisser · à droite pour sprinter", es: "Desliza abajo para deslizarte · a la derecha para impulsarte")
     }
 
     public static var gameOverSlideTip: String {
-        pick(zh: "提示：看到横梁时下滑滑铲", en: "Tip: swipe down to slide under beams")
+        pick(zh: "提示：看到横梁时下滑滑铲", ja: "ヒント：梁が見えたら下スワイプでスライディング", ko: "팁: 보가 보이면 아래로 스와이프해 슬라이딩", en: "Tip: swipe down to slide under beams", fr: "Astuce : glissez vers le bas pour passer sous les poutres", es: "Consejo: desliza abajo para pasar bajo las vigas")
     }
 
     public static var controlsRecapTitle: String {
-        pick(zh: "操作", en: "CONTROLS")
+        pick(zh: "操作", ja: "操作", ko: "조작", en: "CONTROLS", fr: "COMMANDES", es: "CONTROLES")
     }
 
     public static var surgeMeterLabel: String {
-        pick(zh: "冲刺能量", en: "Surge energy")
+        pick(zh: "冲刺能量", ja: "ダッシュエネルギー", ko: "대시 에너지", en: "Surge energy", fr: "Énergie de sprint", es: "Energía de impulso")
+    }
+
+    public static var coachSlideStartCue: String {
+        pick(zh: "遇到低障或想加速 · 下滑滑铲", ja: "低い障害や加速したいとき · 下スワイプでスライディング", ko: "낮은 장애물이나 가속하고 싶을 때 · 아래로 스와이프", en: "Swipe down to slide", fr: "Glissez vers le bas pour glisser", es: "Desliza abajo para deslizarte")
+    }
+
+    // MARK: - Surge Charge Readout
+
+    public static func surgeCharging(_ percent: Int) -> String {
+        let clamped = min(max(percent, 0), 100)
+        return pick(zh: "蓄力 \(clamped)%", ja: "チャージ \(clamped)%", ko: "충전 \(clamped)%", en: "\(clamped)%", fr: "\(clamped) %", es: "\(clamped) %")
+    }
+
+    public static func surgeReadyCue(_ percent: Int) -> String {
+        let clamped = min(max(percent, 0), 100)
+        return pick(
+            zh: "蓄力 \(clamped)% · 右滑冲刺",
+            ja: "\(clamped)% · 右スワイプでダッシュ",
+            ko: "\(clamped)% · 오른쪽으로 스와이프해 대시",
+            en: "\(clamped)% · Swipe right to dash",
+            fr: "\(clamped) % · Glissez à droite",
+            es: "\(clamped) % · Desliza a la derecha"
+        )
     }
 
     // MARK: - Score Popups & Milestones
 
     public static func milestoneDistanceTitle(_ meters: Int) -> String {
         let text = groupedNumber(meters)
-        return pick(zh: "\(text) 米", en: "\(text) m")
+        return pick(zh: "\(text) 米", ja: "\(text) m", ko: "\(text) m", en: "\(text) m", fr: "\(text) m", es: "\(text) m")
     }
 
     public static func milestoneScoreTitle(_ points: Int) -> String {
@@ -153,60 +254,91 @@ public enum L10n {
     }
 
     public static var milestoneDistanceCaption: String {
-        pick(zh: "逃离里程碑", en: "ESCAPED")
+        pick(zh: "逃离里程碑", ja: "脱出記録", ko: "탈출 기록", en: "ESCAPED", fr: "ÉVASION", es: "ESCAPADO")
     }
 
     /// Office-escape flavor under major distance banners. Nil when the mark has no line.
     public static func milestoneFlavor(for meters: Int) -> String? {
         switch meters {
         case 500:
-            return pick(zh: "冲出园区", en: "Out of the office park")
+            return pick(zh: "冲出园区", ja: "オフィス街を抜けた", ko: "사무 단지 탈출", en: "Out of the office park", fr: "Hors du quartier d'affaires", es: "Fuera del parque empresarial")
         case 1000:
-            return pick(zh: "甩开老板", en: "Outran the boss")
+            return pick(zh: "甩开老板", ja: "部長を撒いた", ko: "부장을 따돌렸다", en: "Outran the boss", fr: "Le patron est semé", es: "Dejaste atrás al jefe")
         case 2000:
-            return pick(zh: "摆脱消息群", en: "Escaped the group chat")
+            return pick(zh: "摆脱消息群", ja: "グループチャットから逃れた", ko: "단톡방에서 벗어났다", en: "Escaped the group chat", fr: "Sorti du groupe de discussion", es: "Escapaste del grupo de chat")
         case 5000:
-            return pick(zh: "彻底失联", en: "Completely offline")
+            return pick(zh: "彻底失联", ja: "完全に音信不通", ko: "완전 연락 두절", en: "Completely offline", fr: "Totalement hors ligne", es: "Completamente desconectado")
         default:
             if meters > 5000 && meters % 5000 == 0 {
-                return pick(zh: "彻底失联", en: "Completely offline")
+                return milestoneFlavor(for: 5000)
             }
             return nil
         }
+    }
+
+    public static var milestoneScoreCaption: String {
+        pick(zh: "分数突破", ja: "スコア突破", ko: "점수 돌파", en: "SCORE", fr: "SCORE", es: "PUNTOS")
+    }
+
+    public static var milestoneNewRecord: String {
+        pick(zh: "新纪录", ja: "新記録", ko: "신기록", en: "NEW RECORD", fr: "NOUVEAU RECORD", es: "NUEVO RÉCORD")
+    }
+
+    public static func milestoneNextGoal(_ meters: Int) -> String {
+        let text = groupedNumber(meters)
+        return pick(zh: "下一目标 \(text) 米", ja: "次の目標 \(text) m", ko: "다음 목표 \(text) m", en: "Next goal \(text) m", fr: "Prochain objectif : \(text) m", es: "Próxima meta: \(text) m")
     }
 
     /// Subtle job title shown next to the player's level.
     public static func jobTitle(forLevel level: Int) -> String {
         switch max(1, level) {
         case 1:
-            return pick(zh: "实习生", en: "Intern")
+            return pick(zh: "实习生", ja: "インターン", ko: "인턴", en: "Intern", fr: "Stagiaire", es: "Becario")
         case 2:
-            return pick(zh: "专员", en: "Associate")
+            return pick(zh: "专员", ja: "担当", ko: "사원", en: "Associate", fr: "Chargé", es: "Asistente")
         case 3:
-            return pick(zh: "主管", en: "Lead")
+            return pick(zh: "主管", ja: "主任", ko: "주임", en: "Lead", fr: "Superviseur", es: "Supervisor")
         case 4:
-            return pick(zh: "经理", en: "Manager")
+            return pick(zh: "经理", ja: "課長", ko: "과장", en: "Manager", fr: "Manager", es: "Gerente")
         default:
-            return pick(zh: "摸鱼宗师", en: "Escape Legend")
+            return pick(zh: "摸鱼宗师", ja: "逃亡の達人", ko: "탈출의 달인", en: "Escape Legend", fr: "Légende de l'évasion", es: "Leyenda de la fuga")
+        }
+    }
+
+    public static func groupedNumber(_ value: Int) -> String {
+        let formatter = NumberFormatter()
+        formatter.numberStyle = .decimal
+        formatter.locale = Locale(identifier: numberLocaleIdentifier)
+        return formatter.string(from: NSNumber(value: value)) ?? "\(value)"
+    }
+
+    private static var numberLocaleIdentifier: String {
+        switch language {
+        case .zh: return "zh_CN"
+        case .ja: return "ja_JP"
+        case .ko: return "ko_KR"
+        case .fr: return "fr_FR"
+        case .es: return "es_ES"
+        case .en, .system: return "en_US"
         }
     }
 
     // MARK: - Outfit Shed Callouts
 
     public static var shedBriefcase: String {
-        pick(zh: "公文包甩飞！", en: "BRIEFCASE GONE!")
+        pick(zh: "公文包甩飞！", ja: "カバンが吹っ飛んだ！", ko: "가방이 날아갔다!", en: "BRIEFCASE GONE!", fr: "MALLETTE ENVOLÉE !", es: "¡MALETÍN PERDIDO!")
     }
 
     public static var shedShoes: String {
-        pick(zh: "光脚狂奔！", en: "BAREFOOT MODE!")
+        pick(zh: "光脚狂奔！", ja: "裸足で全力疾走！", ko: "맨발로 뛰어라!", en: "BAREFOOT MODE!", fr: "PIEDS NUS !", es: "¡DESCALZO!")
     }
 
     public static var shedCoat: String {
-        pick(zh: "风衣不要了！", en: "COAT DITCHED!")
+        pick(zh: "风衣不要了！", ja: "コートも脱ぎ捨て！", ko: "코트도 버렸다!", en: "COAT DITCHED!", fr: "MANTEAU ABANDONNÉ !", es: "¡ABRIGO FUERA!")
     }
 
     public static var shedShirt: String {
-        pick(zh: "只剩背心了！", en: "DOWN TO TANK TOP!")
+        pick(zh: "只剩背心了！", ja: "ランニング一枚！", ko: "나시 한 장만 남았다!", en: "DOWN TO TANK TOP!", fr: "PLUS QU'UN DÉBARDEUR !", es: "¡SOLO QUEDA LA CAMISETA!")
     }
 
     public static func shedCallout(forStage stage: Int) -> String? {
@@ -219,129 +351,246 @@ public enum L10n {
         }
     }
 
-    // MARK: - Surge Charge Readout
-
-    public static func surgeCharging(_ percent: Int) -> String {
-        let clamped = min(max(percent, 0), 100)
-        return pick(zh: "蓄力 \(clamped)%", en: "\(clamped)%")
-    }
-
-    public static func surgeReadyCue(_ percent: Int) -> String {
-        let clamped = min(max(percent, 0), 100)
-        return pick(zh: "蓄力 \(clamped)% · 右滑冲刺", en: "\(clamped)% · Swipe right to dash")
-    }
-
-    public static var coachSlideStartCue: String {
-        pick(zh: "遇到低障或想加速 · 下滑滑铲", en: "Swipe down to slide")
-    }
-
-    public static var milestoneScoreCaption: String {
-        pick(zh: "分数突破", en: "SCORE")
-    }
-
-    public static var milestoneNewRecord: String {
-        pick(zh: "新纪录", en: "NEW RECORD")
-    }
-
-    public static func milestoneNextGoal(_ meters: Int) -> String {
-        let text = groupedNumber(meters)
-        return pick(zh: "下一目标 \(text) 米", en: "Next goal \(text) m")
-    }
-
-    public static func groupedNumber(_ value: Int) -> String {
-        let formatter = NumberFormatter()
-        formatter.numberStyle = .decimal
-        formatter.locale = Locale(identifier: isChinese ? "zh_CN" : "en_US")
-        return formatter.string(from: NSNumber(value: value)) ?? "\(value)"
-    }
-
     // MARK: - HUD
 
     public static var pausedTitle: String {
-        pick(zh: "已暂停", en: "PAUSED")
+        pick(zh: "已暂停", ja: "一時停止", ko: "일시정지", en: "PAUSED", fr: "PAUSE", es: "PAUSA")
     }
 
     public static var resume: String {
-        pick(zh: "继续游戏", en: "Resume")
+        pick(zh: "继续游戏", ja: "ゲームを続ける", ko: "계속하기", en: "Resume", fr: "Reprendre", es: "Continuar")
     }
 
     public static var restart: String {
-        pick(zh: "重新开始", en: "Restart")
+        pick(zh: "重新开始", ja: "最初から", ko: "다시 시작", en: "Restart", fr: "Recommencer", es: "Reiniciar")
     }
 
     public static var returnToMenu: String {
-        pick(zh: "返回标题", en: "Title")
+        pick(zh: "返回标题", ja: "タイトルへ", ko: "타이틀로", en: "Title", fr: "Titre", es: "Inicio")
     }
 
     public static var dashLabel: String {
-        pick(zh: "冲刺", en: "DASH")
+        pick(zh: "冲刺", ja: "ダッシュ", ko: "대시", en: "DASH", fr: "SPRINT", es: "IMPULSO")
     }
 
     public static var slideLabel: String {
-        pick(zh: "滑铲", en: "SLIDE")
+        pick(zh: "滑铲", ja: "スライディング", ko: "슬라이딩", en: "SLIDE", fr: "GLISSADE", es: "DESLIZAR")
     }
 
     public static var comboLabel: String {
-        pick(zh: "连击", en: "COMBO")
+        pick(zh: "连击", ja: "コンボ", ko: "콤보", en: "COMBO", fr: "COMBO", es: "COMBO")
+    }
+
+    public static var score: String {
+        pick(zh: "分数", ja: "スコア", ko: "점수", en: "Score", fr: "Score", es: "Puntos")
+    }
+
+    // MARK: - Accessibility
+
+    public static var pauseAction: String {
+        pick(zh: "暂停", ja: "一時停止", ko: "일시정지", en: "Pause", fr: "Pause", es: "Pausa")
+    }
+
+    public static var resumeAction: String {
+        pick(zh: "继续", ja: "再開", ko: "계속", en: "Resume", fr: "Reprendre", es: "Continuar")
+    }
+
+    public static var muteAction: String {
+        pick(zh: "静音", ja: "ミュート", ko: "음소거", en: "Mute", fr: "Couper le son", es: "Silenciar")
+    }
+
+    public static var unmuteAction: String {
+        pick(zh: "取消静音", ja: "ミュート解除", ko: "음소거 해제", en: "Unmute", fr: "Réactiver le son", es: "Activar sonido")
+    }
+
+    public static var switchThemeAction: String {
+        pick(zh: "切换主题", ja: "テーマを切り替え", ko: "테마 전환", en: "Switch theme", fr: "Changer de thème", es: "Cambiar tema")
+    }
+
+    // MARK: - Missions
+
+    public static func missionCompletedToast(shortTitle: String, xp: Int) -> String {
+        pick(
+            zh: "任务完成：\(shortTitle) +\(xp) XP",
+            ja: "ミッション達成：\(shortTitle) +\(xp) XP",
+            ko: "미션 완료: \(shortTitle) +\(xp) XP",
+            en: "Mission complete: \(shortTitle) +\(xp) XP",
+            fr: "Mission accomplie : \(shortTitle) +\(xp) XP",
+            es: "Misión cumplida: \(shortTitle) +\(xp) XP"
+        )
+    }
+
+    public static func levelUpToast(level: Int) -> String {
+        pick(zh: "等级提升！Lv.\(level)", ja: "レベルアップ！Lv.\(level)", ko: "레벨 업! Lv.\(level)", en: "Level up! Lv.\(level)", fr: "Niveau supérieur ! Niv. \(level)", es: "¡Subes de nivel! Nv. \(level)")
     }
 
     // MARK: - Game Over
 
     public static var runEnded: String {
-        pick(zh: "奔跑终止", en: "Run Ended")
+        pick(zh: "奔跑终止", ja: "逃亡終了", ko: "도주 종료", en: "Run Ended", fr: "Course terminée", es: "Carrera terminada")
     }
 
     public static var newRecord: String {
-        pick(zh: "新纪录", en: "NEW RECORD")
+        milestoneNewRecord
     }
 
     public static var dailyBest: String {
-        pick(zh: "今日最佳", en: "DAILY BEST")
+        pick(zh: "今日最佳", ja: "今日のベスト", ko: "오늘의 최고", en: "DAILY BEST", fr: "RECORD DU JOUR", es: "RÉCORD DEL DÍA")
+    }
+
+    public static var dailyBadge: String {
+        pick(zh: "每日", ja: "デイリー", ko: "일일", en: "DAILY", fr: "QUOTIDIEN", es: "DIARIO")
     }
 
     public static var distance: String {
-        pick(zh: "距离", en: "Distance")
-    }
-
-    public static var score: String {
-        pick(zh: "分数", en: "Score")
+        pick(zh: "距离", ja: "距離", ko: "거리", en: "Distance", fr: "Distance", es: "Distancia")
     }
 
     public static var maxCombo: String {
-        pick(zh: "最高连击", en: "Max Combo")
+        pick(zh: "最高连击", ja: "最大コンボ", ko: "최대 콤보", en: "Max Combo", fr: "Combo max", es: "Combo máx.")
     }
 
     public static var perfectJumps: String {
-        pick(zh: "完美起跳", en: "Perfect Jumps")
+        pick(zh: "完美起跳", ja: "パーフェクトジャンプ", ko: "퍼펙트 점프", en: "Perfect Jumps", fr: "Sauts parfaits", es: "Saltos perfectos")
     }
 
     public static var slides: String {
-        pick(zh: "滑铲", en: "Slides")
+        pick(zh: "滑铲", ja: "スライディング", ko: "슬라이딩", en: "Slides", fr: "Glissades", es: "Deslizamientos")
     }
 
     public static var dashes: String {
-        pick(zh: "冲刺", en: "Dashes")
+        pick(zh: "冲刺", ja: "ダッシュ", ko: "대시", en: "Dashes", fr: "Sprints", es: "Impulsos")
     }
 
     public static var playAgain: String {
-        pick(zh: "再逃一次", en: "Escape Again")
+        pick(zh: "再逃一次", ja: "もう一度逃げる", ko: "다시 도망가기", en: "Escape Again", fr: "S'évader encore", es: "Escapar otra vez")
     }
 
     public static var backToTitle: String {
-        pick(zh: "返回标题", en: "Title")
+        returnToMenu
+    }
+
+    // MARK: - Epitaphs
+
+    public static var epitaphBombTitle: String {
+        pick(zh: "老板笔记本命中", ja: "部長のノートPCが命中", ko: "부장의 노트북에 명중", en: "Hit by the Boss's Laptop", fr: "Touché par l'ordinateur du patron", es: "Alcanzado por el portátil del jefe")
+    }
+
+    public static var epitaphBombFlavor: String {
+        pick(zh: "这台电脑算工伤吗？", ja: "このパソコン、労災になる？", ko: "이 노트북, 산재 처리 되나요?", en: "Does this count as workers' comp?", fr: "Ça compte comme accident du travail ?", es: "¿Esto cuenta como accidente laboral?")
+    }
+
+    public static var epitaphHallwayTitle: String {
+        pick(zh: "一头撞回会议室", ja: "会議室に激突", ko: "회의실로 다시 돌진", en: "Back into the Meeting Room", fr: "Retour forcé en salle de réunion", es: "De vuelta a la sala de reuniones")
+    }
+
+    public static var epitaphHallwayFlavor: String {
+        pick(zh: "差一点就冲出玻璃幕墙", ja: "あと少しでガラスの壁を抜けられた", ko: "유리 바깥벽을 빠져나갈 뻔했는데", en: "So close to breaking out of the glass wall", fr: "Si près de franchir la façade vitrée", es: "Tan cerca de atravesar la fachada de cristal")
+    }
+
+    public static var epitaphCollapseTitle: String {
+        pick(zh: "撞上塌陷楼层", ja: "崩落する階に激突", ko: "무너지는 층에 충돌", en: "Hit a Collapsing Floor", fr: "Percuté par un étage qui s'effondre", es: "Choque contra un piso que se derrumba")
+    }
+
+    public static var epitaphCollapseFlavor: String {
+        pick(zh: "公司还没倒，楼先塌了", ja: "会社より先にビルが崩れた", ko: "회사보다 건물이 먼저 무너졌다", en: "The building collapsed before the company did", fr: "L'immeuble s'est effondré avant l'entreprise", es: "El edificio cayó antes que la empresa")
+    }
+
+    public static var epitaphBombWallTitle: String {
+        pick(zh: "被笔记本震飞撞墙", ja: "ノートPCの衝撃で壁に激突", ko: "노트북 충격으로 벽에 충돌", en: "Blasted into the Wall", fr: "Projeté contre le mur", es: "Lanzado contra la pared")
+    }
+
+    public static var epitaphBombWallFlavor: String {
+        pick(zh: "DDL 冲击波太猛了", ja: "締切の衝撃波が強すぎた", ko: "마감 충격파가 너무 거쎄다", en: "The deadline shockwave hit hard", fr: "L'onde de choc de la deadline a frappé fort", es: "La onda expansiva de la fecha límite pegó fuerte")
+    }
+
+    public static var epitaphCraneTitle: String {
+        pick(zh: "撞上高空维修架", ja: "高所作業の足場に激突", ko: "고소 작업대에 충돌", en: "Hit the Maintenance Rig", fr: "Percuté par l'échafaudage", es: "Choque contra el andamio")
+    }
+
+    public static var epitaphCraneFlavor: String {
+        pick(zh: "连外墙都在催你加班", ja: "外壁まで残業を催促してくる", ko: "외벽까지 야근을 재촉한다", en: "Even the facade wants overtime", fr: "Même la façade réclame des heures sup'", es: "Hasta la fachada pide horas extra")
+    }
+
+    public static var epitaphBillboardTitle: String {
+        pick(zh: "撞上 KPI 看板", ja: "KPI看板に激突", ko: "KPI 게시판에 충돌", en: "Slammed into the KPI Board", fr: "Écrasé contre le tableau des KPI", es: "Estrellado contra el panel de KPI")
+    }
+
+    public static var epitaphBillboardFlavor: String {
+        pick(zh: "季度指标拦住了去路", ja: "四半期目標が出口を塞いだ", ko: "분기 목표가 출구를 막았다", en: "Quarterly targets blocked your exit", fr: "Les objectifs trimestriels ont bloqué la sortie", es: "Los objetivos trimestrales bloquearon la salida")
+    }
+
+    public static var epitaphStampTitle: String {
+        pick(zh: "被巨型驳回章拍扁", ja: "巨大な却下スタンプに潰された", ko: "거대한 반려 도장에 깔렸다", en: "Flattened by the REJECT Stamp", fr: "Aplati par le tampon REFUSÉ", es: "Aplastado por el sello RECHAZADO")
+    }
+
+    public static var epitaphStampFlavor: String {
+        pick(zh: "审批未通过，回去重改", ja: "承認されません。やり直しです", ko: "승인 거부. 다시 작성하세요.", en: "Denied. Back to revisions.", fr: "Refusé. À revoir.", es: "Denegado. Vuelve a revisarlo.")
+    }
+
+    public static var epitaphWallTitle: String {
+        pick(zh: "狠狠撞上写字楼外墙", ja: "オフィスビルの外壁に激突", ko: "사무동 외벽에 정통으로 충돌", en: "Hit the Office Wall", fr: "Percuté le mur de l'immeuble", es: "Choque contra el muro de la oficina")
+    }
+
+    public static var epitaphWallFlavor: String {
+        pick(zh: "起跳时机慢了半拍", ja: "ジャンプが半拍遅れた", ko: "점프 타이밍이 반 박자 늦었다", en: "Missed the jump by half a beat", fr: "Le saut a raté d'un demi-temps", es: "El salto llegó medio tiempo tarde")
+    }
+
+    public static var epitaphRigFallTitle: String {
+        pick(zh: "擦窗架失足", ja: "窓掃除ゴンドラから踏み外し", ko: "창문 작업대에서 미끄러짐", en: "Slipped off the Window Rig", fr: "Glissé de la nacelle", es: "Resbaló de la plataforma")
+    }
+
+    public static var epitaphRigFallFlavor: String {
+        pick(zh: "安全带条款比绳索更长", ja: "安全帯の免責条項がロープより長い", ko: "안전벨트 면책 조항이 로프보다 길다", en: "The harness disclaimer was longer than the rope", fr: "La clause du harnais était plus longue que la corde", es: "La cláusula del arnés era más larga que la cuerda")
+    }
+
+    public static var epitaphBillboardFallTitle: String {
+        pick(zh: "KPI 看板坠落", ja: "KPI看板から墜落", ko: "KPI 게시판에서 추락", en: "Fell off the KPI Board", fr: "Tombé du tableau des KPI", es: "Caída desde el panel de KPI")
+    }
+
+    public static var epitaphBillboardFallFlavor: String {
+        pick(zh: "指标没完成，人先掉下去了", ja: "目標未達のまま、先に落ちた", ko: "목표는 못 채우고 먼저 떨어졌다", en: "Missed the target, then the ledge", fr: "Objectif raté, puis le rebord", es: "Falló la meta y luego el borde")
+    }
+
+    public static var epitaphCollapseFallFlavor: String {
+        pick(zh: "楼板比绩效先崩了", ja: "第4四半期より先に床が折れた", ko: "4분기보다 바닥이 먼저 무너졌다", en: "The floor failed before Q4 did", fr: "Le sol a lâché avant le quatrième trimestre", es: "El suelo cedió antes que el cuarto trimestre")
+    }
+
+    public static var epitaphHallwayFallTitle: String {
+        pick(zh: "破窗失足", ja: "着地に失敗", ko: "착지 실패", en: "Missed the Landing", fr: "Atterrissage raté", es: "Aterrizaje fallido")
+    }
+
+    public static var epitaphHallwayFallFlavor: String {
+        pick(zh: "玻璃碎了，落点还在开会", ja: "ガラスは割れた。着地点はまだ会議中。", ko: "유리는 깨졌다. 착지 지점은 아직 회의 중.", en: "The glass broke. The landing stayed in a meeting.", fr: "La vitre a cédé. L'atterrissage était encore en réunion.", es: "El cristal cedió. El aterrizaje seguía en una reunión.")
+    }
+
+    public static var epitaphStampFallTitle: String {
+        pick(zh: "驳回章震落", ja: "却下スタンプに叩き落とされた", ko: "반려 도장에 떨어졌다", en: "Knocked Down by the REJECT Stamp", fr: "Renversé par le tampon REFUSÉ", es: "Derribado por el sello RECHAZADO")
+    }
+
+    public static var epitaphStampFallFlavor: String {
+        pick(zh: "盖章力度超出岗位说明书", ja: "押印の力が職務記述を超えていた", ko: "도장 힘이 업무 명세서를 넘었다", en: "Stamp force exceeded the job description", fr: "La force du tampon dépassait la fiche de poste", es: "La fuerza del sello superó la descripción del puesto")
+    }
+
+    public static var epitaphGapTitle: String {
+        pick(zh: "掉进楼间风口", ja: "ビルの隙間に墜落", ko: "건물 사이로 추락", en: "Dropped into the Gap", fr: "Tombé dans le vide", es: "Caída al vacío")
+    }
+
+    public static var epitaphGapFlavor: String {
+        pick(zh: "工位还在，人先下班了", ja: "机はそのまま。本人はもう退社済み。", ko: "책상은 그대로. 본인은 이미 퇴근.", en: "Your desk is still there. You already clocked out.", fr: "Votre bureau est toujours là. Vous avez déjà pointé.", es: "Tu escritorio sigue ahí. Tú ya fichaste la salida.")
     }
 
     // MARK: - Themes
 
     public static func themeLabel(for theme: GameTheme) -> String {
         switch theme {
-        case .classic: return pick(zh: "阴天早八", en: "MORNING")
-        case .dusk: return pick(zh: "晚六点下班", en: "6:00 PM")
-        case .cyber: return pick(zh: "深夜通宵", en: "OVERTIME")
-        case .rain: return pick(zh: "台风通勤", en: "TYPHOON")
-        case .aurora: return pick(zh: "带薪休假", en: "PTO DAY")
-        case .crimson: return pick(zh: "DDL 警报", en: "DEADLINE")
-        case .abyss: return pick(zh: "凌晨三点", en: "3:00 AM")
+        case .classic: return pick(zh: "阴天早八", ja: "曇りの朝8時", ko: "흐린 아침 8시", en: "MORNING", fr: "MATIN", es: "MAÑANA")
+        case .dusk: return pick(zh: "晚六点下班", ja: "18時の退社", ko: "오후 6시 퇴근", en: "6:00 PM", fr: "18 H", es: "18:00")
+        case .cyber: return pick(zh: "深夜通宵", ja: "深夜の残業", ko: "심야 야근", en: "OVERTIME", fr: "HEURES SUP'", es: "HORAS EXTRA")
+        case .rain: return pick(zh: "台风通勤", ja: "台風の通勤", ko: "태풍 출근", en: "TYPHOON", fr: "TYPHON", es: "TIFÓN")
+        case .aurora: return pick(zh: "带薪休假", ja: "有給休暇", ko: "유급 휴가", en: "PTO DAY", fr: "CONGÉ PAYÉ", es: "DÍA LIBRE")
+        case .crimson: return pick(zh: "DDL 警报", ja: "締切アラート", ko: "마감 경보", en: "DEADLINE", fr: "ÉCHÉANCE", es: "FECHA LÍMITE")
+        case .abyss: return pick(zh: "凌晨三点", ja: "午前3時", ko: "새벽 3시", en: "3:00 AM", fr: "3 H", es: "3:00")
         }
     }
 
@@ -353,11 +602,11 @@ public enum L10n {
 
     public static func skinDisplayName(for skin: TrailSkin) -> String {
         switch skin {
-        case .classic: return pick(zh: "下班残影", en: "CLOCK-OUT")
-        case .prism: return pick(zh: "PPT 幻彩", en: "SLIDE DECK")
-        case .neonDual: return pick(zh: "Excel 荧光线", en: "SPREADSHEET")
-        case .ember: return pick(zh: "咖啡热气", en: "ESPRESSO")
-        case .arc: return pick(zh: "消息电弧", en: "PING ARC")
+        case .classic: return pick(zh: "下班残影", ja: "退社の残像", ko: "퇴근의 잔상", en: "CLOCK-OUT", fr: "FIN DE SERVICE", es: "FIN DE JORNADA")
+        case .prism: return pick(zh: "PPT 幻彩", ja: "スライドの虹", ko: "슬라이드 무지개", en: "SLIDE DECK", fr: "DIAPORAMA", es: "DIAPOSITIVAS")
+        case .neonDual: return pick(zh: "Excel 荧光线", ja: "表計算ネオン", ko: "스프레드시트 네온", en: "SPREADSHEET", fr: "TABLEUR", es: "HOJA DE CÁLCULO")
+        case .ember: return pick(zh: "咖啡热气", ja: "コーヒーの湯気", ko: "커피 김", en: "ESPRESSO", fr: "EXPRESSO", es: "EXPRÉS")
+        case .arc: return pick(zh: "消息电弧", ja: "通知のアーク", ko: "알림 아크", en: "PING ARC", fr: "ARC DE NOTIF", es: "ARCO DE AVISO")
         }
     }
 }

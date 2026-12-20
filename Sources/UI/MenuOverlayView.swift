@@ -235,7 +235,7 @@ public struct MenuOverlayView: View {
                 .overlay(Circle().stroke(.white.opacity(0.2), lineWidth: 0.8))
         }
         .buttonStyle(.plain)
-        .accessibilityLabel(hud.isMuted ? "取消静音" : "静音")
+        .accessibilityLabel(hud.isMuted ? L10n.unmuteAction : L10n.muteAction)
     }
 
     // MARK: - Hero Center
@@ -245,8 +245,8 @@ public struct MenuOverlayView: View {
             VStack(spacing: 6) {
                 HStack(alignment: .center, spacing: 10) {
                     Text(L10n.appTitle)
-                        .font(.system(size: L10n.isChinese ? 48 : 34, weight: .black, design: .default))
-                        .tracking(L10n.isChinese ? 6 : 1.6)
+                        .font(.system(size: L10n.usesIdeographicTitle ? 48 : 34, weight: .black, design: .default))
+                        .tracking(L10n.usesIdeographicTitle ? 6 : 1.6)
                         .foregroundStyle(.white)
                         .minimumScaleFactor(0.55)
                         .lineLimit(1)
@@ -255,7 +255,7 @@ public struct MenuOverlayView: View {
 
                 Text(L10n.subtitle)
                     .font(.system(size: 12, weight: .semibold, design: .rounded))
-                    .tracking(L10n.isChinese ? 3.2 : 1.4)
+                    .tracking(L10n.usesIdeographicTitle ? 3.2 : 1.4)
                     .foregroundStyle(.white.opacity(0.84))
                     .minimumScaleFactor(0.7)
                     .lineLimit(1)

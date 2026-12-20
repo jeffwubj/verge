@@ -216,18 +216,18 @@ public struct GameHUDView: View {
             HStack(spacing: 7) {
                 hudIconButton(
                     systemName: hud.phase == .paused ? "play.fill" : "pause.fill",
-                    accessibilityLabel: hud.phase == .paused ? "继续" : "暂停",
+                    accessibilityLabel: hud.phase == .paused ? L10n.resumeAction : L10n.pauseAction,
                     action: onPauseToggle
                 )
                 hudIconButton(
                     systemName: hud.isMuted ? "speaker.slash.fill" : "speaker.wave.2.fill",
-                    accessibilityLabel: hud.isMuted ? "取消静音" : "静音",
+                    accessibilityLabel: hud.isMuted ? L10n.unmuteAction : L10n.muteAction,
                     isDimmed: hud.isMuted,
                     action: onToggleMute
                 )
                 hudIconButton(
                     systemName: "paintpalette.fill",
-                    accessibilityLabel: "切换主题",
+                    accessibilityLabel: L10n.switchThemeAction,
                     tint: palette.accentColor,
                     action: onCycleTheme
                 )
@@ -329,7 +329,7 @@ public struct GameHUDView: View {
 
                 // Score
                 VStack(alignment: .trailing, spacing: 0) {
-                    Text("SCORE")
+                    Text(L10n.score.uppercased())
                         .font(.system(size: 8, weight: .bold, design: .rounded))
                         .tracking(1.0)
                         .foregroundStyle(.white.opacity(0.6))
@@ -496,7 +496,7 @@ public struct GameHUDView: View {
                     Text(L10n.pausedTitle)
                         .font(.system(size: 22, weight: .black, design: .rounded))
                         .foregroundStyle(.white)
-                    Text("PAUSED")
+                    Text(L10n.pauseAction.uppercased())
                         .font(.system(size: 10, weight: .bold, design: .rounded))
                         .tracking(2.4)
                         .foregroundStyle(palette.accentColor)

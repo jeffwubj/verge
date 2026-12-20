@@ -512,7 +512,7 @@ public final class LevelBuilder {
         }
     }
 
-    /// Returns a crisp bilingual office-escape epitaph using `reasonKey`
+    /// Returns a localized office-escape epitaph using `reasonKey`
     /// (`"wall"`, `"fall"`, or `"bomb"`).
     public func epitaph(
         for reasonKey: String,
@@ -527,53 +527,53 @@ public final class LevelBuilder {
         let flavor: String
 
         if key == "bomb" {
-            title = L10n.pick(zh: "老板笔记本命中", en: "Hit by the Boss's Laptop")
-            flavor = L10n.pick(zh: "这台电脑算工伤吗？", en: "Does this count as workers' comp?")
+            title = L10n.epitaphBombTitle
+            flavor = L10n.epitaphBombFlavor
         } else if key == "wall" {
             switch seqType {
             case .hallway:
-                title = L10n.pick(zh: "一头撞回会议室", en: "Back into the Meeting Room")
-                flavor = L10n.pick(zh: "差一点就冲出玻璃幕墙", en: "So close to breaking out of the glass wall")
+                title = L10n.epitaphHallwayTitle
+                flavor = L10n.epitaphHallwayFlavor
             case .collapse:
-                title = L10n.pick(zh: "撞上塌陷楼层", en: "Hit a Collapsing Floor")
-                flavor = L10n.pick(zh: "公司还没倒，楼先塌了", en: "The building collapsed before the company did")
+                title = L10n.epitaphCollapseTitle
+                flavor = L10n.epitaphCollapseFlavor
             case .bomb:
-                title = L10n.pick(zh: "被笔记本震飞撞墙", en: "Blasted into the Wall")
-                flavor = L10n.pick(zh: "DDL 冲击波太猛了", en: "The deadline shockwave hit hard")
+                title = L10n.epitaphBombWallTitle
+                flavor = L10n.epitaphBombWallFlavor
             case .crane:
-                title = L10n.pick(zh: "撞上高空维修架", en: "Hit the Maintenance Rig")
-                flavor = L10n.pick(zh: "连外墙都在催你加班", en: "Even the facade wants overtime")
+                title = L10n.epitaphCraneTitle
+                flavor = L10n.epitaphCraneFlavor
             case .billboard:
-                title = L10n.pick(zh: "撞上 KPI 看板", en: "Slammed into the KPI Board")
-                flavor = L10n.pick(zh: "季度指标拦住了去路", en: "Quarterly targets blocked your exit")
+                title = L10n.epitaphBillboardTitle
+                flavor = L10n.epitaphBillboardFlavor
             case .leg:
-                title = L10n.pick(zh: "被巨型驳回章拍扁", en: "Flattened by the REJECT Stamp")
-                flavor = L10n.pick(zh: "审批未通过，回去重改", en: "Denied. Back to revisions.")
+                title = L10n.epitaphStampTitle
+                flavor = L10n.epitaphStampFlavor
             case .roof:
-                title = L10n.pick(zh: "狠狠撞上写字楼外墙", en: "Hit the Office Wall")
-                flavor = L10n.pick(zh: "起跳时机慢了半拍", en: "Missed the jump by half a beat")
+                title = L10n.epitaphWallTitle
+                flavor = L10n.epitaphWallFlavor
             }
         } else {
             // "fall" or default
             switch lastPassedType {
             case .crane:
-                title = L10n.pick(zh: "擦窗架失足", en: "Slipped off the Window Rig")
-                flavor = L10n.pick(zh: "安全带条款比绳索更长", en: "The harness disclaimer was longer than the rope")
+                title = L10n.epitaphRigFallTitle
+                flavor = L10n.epitaphRigFallFlavor
             case .billboard:
-                title = L10n.pick(zh: "KPI 看板坠落", en: "Fell off the KPI Board")
-                flavor = L10n.pick(zh: "指标没完成，人先掉下去了", en: "Missed the target, then the ledge")
+                title = L10n.epitaphBillboardFallTitle
+                flavor = L10n.epitaphBillboardFallFlavor
             case .collapse:
-                title = L10n.pick(zh: "掉进楼间风口", en: "Dropped into the Gap")
-                flavor = L10n.pick(zh: "楼板比绩效先崩了", en: "The floor failed before Q4 did")
+                title = L10n.epitaphGapTitle
+                flavor = L10n.epitaphCollapseFallFlavor
             case .hallway:
-                title = L10n.pick(zh: "破窗失足", en: "Missed the Landing")
-                flavor = L10n.pick(zh: "玻璃碎了，落点还在开会", en: "The glass broke. The landing stayed in a meeting.")
+                title = L10n.epitaphHallwayFallTitle
+                flavor = L10n.epitaphHallwayFallFlavor
             case .leg:
-                title = L10n.pick(zh: "驳回章震落", en: "Knocked Down by the REJECT Stamp")
-                flavor = L10n.pick(zh: "盖章力度超出岗位说明书", en: "Stamp force exceeded the job description")
+                title = L10n.epitaphStampFallTitle
+                flavor = L10n.epitaphStampFallFlavor
             default:
-                title = L10n.pick(zh: "掉进楼间风口", en: "Dropped into the Gap")
-                flavor = L10n.pick(zh: "工位还在，人先下班了", en: "Your desk is still there. You already clocked out.")
+                title = L10n.epitaphGapTitle
+                flavor = L10n.epitaphGapFlavor
             }
         }
 

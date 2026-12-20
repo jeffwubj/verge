@@ -22,12 +22,26 @@ targets:
       path: Info.plist
       properties:
         UILaunchStoryboardName: LaunchScreen
+        # Declares the shipped languages so iOS picks the matching InfoPlist.strings for the home-screen name.
+        CFBundleLocalizations:
+          - en
+          - zh-Hans
+          - ja
+          - ko
+          - fr
+          - es
         CADisableMinimumFrameDurationOnPhone: true
         CFBundleShortVersionString: "$(MARKETING_VERSION)"
         CFBundleVersion: "$(CURRENT_PROJECT_VERSION)"
     sources:
       - path: Sources
         type: group
+        excludes:
+          - Localization
+      # Home-screen name per language (`*.lproj/InfoPlist.strings`). Excluded from the plain
+      # Sources group above so each file lands in its own localization instead of the bundle root.
+      - path: Sources/Localization
+        buildPhase: resources
       - path: Assets/images
         buildPhase: resources
         type: folder
@@ -55,7 +69,8 @@ targets:
         INFOPLIST_KEY_UIViewControllerBasedStatusBarAppearance: YES
         INFOPLIST_KEY_UISupportedInterfaceOrientations: "UIInterfaceOrientationLandscapeLeft UIInterfaceOrientationLandscapeRight"
         INFOPLIST_KEY_UISupportedInterfaceOrientations_iPad: "UIInterfaceOrientationLandscapeLeft UIInterfaceOrientationLandscapeRight"
-        INFOPLIST_KEY_CFBundleDisplayName: "Verge"
+        # Fallback home-screen name; Sources/Localization/*.lproj/InfoPlist.strings override it per language.
+        INFOPLIST_KEY_CFBundleDisplayName: "Off The Clock"
         INFOPLIST_KEY_LSApplicationCategoryType: "public.app-category.action-games"
         # Verge uses no non-exempt encryption; declaring it skips the App Store Connect
         # compliance prompt so each TestFlight upload is installable right after processing.

@@ -48,34 +48,34 @@ public enum MissionKind: String, Codable, CaseIterable, Sendable {
     public var defaultTitle: String {
         switch self {
         case .perfectJumpsInRun:
-            return "单局完成 3 次卡点边缘起跳"
+            return L10n.pick(zh: "单局完成 3 次卡点边缘起跳", ja: "1回の逃亡でギリギリの縁ジャンプを3回", ko: "한 판에서 가장자리 점프 3회", en: "Land 3 edge jumps in one run", fr: "Réussir 3 sauts au bord en une course", es: "Logra 3 saltos al borde en una carrera")
         case .slidesUnderOverhead:
-            return "单局滑过 4 个灯管障碍"
+            return L10n.pick(zh: "单局滑过 4 个灯管障碍", ja: "1回の逃亡で蛍光灯を4つ滑り抜ける", ko: "한 판에서 형광등 4개 슬라이딩", en: "Slide under 4 ceiling lights in one run", fr: "Glisser sous 4 néons en une course", es: "Deslízate bajo 4 fluorescentes en una carrera")
         case .dashSmashes:
-            return "冲刺撞飞 2 张办公桌"
+            return L10n.pick(zh: "冲刺撞飞 2 张办公桌", ja: "ダッシュでデスクを2つ吹き飛ばす", ko: "대시로 책상 2개 날려버리기", en: "Smash 2 desks with a dash", fr: "Renverser 2 bureaux en sprintant", es: "Derriba 2 escritorios con un impulso")
         case .cumulativeDistance:
-            return "累计逃离 1500m"
+            return L10n.pick(zh: "累计逃离 1500m", ja: "累計 1500m 逃げ切る", ko: "누적 1500m 탈출", en: "Escape 1500m in total", fr: "Parcourir 1500 m au total", es: "Escapa 1500 m en total")
         case .rainCombo:
-            return "台风通勤达成 ×5 连击"
+            return L10n.pick(zh: "台风通勤达成 ×5 连击", ja: "台風の通勤で×5コンボ", ko: "태풍 출근에서 ×5 콤보", en: "Reach a ×5 combo in the typhoon commute", fr: "Atteindre un combo ×5 sous le typhon", es: "Consigue un combo ×5 con el tifón")
         case .singleRunDistance:
-            return "单局逃出 400m"
+            return L10n.pick(zh: "单局逃出 400m", ja: "1回の逃亡で400m", ko: "한 판에서 400m 탈출", en: "Escape 400m in one run", fr: "Parcourir 400 m en une course", es: "Escapa 400 m en una carrera")
         }
     }
 
     public var defaultShortTitle: String {
         switch self {
         case .perfectJumpsInRun:
-            return "卡点边缘起跳 ×3"
+            return L10n.pick(zh: "卡点边缘起跳 ×3", ja: "縁ジャンプ ×3", ko: "가장자리 점프 ×3", en: "Edge jumps ×3", fr: "Sauts au bord ×3", es: "Saltos al borde ×3")
         case .slidesUnderOverhead:
-            return "滑过灯管障碍 ×4"
+            return L10n.pick(zh: "滑过灯管障碍 ×4", ja: "蛍光灯を滑り抜ける ×4", ko: "형광등 슬라이딩 ×4", en: "Light slides ×4", fr: "Glissades sous néons ×4", es: "Deslizamientos ×4")
         case .dashSmashes:
-            return "冲刺撞飞办公桌 ×2"
+            return L10n.pick(zh: "冲刺撞飞办公桌 ×2", ja: "デスクを吹き飛ばす ×2", ko: "책상 날리기 ×2", en: "Desk smashes ×2", fr: "Bureaux renversés ×2", es: "Escritorios derribados ×2")
         case .cumulativeDistance:
-            return "累计逃离 1500m"
+            return L10n.pick(zh: "累计逃离 1500m", ja: "累計 1500m", ko: "누적 1500m", en: "1500m total", fr: "1500 m au total", es: "1500 m en total")
         case .rainCombo:
-            return "台风通勤 ×5 连击"
+            return L10n.pick(zh: "台风通勤 ×5 连击", ja: "台風通勤 ×5コンボ", ko: "태풍 출근 ×5 콤보", en: "Typhoon combo ×5", fr: "Combo typhon ×5", es: "Combo tifón ×5")
         case .singleRunDistance:
-            return "单局逃出 400m"
+            return L10n.pick(zh: "单局逃出 400m", ja: "1回で400m", ko: "한 판에 400m", en: "400m in one run", fr: "400 m en une course", es: "400 m en una carrera")
         }
     }
 
@@ -410,11 +410,11 @@ public final class MissionStore {
         awardedMissionIDs.insert(mission.id)
         totalXP += mission.xpReward
         totalCompletedMissions += 1
-        pendingToasts.append("任务完成：\(mission.shortTitle) +\(mission.xpReward) XP")
+        pendingToasts.append(L10n.missionCompletedToast(shortTitle: mission.shortTitle, xp: mission.xpReward))
 
         let newLevel = level
         if newLevel > previousLevel {
-            pendingToasts.append("等级提升！Lv.\(newLevel)")
+            pendingToasts.append(L10n.levelUpToast(level: newLevel))
         }
     }
 

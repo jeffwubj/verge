@@ -89,7 +89,7 @@ public struct GameOverView: View {
             if stats.isNewRecord || hud.runMode.isDaily {
                 HStack(spacing: 6) {
                     if hud.runMode.isDaily {
-                        Text("DAILY")
+                        Text(L10n.dailyBadge)
                             .font(.system(size: 10, weight: .black, design: .rounded))
                             .tracking(1.4)
                             .foregroundStyle(.white)
@@ -102,7 +102,7 @@ public struct GameOverView: View {
                         HStack(spacing: 5) {
                             Image(systemName: "crown.fill")
                                 .font(.system(size: 10, weight: .black))
-                            Text(hud.runMode.isDaily ? "DAILY BEST" : "NEW RECORD")
+                            Text(hud.runMode.isDaily ? L10n.dailyBest : L10n.newRecord)
                                 .font(.system(size: 10, weight: .black, design: .rounded))
                                 .tracking(1.6)
                         }

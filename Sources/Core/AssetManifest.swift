@@ -6,8 +6,8 @@ import UIKit
 /// Centralized texture loader, sprite-sheet slicer, and tiling generator for Verge.
 ///
 /// All textures are loaded from `Bundle.main/images/<name>.png` with `.nearest` filtering
-/// to preserve crisp pixel art. Missing assets safely fall back to a solid placeholder
-/// texture so rendering never crashes.
+/// to preserve crisp pixel art. A local PNG always wins. When it is missing, Verge draws
+/// an original procedural texture; only an unknown name falls back to a solid placeholder.
 @MainActor
 public final class AssetManifest {
     public static let shared = AssetManifest()
@@ -79,7 +79,7 @@ public final class AssetManifest {
         }
 
         let texture: SKTexture
-        if let image = loadUIImage(named: key) {
+        if let image = loadSourceImage(named: key) {
             texture = SKTexture(image: image)
         } else {
             texture = makePlaceholderTexture(size: CGSize(width: 16, height: 16))
@@ -193,7 +193,7 @@ public final class AssetManifest {
             return cached
         }
 
-        guard let sourceImage = loadUIImage(named: key),
+        guard let sourceImage = loadSourceImage(named: key),
               let cgSource = sourceImage.cgImage,
               cgSource.width > 0,
               cgSource.height > 0 else {
@@ -245,16 +245,27 @@ public final class AssetManifest {
         return name
     }
 
-    private func loadUIImage(named key: String) -> UIImage? {
+    /// Bundled PNG if present, otherwise the original procedural image for that name.
+    private func loadSourceImage(named key: String) -> UIImage? {
         if let cached = uiImageCache[key] {
             return cached
         }
-        guard let url = Bundle.main.url(forResource: key, withExtension: "png", subdirectory: "images"),
-              let image = UIImage(contentsOfFile: url.path) else {
+        if let bundled = loadBundledImage(named: key) {
+            uiImageCache[key] = bundled
+            return bundled
+        }
+        guard let generated = ProceduralArtGenerator.image(named: key) else {
             return nil
         }
-        uiImageCache[key] = image
-        return image
+        uiImageCache[key] = generated
+        return generated
+    }
+
+    private func loadBundledImage(named key: String) -> UIImage? {
+        guard let url = Bundle.main.url(forResource: key, withExtension: "png", subdirectory: "images") else {
+            return nil
+        }
+        return UIImage(contentsOfFile: url.path)
     }
 
     private func makePlaceholderTexture(size: CGSize) -> SKTexture {

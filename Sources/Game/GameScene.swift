@@ -60,6 +60,38 @@ public final class GameScene: SKScene {
     private var swipeSlideTimer: TimeInterval = 0
     private var dashQueued = false
 
+    // MARK: - Gesture Coach State (per run)
+
+    /// Seconds before the runner reaches the first beam at which the slide cue appears.
+    private static let slideCueLeadTime: TimeInterval = 1.1
+    /// Slide cue lingers this long after the runner passes the beam without sliding.
+    private static let slideCueLingerAfterBeam: TimeInterval = 1.5
+    private static let dashCueDuration: TimeInterval = 4.0
+    private static let fumbleHintDuration: TimeInterval = 1.8
+    /// The dash lesson is shown in at most this many runs before it retires on its own.
+    private static let dashCueMaxRuns = 2
+
+    private var coachSlideDone = false
+    private var coachDashDone = false
+    /// Beam the current slide lesson is about; nil until the cue has been shown this run.
+    private var slideCueBeamID: UUID?
+    private var slideCueShownThisRun = false
+    private var slideCueActive = false
+    /// Countdown after passing the coached beam without sliding; negative when idle.
+    private var slideCueHideTimer: TimeInterval = -1
+    /// The coached beam was hit without sliding (drives the game-over tip).
+    private var slideCueBeamHit = false
+    private var dashCueShownThisRun = false
+    private var dashCueTimer: TimeInterval = 0
+    private var fumbleHintShownThisRun = false
+    private var fumbleHintTimer: TimeInterval = 0
+    #if DEBUG
+    /// `--show-coach=slide|dash` pins a cue on screen for screenshots.
+    private var debugForcedCoachCue: CoachCue?
+    private var debugForcedMilestone: Milestone?
+    private var debugForcedScorePopup: Int?
+    #endif
+
     // MARK: - Run Scoring
 
     private var score = 0
@@ -69,6 +101,11 @@ public final class GameScene: SKScene {
     private var slidesCount = 0
     private var dashesCount = 0
     private var lastDistanceMeters = 0
+    /// Distance / score thresholds celebrated with the top banner.
+    private var milestones = RunMilestones()
+    /// A score mark reached in the same moment as a distance mark waits for the next frame group.
+    private var pendingScoreMilestone: Milestone?
+    private var pendingScoreMilestoneDelay: TimeInterval = 0
 
     // MARK: - HUD Throttling
 
@@ -173,6 +210,30 @@ public final class GameScene: SKScene {
 
     private func applyLaunchArgumentsIfPresent() {
         let args = ProcessInfo.processInfo.arguments
+        #if DEBUG
+        if args.contains("--reset-coach") {
+            CoachStore.reset()
+        }
+        if args.contains("--show-coach=slide") {
+            debugForcedCoachCue = .slide
+        } else if args.contains("--show-coach=dash") {
+            debugForcedCoachCue = .dash
+        }
+        // `--show-milestone=1000` pins the distance banner, `--show-milestone=score:10000` the score banner.
+        if let flag = args.first(where: { $0.hasPrefix("--show-milestone=") }) {
+            let raw = String(flag.dropFirst("--show-milestone=".count))
+            if raw.hasPrefix("score:"), let value = Int(raw.dropFirst("score:".count)) {
+                debugForcedMilestone = Milestone(kind: .score, value: value, isMajor: value % RunMilestones.majorScoreStep == 0)
+            } else if let value = Int(raw) {
+                debugForcedMilestone = Milestone(kind: .distance, value: value, isMajor: value % RunMilestones.majorDistanceStep == 0)
+            }
+        }
+        // `--show-score-popup=240` pins a "+240" popup with a x3 multiplier.
+        if let flag = args.first(where: { $0.hasPrefix("--show-score-popup=") }),
+           let amount = Int(flag.dropFirst("--show-score-popup=".count)) {
+            debugForcedScorePopup = amount
+        }
+        #endif
         if let themeFlagIdx = args.firstIndex(of: "--theme"),
            themeFlagIdx + 1 < args.count,
            let requestedTheme = GameTheme(rawValue: args[themeFlagIdx + 1].lowercased()) {
@@ -238,6 +299,7 @@ public final class GameScene: SKScene {
         clearInputs()
         hud.phase = .menu
         hud.clearCallout()
+        hud.coachCue = nil
         isPaused = false
         deathDelayTimer = -1
         hitstopTimer = 0
@@ -341,6 +403,17 @@ public final class GameScene: SKScene {
         dashQueued = true
     }
 
+    /// Called by the touch view when a swipe matched neither slide nor dash. Shows the
+    /// two valid directions once per run; purely informational.
+    public func noteAmbiguousSwipe() {
+        guard hud.phase == .playing, !fumbleHintShownThisRun else { return }
+        // Don't stomp an active lesson cue; the hint can wait for a later run.
+        guard hud.coachCue == nil else { return }
+        fumbleHintShownThisRun = true
+        fumbleHintTimer = Self.fumbleHintDuration
+        hud.showCoachCue(.fumble)
+    }
+
     private func clearInputs() {
         jumpHeld = false
         jumpQueued = false
@@ -376,6 +449,9 @@ public final class GameScene: SKScene {
         slidesCount = 0
         dashesCount = 0
         lastDistanceMeters = 0
+        milestones.reset()
+        pendingScoreMilestone = nil
+        pendingScoreMilestoneDelay = 0
         hudSyncTimer = 0
         lastPushedStats = RunStats()
         lastPushedComboRatio = 0
@@ -386,6 +462,7 @@ public final class GameScene: SKScene {
         missionToastTimer = 0
         lastMissionUpdateDistance = 0
         lastMissionUpdateCombo = 0
+        resetCoachForNewRun()
         parallax.reset()
         weather.setSpeedIntensity(0)
 
@@ -629,12 +706,16 @@ public final class GameScene: SKScene {
         let tAfterObs = CACurrentMediaTime()
         #endif
 
+        // Gesture lessons: show each cue at the moment the move first matters.
+        updateCoach(dt: dt)
+
         // Award distance score.
         if controller.distanceMeters > lastDistanceMeters {
             let delta = controller.distanceMeters - lastDistanceMeters
             lastDistanceMeters = controller.distanceMeters
             score += delta
         }
+        updateMilestones(dt: dt)
 
         // Sync runner visuals & VFX.
         playerNode.sync(with: controller, theme: palette, dt: dt)
@@ -744,7 +825,7 @@ public final class GameScene: SKScene {
             case .jumped(let isDouble, let isPerfect):
                 if isDouble {
                     audio.playJump(isDouble: true)
-                    score += 15 * max(1, combo)
+                    awardBonus(15 * max(1, combo))
                     hud.triggerCallout("DOUBLE!", kind: .doubleJump)
                     lightHaptic.impactOccurred()
                 } else if isPerfect {
@@ -755,7 +836,7 @@ public final class GameScene: SKScene {
                     let onBeat = audio.isInBeatWindow()
                     incrementCombo()
                     if onBeat { incrementCombo() }
-                    score += 50 * combo
+                    awardBonus(50 * combo)
                     quake(0.014)
                     hud.triggerCallout(onBeat ? "BEAT PERFECT!" : "PERFECT!", kind: .perfect)
                     let feet = CGPoint(x: controller.position.x, y: controller.hitbox.minY)
@@ -787,6 +868,10 @@ public final class GameScene: SKScene {
             case .slideStarted:
                 audio.playSlide()
                 lightHaptic.impactOccurred()
+                // Any slide dismisses the slide lesson; the lesson itself completes on a clean beam slide.
+                if slideCueActive {
+                    hideSlideCue()
+                }
 
             case .slideEnded:
                 break
@@ -797,7 +882,7 @@ public final class GameScene: SKScene {
                 let onBeat = audio.isInBeatWindow()
                 incrementCombo()
                 if onBeat { incrementCombo() }
-                score += 80 * combo
+                awardBonus(80 * combo)
                 dashZoomPunch = -0.028
                 flashAlpha = max(flashAlpha, 0.22)
                 quake(0.028)
@@ -805,13 +890,19 @@ public final class GameScene: SKScene {
                 hud.triggerCallout(onBeat ? "BEAT SURGE!" : "SURGE!", kind: .surge)
                 rigidHaptic.impactOccurred()
                 pushHUDStats(force: true)
+                if !coachDashDone {
+                    coachDashDone = true
+                    CoachStore.dashDone = true
+                }
+                hud.hideCoachCue(.dash)
+                dashCueTimer = 0
 
             case .smashedObstacle:
                 hitstopTimer = 0.016
                 quake(0.024)
                 incrementCombo()
                 hud.missions.recordDashSmash()
-                score += 40 * combo
+                awardBonus(40 * combo)
                 audio.playObstacleHit()
                 mediumHaptic.impactOccurred()
                 mediumHaptic.prepare()
@@ -903,6 +994,11 @@ public final class GameScene: SKScene {
                         )
                         audio.playObstacleHit()
                         handlePlayerEvents(clipEvents)
+                        if obstacle.id == slideCueBeamID && !controller.isSliding {
+                            // Hit the coached beam without sliding; if the run ends here the
+                            // game-over card repeats the lesson.
+                            slideCueBeamHit = true
+                        }
                     } else if obstacle.kind == .overhead && controller.isSliding {
                         // Clean slide while underneath the beam — handled below when cleared.
                     }
@@ -919,14 +1015,225 @@ public final class GameScene: SKScene {
                         slidesCount += 1
                         hud.missions.recordOverheadSlide()
                         incrementCombo()
-                        score += 60 * combo
+                        awardBonus(60 * combo)
                         controller.addEnergy(GameConfig.slideEnergyGain)
                         hud.triggerCallout("SLIDE!", kind: .slide)
                         lightHaptic.impactOccurred()
                         pushHUDStats(force: true)
+                        if !coachSlideDone {
+                            // First clean beam slide: the lesson is learned for good.
+                            coachSlideDone = true
+                            CoachStore.slideDone = true
+                            hideSlideCue()
+                        }
                     }
                 }
             }
+        }
+    }
+
+    // MARK: - Gesture Coach
+
+    private func resetCoachForNewRun() {
+        coachSlideDone = CoachStore.slideDone
+        coachDashDone = CoachStore.dashDone
+        slideCueBeamID = nil
+        slideCueShownThisRun = false
+        slideCueActive = false
+        slideCueHideTimer = -1
+        slideCueBeamHit = false
+        dashCueShownThisRun = false
+        dashCueTimer = 0
+        fumbleHintShownThisRun = false
+        fumbleHintTimer = 0
+        hud.coachCue = nil
+
+        #if DEBUG
+        if let forced = debugForcedCoachCue {
+            hud.showCoachCue(forced)
+            if forced == .slide {
+                slideCueShownThisRun = true
+                slideCueActive = true
+            } else if forced == .dash {
+                dashCueShownThisRun = true
+                dashCueTimer = .infinity
+            }
+        }
+        #endif
+    }
+
+    private func updateCoach(dt: TimeInterval) {
+        #if DEBUG
+        // Forced cues stay pinned until the matching move happens.
+        if debugForcedCoachCue != nil {
+            if debugForcedCoachCue == .slide && !slideCueActive { hud.hideCoachCue(.slide) }
+            if debugForcedCoachCue == .dash && coachDashDone { hud.hideCoachCue(.dash) }
+            return
+        }
+        #endif
+
+        guard !controller.isDead else {
+            hud.coachCue = nil
+            return
+        }
+
+        updateSlideLesson(dt: dt)
+        updateDashLesson(dt: dt)
+
+        if fumbleHintTimer > 0 {
+            fumbleHintTimer -= dt
+            if fumbleHintTimer <= 0 {
+                fumbleHintTimer = 0
+                hud.hideCoachCue(.fumble)
+            }
+        }
+    }
+
+    private func updateSlideLesson(dt: TimeInterval) {
+        guard !coachSlideDone else { return }
+
+        if slideCueActive {
+            // Hide 1.5 s after the runner has fully passed the coached beam.
+            if slideCueHideTimer < 0, let beam = coachedBeam(), controller.hitbox.minX > beam.rect.maxX {
+                slideCueHideTimer = Self.slideCueLingerAfterBeam
+            }
+            if slideCueHideTimer >= 0 {
+                slideCueHideTimer -= dt
+                if slideCueHideTimer < 0 {
+                    hideSlideCue()
+                }
+            }
+            return
+        }
+
+        // One lesson per run: pick the first untriggered beam ahead and cue ~1.1 s before it.
+        guard !slideCueShownThisRun else { return }
+        let speed = controller.velocity.x
+        guard speed > 1 else { return }
+        let frontX = controller.hitbox.maxX
+        var nearest: ObstacleInstance?
+        for chunk in levelBuilder.chunks {
+            for obstacle in chunk.obstacles where obstacle.kind == .overhead && !obstacle.triggered {
+                guard obstacle.rect.minX > frontX else { continue }
+                if nearest == nil || obstacle.rect.minX < nearest!.rect.minX {
+                    nearest = obstacle
+                }
+            }
+        }
+        guard let beam = nearest else { return }
+        let timeToBeam = TimeInterval((beam.rect.minX - frontX) / speed)
+        if timeToBeam <= Self.slideCueLeadTime {
+            slideCueBeamID = beam.id
+            slideCueShownThisRun = true
+            slideCueActive = true
+            hud.showCoachCue(.slide)
+        }
+    }
+
+    private func coachedBeam() -> ObstacleInstance? {
+        guard let id = slideCueBeamID else { return nil }
+        for chunk in levelBuilder.chunks {
+            if let found = chunk.obstacles.first(where: { $0.id == id }) {
+                return found
+            }
+        }
+        return nil
+    }
+
+    private func hideSlideCue() {
+        slideCueActive = false
+        slideCueHideTimer = -1
+        hud.hideCoachCue(.slide)
+    }
+
+    private func updateDashLesson(dt: TimeInterval) {
+        guard !coachDashDone else { return }
+
+        if dashCueTimer > 0 {
+            dashCueTimer -= dt
+            if dashCueTimer <= 0 {
+                dashCueTimer = 0
+                hud.hideCoachCue(.dash)
+            }
+            return
+        }
+
+        guard !dashCueShownThisRun, hud.energyReady, hud.coachCue == nil else { return }
+        guard CoachStore.dashShownRuns < Self.dashCueMaxRuns else { return }
+        dashCueShownThisRun = true
+        CoachStore.dashShownRuns += 1
+        dashCueTimer = Self.dashCueDuration
+        hud.showCoachCue(.dash)
+    }
+
+    // MARK: - Score Popups & Milestones
+
+    /// Adds a trick bonus and shows it as a "+N" popup under the top HUD.
+    private func awardBonus(_ amount: Int) {
+        score += amount
+        hud.addScorePopup(amount, multiplier: combo)
+    }
+
+    private func updateMilestones(dt: TimeInterval) {
+        #if DEBUG
+        if let amount = debugForcedScorePopup, hud.scorePopup == nil {
+            hud.addScorePopup(amount, multiplier: 3, now: -10)
+        }
+        if let forced = debugForcedMilestone {
+            if hud.milestoneBanner == nil {
+                hud.showMilestone(
+                    forced,
+                    isNewRecord: false,
+                    nextDistanceMark: forced.kind == .distance ? RunMilestones.nextDistanceMark(after: forced.value) : nil
+                )
+            }
+            return
+        }
+        #endif
+
+        guard !controller.isDead else { return }
+
+        if let distanceMark = milestones.updateDistance(controller.distanceMeters) {
+            celebrate(distanceMark)
+        }
+
+        if let scoreMark = milestones.updateScore(score) {
+            if hud.milestoneBanner?.milestone.kind == .distance {
+                // Let the distance banner land first; the score banner follows.
+                pendingScoreMilestone = scoreMark
+                pendingScoreMilestoneDelay = 1.4
+            } else {
+                celebrate(scoreMark)
+            }
+        }
+
+        if let pending = pendingScoreMilestone {
+            pendingScoreMilestoneDelay -= dt
+            if pendingScoreMilestoneDelay <= 0 {
+                pendingScoreMilestone = nil
+                celebrate(pending)
+            }
+        }
+    }
+
+    private func celebrate(_ milestone: Milestone) {
+        let isNewRecord = milestone.kind == .distance
+            && hud.bestDistance > 0
+            && milestone.value > hud.bestDistance
+        hud.showMilestone(
+            milestone,
+            isNewRecord: isNewRecord,
+            nextDistanceMark: milestone.kind == .distance
+                ? RunMilestones.nextDistanceMark(after: milestone.value)
+                : nil
+        )
+        audio.playPerfect()
+        if milestone.isMajor {
+            flashAlpha = max(flashAlpha, 0.16)
+            quake(0.012)
+            rigidHaptic.impactOccurred()
+        } else {
+            mediumHaptic.impactOccurred()
         }
     }
 
@@ -951,6 +1258,10 @@ public final class GameScene: SKScene {
         finalStats.epitaphSub = epitaph.subtitle
         hud.stats = finalStats
         hud.comboTimeRemaining = 0
+        hud.coachCue = nil
+        // Show the tip when the coached beam was hit, or when the lesson cue was on screen
+        // and the run ended before the player ever slid cleanly under a beam.
+        hud.showSlideTipOnGameOver = !coachSlideDone && (slideCueBeamHit || slideCueShownThisRun)
 
         hud.missions.finishRun(
             distanceMeters: controller.distanceMeters,

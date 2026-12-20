@@ -14,10 +14,7 @@ public struct GameHUDView: View {
     public let onToggleMute: () -> Void
     public let onCycleTheme: () -> Void
     public let onSelectTheme: (GameTheme) -> Void
-    public let onSlideChanged: (Bool) -> Void
-    public let onDashTap: () -> Void
 
-    @State private var isSlidePressed = false
     @State private var calloutVisible = false
     @State private var calloutScale: CGFloat = 0.65
     @State private var calloutOffsetY: CGFloat = 10
@@ -33,9 +30,7 @@ public struct GameHUDView: View {
         onReturnToMenu: @escaping () -> Void,
         onToggleMute: @escaping () -> Void,
         onCycleTheme: @escaping () -> Void,
-        onSelectTheme: @escaping (GameTheme) -> Void,
-        onSlideChanged: @escaping (Bool) -> Void,
-        onDashTap: @escaping () -> Void
+        onSelectTheme: @escaping (GameTheme) -> Void
     ) {
         self.hud = hud
         self.onPauseToggle = onPauseToggle
@@ -45,8 +40,6 @@ public struct GameHUDView: View {
         self.onToggleMute = onToggleMute
         self.onCycleTheme = onCycleTheme
         self.onSelectTheme = onSelectTheme
-        self.onSlideChanged = onSlideChanged
-        self.onDashTap = onDashTap
     }
 
     private var palette: ThemePalette {
@@ -82,13 +75,23 @@ public struct GameHUDView: View {
                 }
                 Spacer(minLength: 0)
                     .allowsHitTesting(false)
-                bottomControlsRow
+                // Lower-middle gesture cue (slide / dash lesson, fumble hint). Never hit-testable.
+                coachCueOverlay
+                    .padding(.bottom, 18)
             }
             .animation(.spring(response: 0.28, dampingFraction: 0.8), value: hud.missionToast)
             .padding(.horizontal, 16)
             .padding(.vertical, 10)
             .opacity(hud.phase == .paused ? 0.35 : 1.0)
             .allowsHitTesting(hud.phase == .playing)
+
+            // Top-center celebrations: milestone banner, with "+N" popups just beneath it.
+            // Drawn above the HUD row; the banner is short-lived and never hit-testable.
+            if hud.phase == .playing {
+                celebrationOverlay
+                    .padding(.top, 50)
+                    .frame(maxHeight: .infinity, alignment: .top)
+            }
 
             // Pause modal card
             if hud.phase == .paused {
@@ -100,19 +103,81 @@ public struct GameHUDView: View {
         .onChange(of: hud.calloutID) { _, _ in
             showCalloutToast()
         }
-        .onChange(of: hud.phase) { _, newPhase in
-            if newPhase != .playing && isSlidePressed {
-                isSlidePressed = false
-                onSlideChanged(false)
-            }
-        }
         .onDisappear {
             calloutHideTask?.cancel()
-            if isSlidePressed {
-                isSlidePressed = false
-                onSlideChanged(false)
+        }
+    }
+
+    // MARK: - Celebrations
+
+    private var celebrationOverlay: some View {
+        ZStack(alignment: .top) {
+            if let banner = hud.milestoneBanner {
+                MilestoneBannerView(
+                    banner: banner,
+                    accent: palette.accentColor,
+                    secondary: palette.secondaryAccentColor,
+                    onFinished: { hud.clearMilestone(id: $0) }
+                )
+                .id(banner.id)
+                .transition(.opacity)
+            }
+
+            if let popup = hud.scorePopup {
+                ScorePopupView(
+                    popup: popup,
+                    accent: palette.accentColor,
+                    onFinished: { hud.clearScorePopup(id: $0) }
+                )
+                // Sits under the banner's next-goal line while a milestone is on screen.
+                .padding(.top, hud.milestoneBanner == nil ? 0 : 122)
+                .animation(.spring(response: 0.3, dampingFraction: 0.8), value: hud.milestoneBanner == nil)
             }
         }
+        .frame(maxWidth: .infinity)
+        .allowsHitTesting(false)
+    }
+
+    // MARK: - Gesture Coach Cue
+
+    @ViewBuilder
+    private var coachCueOverlay: some View {
+        ZStack {
+            if let cue = hud.coachCue, hud.phase == .playing {
+                HStack(spacing: 10) {
+                    switch cue {
+                    case .slide:
+                        GestureCueDot(kind: .swipeDown, tint: palette.accentColor, size: 40)
+                        Text(L10n.coachSlideCue)
+                    case .dash:
+                        GestureCueDot(kind: .swipeRight, tint: palette.secondaryAccentColor, size: 40)
+                        Text(L10n.coachDashCue)
+                    case .fumble:
+                        GestureCueDot(kind: .swipeDown, tint: .white.opacity(0.9), size: 26)
+                        GestureCueDot(kind: .swipeRight, tint: .white.opacity(0.9), size: 26)
+                        Text(L10n.coachFumbleHint)
+                    }
+                }
+                .font(.system(size: cue == .fumble ? 11 : 14, weight: .heavy, design: .rounded))
+                .foregroundStyle(.white)
+                .padding(.horizontal, 16)
+                .padding(.vertical, cue == .fumble ? 6 : 8)
+                .background(
+                    Capsule()
+                        .fill(palette.hudBgColor.opacity(0.86))
+                )
+                .overlay(
+                    Capsule()
+                        .stroke((cue == .dash ? palette.secondaryAccentColor : palette.accentColor).opacity(0.7), lineWidth: 1.1)
+                )
+                .shadow(color: palette.accentColor.opacity(0.35), radius: 12, x: 0, y: 3)
+                .id(hud.coachCueID)
+                .transition(.opacity.combined(with: .scale(scale: 0.9)))
+            }
+        }
+        .frame(maxWidth: .infinity)
+        .animation(.spring(response: 0.28, dampingFraction: 0.8), value: hud.coachCue)
+        .allowsHitTesting(false)
     }
 
     // MARK: - Top Row
@@ -212,6 +277,13 @@ public struct GameHUDView: View {
     private var telemetryCluster: some View {
         VStack(alignment: .trailing, spacing: 5) {
             HStack(spacing: 10) {
+                // Surge energy meter (dash is gesture-only, so the readout lives here).
+                surgeMeter
+
+                Rectangle()
+                    .fill(.white.opacity(0.2))
+                    .frame(width: 1, height: 18)
+
                 // Distance
                 HStack(alignment: .firstTextBaseline, spacing: 2) {
                     Text("\(hud.stats.distanceMeters)")
@@ -315,118 +387,43 @@ public struct GameHUDView: View {
         .animation(.spring(response: 0.22, dampingFraction: 0.78), value: hud.stats.combo > 1)
     }
 
-    // MARK: - Bottom Thumb Controls
-
-    private var bottomControlsRow: some View {
-        HStack(alignment: .bottom) {
-            slideButton
-            Spacer(minLength: 40)
-                .allowsHitTesting(false)
-            dashButton
-        }
-    }
-
-    private var slideButton: some View {
-        HStack(spacing: 5) {
-            Image(systemName: "arrow.down.to.line.compact")
-                .font(.system(size: 14, weight: .black))
-            Text("SLIDE")
-                .font(.system(size: 11, weight: .heavy, design: .rounded))
-                .tracking(1.1)
-        }
-        .foregroundStyle(isSlidePressed ? accentForeground : .white.opacity(0.92))
-        .padding(.horizontal, 16)
-        .padding(.vertical, 12)
-        .background(
-            Capsule()
-                .fill(isSlidePressed ? palette.accentColor : palette.hudBgColor.opacity(0.62))
-        )
-        .overlay(
-            Capsule()
-                .stroke(
-                    isSlidePressed ? .white.opacity(0.8) : .white.opacity(0.26),
-                    lineWidth: isSlidePressed ? 1.4 : 0.9
-                )
-        )
-        .scaleEffect(isSlidePressed ? 0.94 : 1.0)
-        .shadow(color: isSlidePressed ? palette.accentColor.opacity(0.42) : .black.opacity(0.25), radius: 8, x: 0, y: 3)
-        .animation(.spring(response: 0.14, dampingFraction: 0.75), value: isSlidePressed)
-        .contentShape(Capsule())
-        .gesture(
-            DragGesture(minimumDistance: 0)
-                .onChanged { _ in
-                    if !isSlidePressed {
-                        isSlidePressed = true
-                        onSlideChanged(true)
-                    }
-                }
-                .onEnded { _ in
-                    if isSlidePressed {
-                        isSlidePressed = false
-                        onSlideChanged(false)
-                    }
-                }
-        )
-        .accessibilityLabel("滑铲")
-    }
-
-    private var dashButton: some View {
+    /// Non-interactive surge readout: dim ring while charging, lit and gently pulsing on the
+    /// beat once energy passes the dash threshold. Sits inside the hit-test-disabled telemetry cluster.
+    private var surgeMeter: some View {
         let energy = CGFloat(hud.stats.energy)
         let ready = hud.energyReady
+        let pulse = ready && hud.beatPulse > 0.5
 
-        return Button(action: onDashTap) {
-            ZStack {
-                Circle()
-                    .fill(palette.hudBgColor.opacity(0.86))
-                    .overlay(Circle().fill(ready ? palette.accentColor.opacity(0.14) : Color.clear))
+        return ZStack {
+            Circle()
+                .stroke(.white.opacity(ready ? 0.28 : 0.16), lineWidth: 2.6)
 
-                // Track ring
-                Circle()
-                    .stroke(.white.opacity(0.18), lineWidth: 3.5)
-                    .padding(3)
-
-                // Live energy ring
-                Circle()
-                    .trim(from: 0, to: energy)
-                    .stroke(
-                        AngularGradient(
-                            colors: ready
-                                ? [palette.accentColor, palette.secondaryAccentColor, palette.accentColor]
-                                : [.white.opacity(0.55), .white.opacity(0.8)],
+            Circle()
+                .trim(from: 0, to: energy)
+                .stroke(
+                    ready
+                        ? AngularGradient(
+                            colors: [palette.accentColor, palette.secondaryAccentColor, palette.accentColor],
                             center: .center
-                        ),
-                        style: StrokeStyle(lineWidth: 3.5, lineCap: .round)
-                    )
-                    .rotationEffect(.degrees(-90))
-                    .padding(3)
-                    .animation(.linear(duration: 0.08), value: energy)
+                        )
+                        : AngularGradient(colors: [.white.opacity(0.45), .white.opacity(0.6)], center: .center),
+                    style: StrokeStyle(lineWidth: 2.6, lineCap: .round)
+                )
+                .rotationEffect(.degrees(-90))
+                .animation(.linear(duration: 0.08), value: energy)
 
-                VStack(spacing: 1) {
-                    Image(systemName: "bolt.fill")
-                        .font(.system(size: 16, weight: .black))
-                        .foregroundStyle(ready ? palette.accentColor : .white.opacity(0.55))
-                    Text("DASH")
-                        .font(.system(size: 7.5, weight: .heavy, design: .rounded))
-                        .tracking(0.8)
-                        .foregroundStyle(ready ? .white : .white.opacity(0.52))
-                }
-            }
-            .frame(width: 58, height: 58)
-            .scaleEffect(1.0 + (hud.beatPulse > 0.5 ? (ready ? 0.08 : 0.03) : 0.0))
-            .animation(.easeOut(duration: 0.14), value: hud.beatPulse)
-            .shadow(
-                color: ready ? palette.accentColor.opacity(0.45) : .black.opacity(0.25),
-                radius: ready ? 10 : 5,
-                x: 0,
-                y: 2
-            )
-            .overlay(
-                Circle()
-                    .stroke(ready ? palette.accentColor.opacity(0.75) : .clear, lineWidth: 1.2)
-            )
+            Image(systemName: "bolt.fill")
+                .font(.system(size: 10, weight: .black))
+                .foregroundStyle(ready ? palette.accentColor : .white.opacity(0.42))
         }
-        .buttonStyle(HUDPressStyle())
-        .accessibilityLabel("冲刺")
+        .frame(width: 24, height: 24)
+        .scaleEffect(pulse ? 1.12 : 1.0)
+        .shadow(color: ready ? palette.accentColor.opacity(pulse ? 0.7 : 0.4) : .clear, radius: pulse ? 7 : 4)
+        .animation(.easeOut(duration: 0.14), value: hud.beatPulse)
+        .animation(.easeOut(duration: 0.2), value: ready)
+        .opacity(ready ? 1.0 : 0.8)
+        .accessibilityLabel(L10n.surgeMeterLabel)
+        .accessibilityValue("\(Int((energy * 100).rounded()))%")
     }
 
     // MARK: - Pause Modal

@@ -23,6 +23,8 @@ targets:
       properties:
         UILaunchStoryboardName: LaunchScreen
         CADisableMinimumFrameDurationOnPhone: true
+        CFBundleShortVersionString: "$(MARKETING_VERSION)"
+        CFBundleVersion: "$(CURRENT_PROJECT_VERSION)"
     sources:
       - path: Sources
         type: group
@@ -40,7 +42,12 @@ targets:
         optional: true
     settings:
       base:
-        PRODUCT_BUNDLE_IDENTIFIER: com.jeffwubj.verge
+        # com.jeffwubj.verge is held by the free Personal Team, and Apple will not
+        # register an App ID to a second team, so distribution builds use the
+        # company domain instead: hyperpurity.net -> net.hyperpurity.verge.
+        PRODUCT_BUNDLE_IDENTIFIER: net.hyperpurity.verge
+        MARKETING_VERSION: "1.0"
+        CURRENT_PROJECT_VERSION: "1"
         GENERATE_INFOPLIST_FILE: YES
         INFOPLIST_KEY_UILaunchScreen_Generation: NO
         INFOPLIST_KEY_UIApplicationSceneManifest_Generation: YES
@@ -51,6 +58,9 @@ targets:
         INFOPLIST_KEY_UISupportedInterfaceOrientations_iPad: "UIInterfaceOrientationLandscapeLeft UIInterfaceOrientationLandscapeRight"
         INFOPLIST_KEY_CFBundleDisplayName: "Verge"
         INFOPLIST_KEY_LSApplicationCategoryType: "public.app-category.action-games"
+        # Verge uses no non-exempt encryption; declaring it skips the App Store Connect
+        # compliance prompt so each TestFlight upload is installable right after processing.
+        INFOPLIST_KEY_ITSAppUsesNonExemptEncryption: NO
         ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
         SWIFT_EMIT_LOC_STRINGS: NO
     preBuildScripts:
@@ -71,7 +81,7 @@ targets:
       - target: Verge
     settings:
       base:
-        PRODUCT_BUNDLE_IDENTIFIER: com.jeffwubj.verge.tests
+        PRODUCT_BUNDLE_IDENTIFIER: net.hyperpurity.verge.tests
         TEST_HOST: "$(BUILT_PRODUCTS_DIR)/Verge.app/Verge"
         BUNDLE_LOADER: "$(TEST_HOST)"
         GENERATE_INFOPLIST_FILE: YES

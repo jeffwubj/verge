@@ -73,16 +73,103 @@ public enum L10n {
         pick(zh: "冲刺尾迹皮肤", en: "Dash Trail Skins")
     }
 
-    public static var controlJump: String {
-        pick(zh: "轻触 跳跃(二段)", en: "Tap Jump (Double)")
+    // MARK: - Gesture Controls (title legend, game-over recap)
+
+    public static var gestureJumpTitle: String {
+        pick(zh: "轻触", en: "Tap")
     }
 
-    public static var controlSlide: String {
-        pick(zh: "下滑 翻滚", en: "Swipe Down Slide")
+    public static var gestureJumpDetail: String {
+        pick(zh: "跳跃 · 空中再点 二段跳", en: "Jump · tap again midair for double jump")
     }
 
-    public static var controlDash: String {
-        pick(zh: "冲刺 / 右滑", en: "Dash / Swipe Right")
+    public static var gestureSlideTitle: String {
+        pick(zh: "下滑", en: "Swipe down")
+    }
+
+    public static var gestureSlideDetail: String {
+        pick(zh: "地面滑铲 · 空中速降", en: "Slide on ground · fast-fall in air")
+    }
+
+    public static var gestureDashTitle: String {
+        pick(zh: "右滑", en: "Swipe right")
+    }
+
+    public static var gestureDashDetail: String {
+        pick(zh: "冲刺 · 能量过半可用", en: "Dash · available above half energy")
+    }
+
+    public static var gestureJumpDetailShort: String {
+        pick(zh: "跳跃 · 二段跳", en: "Jump · double jump")
+    }
+
+    public static var gestureSlideDetailShort: String {
+        pick(zh: "滑铲 · 速降", en: "Slide · fast-fall")
+    }
+
+    public static var gestureDashDetailShort: String {
+        pick(zh: "冲刺 · 能量过半", en: "Dash · half energy")
+    }
+
+    // MARK: - In-run Coach Cues
+
+    public static var coachSlideCue: String {
+        pick(zh: "下滑 滑铲", en: "Swipe down to slide")
+    }
+
+    public static var coachDashCue: String {
+        pick(zh: "能量过半 · 向右滑冲刺", en: "Surge ready · swipe right to dash")
+    }
+
+    public static var coachFumbleHint: String {
+        pick(zh: "下滑 滑铲 · 右滑 冲刺", en: "Swipe down to slide · right to dash")
+    }
+
+    public static var gameOverSlideTip: String {
+        pick(zh: "提示：看到横梁时下滑滑铲", en: "Tip: swipe down to slide under beams")
+    }
+
+    public static var controlsRecapTitle: String {
+        pick(zh: "操作", en: "CONTROLS")
+    }
+
+    public static var surgeMeterLabel: String {
+        pick(zh: "冲刺能量", en: "Surge energy")
+    }
+
+    // MARK: - Score Popups & Milestones
+
+    public static func milestoneDistanceTitle(_ meters: Int) -> String {
+        let text = groupedNumber(meters)
+        return pick(zh: "\(text) 米", en: "\(text) m")
+    }
+
+    public static func milestoneScoreTitle(_ points: Int) -> String {
+        groupedNumber(points)
+    }
+
+    public static var milestoneDistanceCaption: String {
+        pick(zh: "距离里程碑", en: "DISTANCE")
+    }
+
+    public static var milestoneScoreCaption: String {
+        pick(zh: "分数突破", en: "SCORE")
+    }
+
+    public static var milestoneNewRecord: String {
+        pick(zh: "新纪录", en: "NEW RECORD")
+    }
+
+    public static func milestoneNextGoal(_ meters: Int) -> String {
+        let text = groupedNumber(meters)
+        return pick(zh: "下一目标 \(text) 米", en: "Next goal \(text) m")
+    }
+
+    public static func groupedNumber(_ value: Int) -> String {
+        let formatter = NumberFormatter()
+        formatter.numberStyle = .decimal
+        formatter.locale = Locale(identifier: isChinese ? "zh_CN" : "en_US")
+        return formatter.string(from: NSNumber(value: value)) ?? "\(value)"
     }
 
     // MARK: - HUD

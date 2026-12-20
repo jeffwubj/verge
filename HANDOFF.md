@@ -11,13 +11,13 @@
 - **本地路径**：`/Users/jeffwu/go/src/github.com/jeffwubj/verge`
 - **Orca 绑定**：Repo ID `c0a145ca-271b-4edb-a2d5-56eced14461c`（`github:jeffwubj/verge`），主工作区 `main`
 - **技术栈**：Swift 5（严格并发友好）+ SpriteKit + SwiftUI，iOS 17.0+，横屏专属，XcodeGen 管理工程（`project.yml`）
-- **Bundle ID**：`com.jeffwubj.verge`，Display Name：`Verge`
+- **Bundle ID**：`net.hyperpurity.verge`（公司团队 `VXR6S6V9Q8`，TestFlight / App Store 用），Display Name：`Verge`。旧 ID `com.jeffwubj.verge` 被免费个人团队占用，公司团队无法注册。
 - **构建状态**：已在 **iPhone 17 Pro（iOS 26.2）** 模拟器上零错误编译通过并实机启动验证（`BUILD SUCCEEDED`）
 - **已实现功能**：
   - 核心跑酷物理：可变跳高、**土狼时间（0.10s）**、**跳跃缓冲（0.12s）**、**二段跳**、**下滑/俯冲翻滚**（低碰撞箱钻障 + 空中俯冲衔接滑铲）、**边缘完美起跳加速**、**能量冲刺（Surge Dash + 残影破障）**、踉跄恢复、墙面/坠落/轰炸死亡判定。
   - 关卡生成器：全部 7 类建筑事件（`roof` / `hallway` / `collapse` / `bomb` / `crane` / `billboard` / `leg`）、碎窗/鸽群/坍塌碎片、物理可达间距公式、**13pt 净空高空滑铲梁**（呼吸警示灯带）、**发光起跳边缘**。
   - 视觉氛围与 UI：4 套实时主题（灰雾 / 黄昏 / 赛博 / 暴雨）与对应天气粒子、速度线、视差背景（含巨型步行者、战机飞掠、母舰/黑塔彩蛋）、现代横屏 SwiftUI 主菜单/HUD/结算墓志铭卡片。
-  - 控制方式：触控（轻触/长按跳跃、下滑/左底按键滑铲、右滑/右底能量环冲刺）+ 硬件键盘（`Space/W/↑`、`S/↓`、`Shift/D/→`、`T` 切主题、`P/Esc` 暂停、`R` 重开）。
+  - 控制方式：纯手势单拇指触控，无屏幕按键——轻触/长按跳跃（触地后约 90ms 提交，滑动手势不会误触跳跃）、下滑滑铲/空中速降（手指停在起点下方可延长滑铲）、右滑能量冲刺（能量 ≥ 50%，顶部 HUD 能量环亮起并随节拍脉动）；手势识别在纯 Swift 的 `Sources/Core/TouchGestureRecognizer.swift`（`VergeTests` 覆盖）。首次遇到横梁/能量就绪时以动画手势提示教学（`verge.coach.slideDone` / `verge.coach.dashDone`），DEBUG 启动参数 `--reset-coach`、`--show-coach=slide|dash`。硬件键盘（`Space/W/↑`、`S/↓`、`Shift/D/→`、`T` 切主题、`P/Esc` 暂停、`R` 重开）。
 
 ### 文件结构
 

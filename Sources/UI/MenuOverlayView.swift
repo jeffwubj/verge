@@ -505,35 +505,14 @@ public struct MenuOverlayView: View {
         }
     }
 
+    /// Animated one-thumb gesture legend: tap = jump, swipe down = slide, swipe right = dash.
     private var controlLegend: some View {
-        HStack(spacing: 8) {
-            legendPill(icon: "hand.tap.fill", text: "轻触 跳跃(二段)")
-            Text("·")
-                .font(.system(size: 11, weight: .bold))
-                .foregroundStyle(.white.opacity(0.45))
-            legendPill(icon: "arrow.down.to.line", text: "下滑 翻滚")
-            Text("·")
-                .font(.system(size: 11, weight: .bold))
-                .foregroundStyle(.white.opacity(0.45))
-            legendPill(icon: "bolt.fill", text: "冲刺 / 右滑")
-        }
-        .padding(.horizontal, 12)
-        .padding(.vertical, 5)
-        .background(Capsule().fill(Color.black.opacity(0.28)))
-        .overlay(Capsule().stroke(.white.opacity(0.12), lineWidth: 0.7))
-        .allowsHitTesting(false)
-    }
-
-    private func legendPill(icon: String, text: String) -> some View {
-        HStack(spacing: 4) {
-            Image(systemName: icon)
-                .font(.system(size: 9, weight: .bold))
-                .foregroundStyle(palette.accentColor.opacity(0.92))
-            Text(text)
-                .font(.system(size: 10, weight: .medium, design: .rounded))
-                .foregroundStyle(.white.opacity(0.84))
-                .lineLimit(1)
-        }
+        GestureLegendRow(tint: palette.accentColor)
+            .padding(.horizontal, 14)
+            .padding(.vertical, 4)
+            .background(Capsule().fill(Color.black.opacity(0.30)))
+            .overlay(Capsule().stroke(.white.opacity(0.12), lineWidth: 0.7))
+            .allowsHitTesting(false)
     }
 
     // MARK: - Surface Styles

@@ -33,7 +33,8 @@ Verge/
 
 ## Controls
 
-- **Touch**: Tap/hold anywhere to jump (press again midair for double jump) · Swipe down or hold `SLIDE` to slide / fast-fall · Swipe right or tap `DASH` when energy ≥ 50% to Surge Dash.
+- **Touch** (one thumb, no on-screen buttons): Tap/hold anywhere to jump (tap again midair for double jump) · Swipe down to slide on the ground or fast-fall in the air (keep the finger down to hold the slide) · Swipe right when surge energy ≥ 50% to Dash. A tap commits ~90 ms after touch-down so a quick swipe never also jumps; the energy ring in the top HUD lights up and pulses on the beat when a dash is available.
+- **Learning the moves**: the title screen shows animated gesture cues; on your first runs an in-game cue appears ~1.1 s before the first overhead beam ("Swipe down to slide") and the first time surge energy is ready ("Surge ready · swipe right to dash"). Cues fade once you perform the move.
 - **Keyboard** (Simulator / iPad): `Space / W / ↑` Jump · `S / ↓` Slide / Fast-fall · `Shift / D / →` Dash · `T` Cycle theme · `P / Esc` Pause · `R` Restart.
 
 ## Build & Run

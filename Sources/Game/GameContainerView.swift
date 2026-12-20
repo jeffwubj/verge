@@ -43,9 +43,7 @@ public struct GameContainerView: View {
                         onReturnToMenu: { holder.scene.returnToMenu() },
                         onToggleMute: { holder.scene.toggleMute() },
                         onCycleTheme: { holder.scene.cycleTheme() },
-                        onSelectTheme: { holder.scene.applyTheme($0) },
-                        onSlideChanged: { holder.scene.setSlidePressed($0) },
-                        onDashTap: { holder.scene.triggerDash() }
+                        onSelectTheme: { holder.scene.applyTheme($0) }
                     )
                     .transition(.opacity)
 
@@ -132,13 +130,23 @@ private struct SpriteKitHostView: UIViewRepresentable {
     }
 }
 
-/// Custom `SKView` handling dynamic viewport resizing, multi-touch jump/swipe controls,
+/// Custom `SKView` handling dynamic viewport resizing, one-thumb multi-touch gestures,
 /// and hardware keyboard input for Simulator & iPad keyboards.
+///
+/// Touch classification lives in `TouchGestureRecognizer` (pure, unit-tested). This view only
+/// feeds it raw events and maps its actions onto the scene's input API:
+/// tap = jump (commit delayed `jumpCommitDelay` so a swipe never also jumps), swipe down = slide
+/// (finger kept down below the origin holds the slide), swipe right = dash.
 private final class GameSKView: SKView {
     weak var gameScene: GameScene?
 
-    private var touchOrigins: [UITouch: CGPoint] = [:]
-    private var gestureTriggeredTouches: Set<UITouch> = []
+    private var recognizer = TouchGestureRecognizer()
+    private var touchIDs: [UITouch: TouchID] = [:]
+    private var nextTouchID: TouchID = 1
+    /// Touches whose jump is currently pressed on the scene; jump stays held while any remain.
+    private var jumpingTouches: Set<TouchID> = []
+    private var slideHoldTouches: Set<TouchID> = []
+    private var jumpCommitWorkItem: DispatchWorkItem?
 
     override var canBecomeFirstResponder: Bool { true }
 
@@ -169,53 +177,121 @@ private final class GameSKView: SKView {
 
     override func touchesBegan(_ touches: Set<UITouch>, with event: UIEvent?) {
         guard let gameScene else { return }
+        // A new run may start while the recognizer still holds touches from the previous phase.
+        if gameScene.hud.phase != .playing {
+            resetGestureState()
+            return
+        }
         for touch in touches {
-            touchOrigins[touch] = touch.location(in: self)
+            let id = nextTouchID
+            nextTouchID &+= 1
+            touchIDs[touch] = id
+            apply(recognizer.touchBegan(id: id, location: touch.location(in: self), time: touch.timestamp))
         }
-        if gameScene.hud.phase == .playing {
-            gameScene.setJumpPressed(true)
-        }
+        scheduleJumpCommit()
     }
 
     override func touchesMoved(_ touches: Set<UITouch>, with event: UIEvent?) {
         guard let gameScene, gameScene.hud.phase == .playing else { return }
-
         for touch in touches {
-            guard !gestureTriggeredTouches.contains(touch),
-                  let start = touchOrigins[touch] else { continue }
-            let now = touch.location(in: self)
-            let dx = now.x - start.x
-            let dy = now.y - start.y
-
-            // Swipe down -> Slide / Fast-fall
-            if dy > 26 && dy > abs(dx) * 1.15 {
-                gestureTriggeredTouches.insert(touch)
-                gameScene.setJumpPressed(false)
-                gameScene.triggerSwipeSlide()
+            guard let id = touchIDs[touch] else { continue }
+            // Coalesced samples give the recognizer the full 120/240 Hz path for flick speed.
+            let coalesced = (event?.coalescedTouches(for: touch) ?? []).map {
+                TouchSample(location: $0.location(in: self), time: $0.timestamp)
             }
-            // Swipe right -> Surge Dash
-            else if dx > 34 && dx > abs(dy) * 1.2 {
-                gestureTriggeredTouches.insert(touch)
-                gameScene.triggerDash()
-            }
+            apply(recognizer.touchMoved(
+                id: id,
+                location: touch.location(in: self),
+                time: touch.timestamp,
+                coalesced: coalesced
+            ))
         }
     }
 
     override func touchesEnded(_ touches: Set<UITouch>, with event: UIEvent?) {
-        finishTouches(touches)
+        finishTouches(touches, cancelled: false)
     }
 
     override func touchesCancelled(_ touches: Set<UITouch>, with event: UIEvent?) {
-        finishTouches(touches)
+        finishTouches(touches, cancelled: true)
     }
 
-    private func finishTouches(_ touches: Set<UITouch>) {
+    private func finishTouches(_ touches: Set<UITouch>, cancelled: Bool) {
         for touch in touches {
-            touchOrigins.removeValue(forKey: touch)
-            gestureTriggeredTouches.remove(touch)
+            guard let id = touchIDs.removeValue(forKey: touch) else { continue }
+            if !cancelled, gameScene?.hud.phase == .playing {
+                // Deliver the lift position first so a flick that ended between frames still classifies.
+                apply(recognizer.touchMoved(id: id, location: touch.location(in: self), time: touch.timestamp))
+            }
+            apply(recognizer.touchEnded(id: id, time: touch.timestamp, cancelled: cancelled))
         }
-        if touchOrigins.isEmpty {
-            gameScene?.setJumpPressed(false)
+    }
+
+    /// A perfectly still finger produces no move events, so the pending jump is committed from a
+    /// short timer scheduled at touch-down (`jumpCommitDelay` after the touch began).
+    private func scheduleJumpCommit() {
+        jumpCommitWorkItem?.cancel()
+        let item = DispatchWorkItem { [weak self] in
+            guard let self else { return }
+            self.jumpCommitWorkItem = nil
+            guard self.gameScene?.hud.phase == .playing else { return }
+            self.apply(self.recognizer.commitPendingJumps(now: ProcessInfo.processInfo.systemUptime))
+            if self.recognizer.hasPendingJumps {
+                // A later finger is still inside its commit window.
+                self.scheduleJumpCommit()
+            }
+        }
+        jumpCommitWorkItem = item
+        // Touch timestamps and `systemUptime` share the same monotonic clock.
+        let now = ProcessInfo.processInfo.systemUptime
+        let delay = max(0, (recognizer.nextPendingCommitTime ?? now) - now) + 0.002
+        DispatchQueue.main.asyncAfter(deadline: .now() + delay, execute: item)
+    }
+
+    private func resetGestureState() {
+        jumpCommitWorkItem?.cancel()
+        jumpCommitWorkItem = nil
+        apply(recognizer.cancelAll())
+        touchIDs.removeAll()
+        jumpingTouches.removeAll()
+        slideHoldTouches.removeAll()
+        gameScene?.setJumpPressed(false)
+        gameScene?.setSlidePressed(false)
+    }
+
+    private func apply(_ actions: [TouchGestureAction]) {
+        guard let gameScene else { return }
+        for action in actions {
+            switch action {
+            case .jumpPressed(let id):
+                jumpingTouches.insert(id)
+                gameScene.setJumpPressed(true)
+
+            case .jumpReleased(let id):
+                jumpingTouches.remove(id)
+                if jumpingTouches.isEmpty {
+                    gameScene.setJumpPressed(false)
+                }
+
+            case .slide:
+                gameScene.triggerSwipeSlide()
+
+            case .slideHoldBegan(let id):
+                slideHoldTouches.insert(id)
+                gameScene.setSlidePressed(true)
+
+            case .slideHoldEnded(let id):
+                slideHoldTouches.remove(id)
+                if slideHoldTouches.isEmpty {
+                    gameScene.setSlidePressed(false)
+                }
+
+            case .dash:
+                gameScene.triggerDash()
+
+            case .ambiguousSwipe:
+                gameScene.noteAmbiguousSwipe()
+            }
         }
     }
 

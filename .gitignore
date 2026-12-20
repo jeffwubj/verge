@@ -2,6 +2,9 @@ BundleAssets/
 Verge.xcodeproj/
 .DS_Store
 DerivedData/
+DerivedData-*/
+*.xcarchive
+*.ipa
 *.xcresult
 
 Info.plist

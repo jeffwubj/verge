@@ -39,12 +39,16 @@ public struct GameOverView: View {
             VStack(spacing: 12) {
                 headerBlock
                 statGrid
+                if hud.showSlideTipOnGameOver {
+                    slideTipLine
+                }
+                controlsRecap
                 missionsStrip
                 actionRow
             }
             .padding(.horizontal, 22)
-            .padding(.vertical, 16)
-            .frame(maxWidth: 500)
+            .padding(.vertical, 14)
+            .frame(maxWidth: 560)
             .background(
                 RoundedRectangle(cornerRadius: 22, style: .continuous)
                     .fill(.ultraThinMaterial)
@@ -188,6 +192,39 @@ public struct GameOverView: View {
                     lineWidth: 0.8
                 )
         )
+    }
+
+    // MARK: - Gesture Tip & Controls Recap
+
+    private var slideTipLine: some View {
+        HStack(spacing: 6) {
+            GestureCueDot(kind: .swipeDown, tint: palette.accentColor, size: 18)
+            Text(L10n.gameOverSlideTip)
+                .font(.system(size: 11, weight: .bold, design: .rounded))
+                .foregroundStyle(.white)
+                .lineLimit(1)
+                .minimumScaleFactor(0.8)
+        }
+        .padding(.horizontal, 12)
+        .padding(.vertical, 5)
+        .background(Capsule().fill(palette.accentColor.opacity(0.18)))
+        .overlay(Capsule().stroke(palette.accentColor.opacity(0.5), lineWidth: 0.9))
+        .allowsHitTesting(false)
+    }
+
+    private var controlsRecap: some View {
+        HStack(spacing: 10) {
+            Text(L10n.controlsRecapTitle)
+                .font(.system(size: 8.5, weight: .black, design: .rounded))
+                .tracking(1.2)
+                .foregroundStyle(.white.opacity(0.55))
+            GestureLegendRow(tint: palette.accentColor, compact: true)
+        }
+        .padding(.horizontal, 10)
+        .padding(.vertical, 3)
+        .frame(maxWidth: .infinity)
+        .background(RoundedRectangle(cornerRadius: 10, style: .continuous).fill(.white.opacity(0.05)))
+        .allowsHitTesting(false)
     }
 
     // MARK: - Missions Strip

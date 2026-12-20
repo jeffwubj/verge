@@ -1,5 +1,6 @@
 import Foundation
 import Observation
+import QuartzCore
 
 // MARK: - Core Game Enums
 
@@ -74,6 +75,26 @@ public struct PhysicsCategory {
     public static let trigger: UInt32 = 1 << 6
 }
 
+// MARK: - Score Popups & Milestone Banners
+
+/// One "+N" popup. Awards landing within a short window merge into the newest popup.
+public struct ScorePopup: Equatable {
+    public var id: Int
+    public var amount: Int
+    /// Combo multiplier at the time of the latest merged award (shown when above 1).
+    public var multiplier: Int
+}
+
+/// A milestone banner currently on screen.
+public struct MilestoneBanner: Equatable {
+    public var id: Int
+    public var milestone: Milestone
+    /// The distance just passed the player's previous best.
+    public var isNewRecord: Bool
+    /// Upcoming distance mark, shown under distance banners.
+    public var nextDistanceMark: Int?
+}
+
 // MARK: - Run Stats
 
 public struct RunStats: Equatable {
@@ -116,6 +137,45 @@ public struct RunStats: Equatable {
         self.isNewRecord = isNewRecord
         self.epitaph = epitaph
         self.epitaphSub = epitaphSub
+    }
+}
+
+// MARK: - Gesture Coach
+
+/// Which in-run gesture cue the HUD is currently showing. Cues are non-interactive overlays.
+public enum CoachCue: Equatable {
+    case slide
+    case dash
+    case fumble
+}
+
+/// Persisted "has the player learned this gesture" flags (UserDefaults `verge.coach.*`).
+public enum CoachStore {
+    public static let slideDoneKey = "verge.coach.slideDone"
+    public static let dashDoneKey = "verge.coach.dashDone"
+    /// How many runs have already shown the dash cue (the lesson repeats at most once).
+    public static let dashShownRunsKey = "verge.coach.dashShownRuns"
+
+    public static var slideDone: Bool {
+        get { UserDefaults.standard.bool(forKey: slideDoneKey) }
+        set { UserDefaults.standard.set(newValue, forKey: slideDoneKey) }
+    }
+
+    public static var dashDone: Bool {
+        get { UserDefaults.standard.bool(forKey: dashDoneKey) }
+        set { UserDefaults.standard.set(newValue, forKey: dashDoneKey) }
+    }
+
+    public static var dashShownRuns: Int {
+        get { UserDefaults.standard.integer(forKey: dashShownRunsKey) }
+        set { UserDefaults.standard.set(newValue, forKey: dashShownRunsKey) }
+    }
+
+    public static func reset() {
+        let defaults = UserDefaults.standard
+        defaults.removeObject(forKey: slideDoneKey)
+        defaults.removeObject(forKey: dashDoneKey)
+        defaults.removeObject(forKey: dashShownRunsKey)
     }
 }
 
@@ -198,6 +258,22 @@ public final class HUDState {
             }
         }
     }
+    /// Gesture cue currently displayed over the playfield (nil when none).
+    public var coachCue: CoachCue?
+    /// Bumped whenever a cue is (re)shown so the HUD can restart its fade timer.
+    public var coachCueID: Int
+    /// Game-over tip shown when the coached beam ended the run without a slide.
+    public var showSlideTipOnGameOver: Bool
+    /// Latest merged "+N" popup; nil when nothing is showing.
+    public var scorePopup: ScorePopup?
+    /// Milestone banner on screen; nil when none.
+    public var milestoneBanner: MilestoneBanner?
+
+    /// Awards inside this window merge into one popup so rapid combos read as a single number.
+    private static let scorePopupMergeWindow: TimeInterval = 0.45
+    private var scorePopupCounter = 0
+    private var lastScorePopupTime: TimeInterval = 0
+    private var milestoneCounter = 0
 
     public init(
         phase: GamePhase = .menu,
@@ -237,6 +313,59 @@ public final class HUDState {
         self.calloutKind = .perfect
         self.energyReady = stats.energy >= GameConfig.dashMinEnergy
         self.comboTimeRemaining = 0
+        self.coachCue = nil
+        self.coachCueID = 0
+        self.showSlideTipOnGameOver = false
+        self.scorePopup = nil
+        self.milestoneBanner = nil
+    }
+
+    /// Shows "+amount" under the top HUD, merging into the previous popup when it landed
+    /// less than `scorePopupMergeWindow` ago.
+    public func addScorePopup(_ amount: Int, multiplier: Int, now: TimeInterval = CACurrentMediaTime()) {
+        guard amount > 0 else { return }
+        if var current = scorePopup, now - lastScorePopupTime < Self.scorePopupMergeWindow {
+            current.amount += amount
+            current.multiplier = multiplier
+            scorePopup = current
+        } else {
+            scorePopupCounter &+= 1
+            scorePopup = ScorePopup(id: scorePopupCounter, amount: amount, multiplier: multiplier)
+        }
+        lastScorePopupTime = now
+    }
+
+    public func clearScorePopup(id: Int) {
+        if scorePopup?.id == id {
+            scorePopup = nil
+        }
+    }
+
+    public func showMilestone(_ milestone: Milestone, isNewRecord: Bool, nextDistanceMark: Int?) {
+        milestoneCounter &+= 1
+        milestoneBanner = MilestoneBanner(
+            id: milestoneCounter,
+            milestone: milestone,
+            isNewRecord: isNewRecord,
+            nextDistanceMark: nextDistanceMark
+        )
+    }
+
+    public func clearMilestone(id: Int) {
+        if milestoneBanner?.id == id {
+            milestoneBanner = nil
+        }
+    }
+
+    public func showCoachCue(_ cue: CoachCue) {
+        coachCue = cue
+        coachCueID &+= 1
+    }
+
+    public func hideCoachCue(_ cue: CoachCue? = nil) {
+        if cue == nil || coachCue == cue {
+            coachCue = nil
+        }
     }
 
     public func refreshDailyBestCache() {
@@ -266,6 +395,11 @@ public final class HUDState {
         missionToast = nil
         comboTimeRemaining = 0
         energyReady = false
+        coachCue = nil
+        showSlideTipOnGameOver = false
+        scorePopup = nil
+        milestoneBanner = nil
+        lastScorePopupTime = 0
     }
 
     /// Compares current run metrics against persisted records, saves any new highs,

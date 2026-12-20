@@ -3,3 +3,5 @@ Verge.xcodeproj/
 .DS_Store
 DerivedData/
 *.xcresult
+
+Info.plist

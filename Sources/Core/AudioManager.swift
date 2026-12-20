@@ -50,6 +50,7 @@ public final class AudioManager {
     private var musicPlayer: AVAudioPlayer?
     private var currentMusicKey: String?
     private var musicWasPaused = false
+    private var didWarmUp = false
     private let musicVolume: Float = 0.58
 
     public var isMuted: Bool {
@@ -62,6 +63,13 @@ public final class AudioManager {
     public init() {
         self.isMuted = UserDefaults.standard.bool(forKey: Self.muteStorageKey)
         configureAudioSession()
+        // Sound pools are built in `warmUp()` after the first frame.
+    }
+
+    /// Builds the sound-effect voice pools once. Missing files stay silent.
+    public func warmUp() {
+        guard !didWarmUp else { return }
+        didWarmUp = true
         preloadAll()
     }
 
@@ -104,6 +112,7 @@ public final class AudioManager {
 
     private func playSFX(_ name: String, volume: Float = 0.75, rate: Float = 1.0) {
         guard !isMuted else { return }
+        warmUp()
         if sfxPools[name] == nil,
            let url = Bundle.main.url(forResource: name, withExtension: "caf", subdirectory: "sound") {
             sfxPools[name] = VoicePool(url: url, voiceCount: 2)

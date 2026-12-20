@@ -15,6 +15,12 @@ public enum GameConfig {
     public static let decSize: CGFloat = 20
     public static let abyssY: CGFloat = -164
 
+    /// Accumulated SpriteKit z (`SKView.ignoresSiblingOrder`). Foreground debris peaks near 42;
+    /// weather sits at 100 and the hit flash at 120. The runner stays above knocked props,
+    /// while overhead beams stay in front so a slide still reads as passing underneath.
+    public static let playerZ: CGFloat = 50
+    public static let overheadObstacleZ: CGFloat = 56
+
     // MARK: - Original Canabalt Player Physics (Y-up SpriteKit units)
 
     public static let initialVelocityX: CGFloat = 125

@@ -104,7 +104,7 @@ public final class GameScene: SKScene {
         worldLayer.zPosition = 0
         addChild(worldLayer)
 
-        playerNode.zPosition = 12
+        playerNode.zPosition = GameConfig.playerZ
         addChild(playerNode)
 
         foregroundLayer.zPosition = 20
@@ -135,7 +135,8 @@ public final class GameScene: SKScene {
 
         audio.setMuted(hud.isMuted)
         resetMenuBackdrop()
-        audio.playMusic(track: hud.selectedTrack, isTitle: true)
+        // Title music and the SFX pool are warmed after the first frame so cold launch
+        // can paint the sky gradient and menu before any audio file I/O.
 
         lightHaptic.prepare()
         mediumHaptic.prepare()
@@ -180,6 +181,14 @@ public final class GameScene: SKScene {
     }
 
     // MARK: - Lifecycle & Transitions
+
+    /// Preloads sound pools and starts title music. Safe to call more than once.
+    /// Invoked after the first frame so launch is not blocked on audio I/O.
+    public func warmAudioAfterFirstFrame() {
+        audio.warmUp()
+        guard hud.phase == .menu else { return }
+        audio.playMusic(track: hud.selectedTrack, isTitle: true)
+    }
 
     public func startRun() {
         guard hasCompletedInitialSetup else { return }

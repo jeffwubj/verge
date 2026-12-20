@@ -1005,7 +1005,7 @@ public enum ObstacleNodeBuilder {
         theme: ThemePalette
     ) -> ObstacleInstance {
         let container = SKNode()
-        container.zPosition = 13
+        container.zPosition = GameConfig.overheadObstacleZ
 
         let beamBottomY = roofY + overheadClearance // 13pt clearance (player stand=18, slide=10)
         let beamTopY = beamBottomY + overheadBeamHeight

@@ -38,15 +38,70 @@ private enum PropPalette {
         zPosition: CGFloat,
         theme: ThemePalette? = nil,
         tintCollector: inout [SKSpriteNode]
-    ) -> SKSpriteNode {
-        let tex = AssetManifest.shared.tiledTexture(named: name, width: frame.width, height: frame.height)
-        return makePixelSprite(
-            texture: tex,
-            frame: frame,
-            zPosition: zPosition,
-            theme: theme,
-            tintCollector: &tintCollector
-        )
+    ) -> SKNode {
+        let baseTex = AssetManifest.shared.texture(named: name)
+        baseTex.filteringMode = .nearest
+        let tileSize = baseTex.size()
+        let tileW = max(1, tileSize.width)
+        let tileH = max(1, tileSize.height)
+
+        // Single-tile fast path: return the sprite directly with zero container overhead.
+        if frame.width <= tileW + 0.5 && frame.height <= tileH + 0.5 {
+            let cropW = min(1, frame.width / tileW)
+            let cropH = min(1, frame.height / tileH)
+            let tex: SKTexture
+            if cropW < 0.99 || cropH < 0.99 {
+                // Anchor crop to top-left in UIKit space (high Y in SpriteKit).
+                let rect = CGRect(x: 0, y: 1 - cropH, width: cropW, height: cropH)
+                tex = SKTexture(rect: rect, in: baseTex)
+                tex.filteringMode = .nearest
+            } else {
+                tex = baseTex
+            }
+            return makePixelSprite(
+                texture: tex,
+                frame: frame,
+                zPosition: zPosition,
+                theme: theme,
+                tintCollector: &tintCollector
+            )
+        }
+
+        // Zero-allocation GPU tiling: reuse the single cached base SKTexture across child
+        // sprites (no UIGraphicsImageRenderer, no new Metal upload per building size).
+        let container = SKNode()
+        container.zPosition = zPosition
+
+        var topY = frame.maxY
+        while topY > frame.minY + 0.5 {
+            let h = min(tileH, topY - frame.minY)
+            let normH = min(1, h / tileH)
+            var leftX = frame.minX
+            while leftX < frame.maxX - 0.5 {
+                let w = min(tileW, frame.maxX - leftX)
+                let normW = min(1, w / tileW)
+                let tex: SKTexture
+                if normW < 0.99 || normH < 0.99 {
+                    let rect = CGRect(x: 0, y: 1 - normH, width: normW, height: normH)
+                    tex = SKTexture(rect: rect, in: baseTex)
+                    tex.filteringMode = .nearest
+                } else {
+                    tex = baseTex
+                }
+                let cellFrame = CGRect(x: leftX, y: topY - h, width: w, height: h)
+                let sprite = makePixelSprite(
+                    texture: tex,
+                    frame: cellFrame,
+                    zPosition: 0,
+                    theme: theme,
+                    tintCollector: &tintCollector
+                )
+                container.addChild(sprite)
+                leftX += w
+            }
+            topY -= h
+        }
+        return container
     }
 
     static func makeHorizontalCrackedSprite(

@@ -189,6 +189,7 @@ public final class GameScene: SKScene {
     /// Invoked after the first frame so launch is not blocked on audio I/O.
     public func warmAudioAfterFirstFrame() {
         audio.warmUp()
+        AssetManifest.shared.prewarmGameplayTextures()
         guard hud.phase == .menu else { return }
         audio.playMusic(track: hud.selectedTrack, isTitle: true)
     }

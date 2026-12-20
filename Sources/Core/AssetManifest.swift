@@ -236,6 +236,59 @@ public final class AssetManifest {
         tiledCache.removeAll()
     }
 
+    /// Preloads all gameplay sprite sheets and prop textures once after the first frame
+    /// so spawning a bomb, hallway, crane, billboard, giant leg, or glass shatter never
+    /// triggers synchronous image generation mid-run.
+    public func prewarmGameplayTextures() {
+        _ = playerFrames
+        _ = obstacles1
+        _ = obstacles2
+        _ = doveFrames
+        _ = doorFrames
+        _ = glassShards
+        _ = smokeFrames
+        _ = bombFrames
+        _ = walkerFrames
+
+        let names: [String] = [
+            "demo_gibs",
+            "hall1", "hall2",
+            "ac-trimmed", "access", "dishes-trimmed", "fence-trimmed",
+            "reservoir-trimmed", "skylight", "escape-trimmed-filled",
+            "antenna-left", "antenna-right",
+            "antenna2-trimmed", "antenna3-trimmed", "antenna4-trimmed",
+            "antenna5-trimmed", "antenna6-trimmed",
+            "crane1", "crane2-filled", "crane3", "crane4", "crane5",
+            "billboard_bottom-left", "billboard_bottom-middle", "billboard_bottom-right",
+            "billboard_catwalk-left", "billboard_catwalk-middle", "billboard_catwalk-right",
+            "billboard_middle-left", "billboard_middle-right", "billboard_post2",
+            "billboard_top-left", "billboard_top-middle", "billboard_top-right",
+            "pipe1-left", "pipe1-right", "pipe2-left", "pipe2-middle", "pipe2-right",
+            "giant_leg_bottom", "giant_leg_top",
+            "jet", "mothership", "dark_tower",
+            "background-trimmed", "midground1-trimmed", "midground2-trimmed"
+        ]
+        var prewarmList: [SKTexture] = []
+        prewarmList.reserveCapacity(names.count + 48)
+        for name in names {
+            prewarmList.append(texture(named: name))
+        }
+        for i in 1...4 {
+            prewarmList.append(texture(named: "wall\(i)-left"))
+            prewarmList.append(texture(named: "wall\(i)-right"))
+            prewarmList.append(texture(named: "floor\(i)-left"))
+            prewarmList.append(texture(named: "floor\(i)-middle"))
+            prewarmList.append(texture(named: "floor\(i)-right"))
+            prewarmList.append(texture(named: "roof\(i)-left"))
+            prewarmList.append(texture(named: "roof\(i)-middle"))
+            prewarmList.append(texture(named: "roof\(i)-right"))
+            prewarmList.append(texture(named: "roof\(i)-left-cracked"))
+            prewarmList.append(texture(named: "roof\(i)-middle-cracked"))
+            prewarmList.append(texture(named: "roof\(i)-right-cracked"))
+        }
+        SKTexture.preload(prewarmList) {}
+    }
+
     // MARK: - Private Helpers
 
     private func normalizedName(_ name: String) -> String {

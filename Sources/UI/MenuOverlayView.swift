@@ -299,133 +299,167 @@ public struct MenuOverlayView: View {
             modifierMicroTag
             controlLegend
         }
+        .padding(.horizontal, 4)
     }
 
     private var cityPicker: some View {
-        ScrollView(.horizontal, showsIndicators: false) {
-            HStack(spacing: 6) {
-                ForEach(GameCity.allCases) { city in
-                    let isSelected = hud.selectedCity == city
-                    let unlocked = city.isUnlockedForPlay
-                    let accent = Color(hex: city.profile.skyAccentHex)
-                    let hasArt = city.hasCustomArtPack
-                    Button {
-                        guard unlocked else { return }
-                        withAnimation(.spring(response: 0.28, dampingFraction: 0.78)) {
-                            onSelectCity(city)
-                        }
-                    } label: {
-                        HStack(spacing: 5) {
-                            Circle()
-                                .fill(accent)
-                                .frame(width: 7, height: 7)
-                                .overlay(Circle().stroke(.white.opacity(isSelected ? 0.72 : 0.36), lineWidth: 0.6))
+        ViewThatFits(in: .horizontal) {
+            cityPickerRow
+                .padding(.horizontal, 18)
 
-                            Text(L10n.cityLabel(for: city))
-                                .lineLimit(1)
-                                .minimumScaleFactor(0.75)
-                                .font(.system(size: 11, weight: isSelected ? .bold : .semibold, design: .rounded))
-                                .foregroundStyle(isSelected ? .white : .white.opacity(hasArt ? 0.84 : 0.72))
-
-                            if isSelected && !hasArt {
-                                Image(systemName: "sparkles")
-                                    .font(.system(size: 8.5, weight: .bold))
-                                    .foregroundStyle(accent.opacity(0.9))
-                            }
-                        }
-                        .padding(.horizontal, 10)
-                        .padding(.vertical, 5)
-                        .background(
-                            Capsule()
-                                .fill(isSelected ? palette.hudBgColor.opacity(0.94) : Color.black.opacity(0.30))
-                        )
-                        .overlay(
-                            Capsule()
-                                .stroke(
-                                    isSelected ? accent : Color.white.opacity(hasArt ? 0.18 : 0.11),
-                                    lineWidth: isSelected ? 1.3 : 0.75
-                                )
-                        )
-                        .shadow(
-                            color: isSelected ? accent.opacity(0.32) : .clear,
-                            radius: 5,
-                            x: 0,
-                            y: 2
-                        )
-                    }
-                    .buttonStyle(MenuSpringButtonStyle())
-                }
+            ScrollView(.horizontal, showsIndicators: false) {
+                cityPickerRow
+                    .padding(.horizontal, 18)
             }
-            .padding(.horizontal, 2)
-            .frame(maxWidth: .infinity)
+            .scrollBounceBehavior(.basedOnSize, axes: .horizontal)
+            .scrollClipDisabled(false)
+            .contentMargins(.horizontal, 16, for: .scrollContent)
+        }
+    }
+
+    private var cityPickerRow: some View {
+        HStack(spacing: 6) {
+            ForEach(GameCity.allCases) { city in
+                let isSelected = hud.selectedCity == city
+                let unlocked = city.isUnlockedForPlay
+                let accent = Color(hex: city.profile.skyAccentHex)
+                let hasArt = city.hasCustomArtPack
+                Button {
+                    if city != .beijing {
+                        guard unlocked else { return }
+                    }
+                    selectionHaptic()
+                    withAnimation(.spring(response: 0.28, dampingFraction: 0.78)) {
+                        onSelectCity(city)
+                    }
+                } label: {
+                    HStack(spacing: 5) {
+                        Circle()
+                            .fill(accent)
+                            .frame(width: 7, height: 7)
+                            .overlay(Circle().stroke(.white.opacity(isSelected ? 0.72 : 0.36), lineWidth: 0.6))
+
+                        Text(L10n.cityLabel(for: city))
+                            .lineLimit(1)
+                            .minimumScaleFactor(0.75)
+                            .font(.system(size: 11, weight: isSelected ? .bold : .semibold, design: .rounded))
+                            .foregroundStyle(isSelected ? .white : .white.opacity(hasArt ? 0.84 : 0.72))
+
+                        if isSelected && !hasArt {
+                            Image(systemName: "sparkles")
+                                .font(.system(size: 8.5, weight: .bold))
+                                .foregroundStyle(accent.opacity(0.9))
+                        }
+                    }
+                    .padding(.horizontal, 10)
+                    .padding(.vertical, 5)
+                    .background(
+                        Capsule()
+                            .fill(isSelected ? palette.hudBgColor.opacity(0.94) : Color.black.opacity(0.30))
+                    )
+                    .overlay(
+                        Capsule()
+                            .stroke(
+                                isSelected ? accent : Color.white.opacity(hasArt ? 0.18 : 0.11),
+                                lineWidth: isSelected ? 1.3 : 0.75
+                            )
+                    )
+                    .shadow(
+                        color: isSelected ? accent.opacity(0.32) : .clear,
+                        radius: 5,
+                        x: 0,
+                        y: 2
+                    )
+                    .contentShape(Capsule())
+                }
+                .buttonStyle(MenuSpringButtonStyle())
+            }
         }
     }
 
     private var themePicker: some View {
-        ScrollView(.horizontal, showsIndicators: false) {
-            HStack(spacing: 6) {
-                ForEach(GameTheme.allCases) { theme in
-                    let isSelected = hud.selectedTheme == theme
-                    let unlocked = theme.isUnlockedForPlay
-                    let themePalette = theme.palette
-                    Button {
-                        guard unlocked else { return }
-                        withAnimation(.spring(response: 0.30, dampingFraction: 0.78)) {
-                            onSelectTheme(theme)
-                        }
-                    } label: {
-                        HStack(spacing: 5) {
-                            Circle()
-                                .fill(
-                                    LinearGradient(
-                                        colors: [themePalette.skyBottomColor, themePalette.accentColor],
-                                        startPoint: .topLeading,
-                                        endPoint: .bottomTrailing
-                                    )
-                                )
-                                .frame(width: 8.5, height: 8.5)
-                                .overlay(Circle().stroke(.white.opacity(0.55), lineWidth: 0.7))
-                                .opacity(unlocked ? 1.0 : 0.45)
+        ViewThatFits(in: .horizontal) {
+            themePickerRow
+                .padding(.horizontal, 18)
 
-                            Text(L10n.themeLabel(for: theme))
-                                .lineLimit(1)
-                                .minimumScaleFactor(0.75)
-                                .font(.system(size: 11, weight: isSelected ? .bold : .semibold, design: .rounded))
-                                .foregroundStyle(isSelected ? .white : .white.opacity(unlocked ? 0.80 : 0.42))
-
-                            if !unlocked {
-                                Image(systemName: "lock.fill")
-                                    .font(.system(size: 8.5, weight: .bold))
-                                    .foregroundStyle(.white.opacity(0.45))
-                            }
-                        }
-                        .padding(.horizontal, 10)
-                        .padding(.vertical, 5)
-                        .background(
-                            Capsule()
-                                .fill(isSelected ? themePalette.hudBgColor.opacity(0.92) : Color.black.opacity(0.32))
-                        )
-                        .overlay(
-                            Capsule()
-                                .stroke(
-                                    isSelected ? themePalette.accentColor : Color.white.opacity(unlocked ? 0.18 : 0.10),
-                                    lineWidth: isSelected ? 1.35 : 0.75
-                                )
-                        )
-                        .shadow(
-                            color: isSelected ? themePalette.accentColor.opacity(0.32) : .clear,
-                            radius: 6,
-                            x: 0,
-                            y: 2
-                        )
-                    }
-                    .buttonStyle(MenuSpringButtonStyle())
-                    .disabled(!unlocked)
-                }
+            ScrollView(.horizontal, showsIndicators: false) {
+                themePickerRow
+                    .padding(.horizontal, 18)
             }
-            .padding(.horizontal, 2)
-            .frame(maxWidth: .infinity)
+            .scrollBounceBehavior(.basedOnSize, axes: .horizontal)
+            .scrollClipDisabled(false)
+            .contentMargins(.horizontal, 16, for: .scrollContent)
         }
+    }
+
+    private var themePickerRow: some View {
+        HStack(spacing: 6) {
+            ForEach(GameTheme.allCases) { theme in
+                let isSelected = hud.selectedTheme == theme
+                let unlocked = theme.isUnlockedForPlay
+                let themePalette = theme.palette
+                Button {
+                    guard unlocked else { return }
+                    selectionHaptic()
+                    withAnimation(.spring(response: 0.30, dampingFraction: 0.78)) {
+                        onSelectTheme(theme)
+                    }
+                } label: {
+                    HStack(spacing: 5) {
+                        Circle()
+                            .fill(
+                                LinearGradient(
+                                    colors: [themePalette.skyBottomColor, themePalette.accentColor],
+                                    startPoint: .topLeading,
+                                    endPoint: .bottomTrailing
+                                )
+                            )
+                            .frame(width: 8.5, height: 8.5)
+                            .overlay(Circle().stroke(.white.opacity(0.55), lineWidth: 0.7))
+                            .opacity(unlocked ? 1.0 : 0.45)
+
+                        Text(L10n.themeLabel(for: theme))
+                            .lineLimit(1)
+                            .minimumScaleFactor(0.75)
+                            .font(.system(size: 11, weight: isSelected ? .bold : .semibold, design: .rounded))
+                            .foregroundStyle(isSelected ? .white : .white.opacity(unlocked ? 0.80 : 0.42))
+
+                        if !unlocked {
+                            Image(systemName: "lock.fill")
+                                .font(.system(size: 8.5, weight: .bold))
+                                .foregroundStyle(.white.opacity(0.45))
+                        }
+                    }
+                    .padding(.horizontal, 10)
+                    .padding(.vertical, 5)
+                    .background(
+                        Capsule()
+                            .fill(isSelected ? themePalette.hudBgColor.opacity(0.92) : Color.black.opacity(0.32))
+                    )
+                    .overlay(
+                        Capsule()
+                            .stroke(
+                                isSelected ? themePalette.accentColor : Color.white.opacity(unlocked ? 0.18 : 0.10),
+                                lineWidth: isSelected ? 1.35 : 0.75
+                            )
+                    )
+                    .shadow(
+                        color: isSelected ? themePalette.accentColor.opacity(0.32) : .clear,
+                        radius: 6,
+                        x: 0,
+                        y: 2
+                    )
+                    .contentShape(Capsule())
+                }
+                .buttonStyle(MenuSpringButtonStyle())
+                .disabled(!unlocked)
+            }
+        }
+    }
+
+    private func selectionHaptic() {
+        let generator = UISelectionFeedbackGenerator()
+        generator.selectionChanged()
     }
 
     private var modifierMicroTag: some View {

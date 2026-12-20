@@ -127,6 +127,8 @@ public final class HUDState {
     private enum StorageKey {
         static let bestDistance = "verge.bestDistance"
         static let bestScore = "verge.bestScore"
+        static let dailyBestDistancePrefix = "verge.dailyBestDistance."
+        static let dailyBestScorePrefix = "verge.dailyBestScore."
         static let selectedTrack = "verge.selectedTrack"
         static let isMuted = "verge.isMuted"
     }
@@ -154,6 +156,17 @@ public final class HUDState {
             UserDefaults.standard.set(selectedTrack.rawValue, forKey: StorageKey.selectedTrack)
         }
     }
+    public var selectedTrailSkin: TrailSkin {
+        didSet {
+            selectedTrailSkin.save()
+        }
+    }
+    public var runMode: RunMode {
+        didSet {
+            refreshDailyBestCache()
+        }
+    }
+    public let missions: MissionStore
     public var isMuted: Bool {
         didSet {
             UserDefaults.standard.set(isMuted, forKey: StorageKey.isMuted)
@@ -161,6 +174,17 @@ public final class HUDState {
     }
     public var bestDistance: Int
     public var bestScore: Int
+    public var dailyBestDistance: Int
+    public var dailyBestScore: Int
+    public var missionToast: String?
+    public var beatPulse: Double {
+        didSet {
+            let clamped = min(max(beatPulse, 0), 1)
+            if beatPulse != clamped {
+                beatPulse = clamped
+            }
+        }
+    }
     public var calloutText: String?
     public var calloutID: Int
     public var calloutKind: CalloutKind
@@ -180,6 +204,9 @@ public final class HUDState {
         stats: RunStats = RunStats(),
         selectedTheme: GameTheme? = nil,
         selectedTrack: MusicTrack? = nil,
+        selectedTrailSkin: TrailSkin? = nil,
+        runMode: RunMode = .endless,
+        missions: MissionStore? = nil,
         isMuted: Bool? = nil
     ) {
         let defaults = UserDefaults.standard
@@ -194,14 +221,33 @@ public final class HUDState {
         } else {
             self.selectedTrack = .run
         }
+        self.selectedTrailSkin = selectedTrailSkin ?? TrailSkin.loadSaved()
+        self.runMode = runMode
+        self.missions = missions ?? MissionStore(defaults: defaults)
         self.isMuted = isMuted ?? defaults.bool(forKey: StorageKey.isMuted)
         self.bestDistance = defaults.integer(forKey: StorageKey.bestDistance)
         self.bestScore = defaults.integer(forKey: StorageKey.bestScore)
+        let todayKey = RunMode.todayDateKey()
+        self.dailyBestDistance = defaults.integer(forKey: StorageKey.dailyBestDistancePrefix + todayKey)
+        self.dailyBestScore = defaults.integer(forKey: StorageKey.dailyBestScorePrefix + todayKey)
+        self.missionToast = nil
+        self.beatPulse = 0
         self.calloutText = nil
         self.calloutID = 0
         self.calloutKind = .perfect
         self.energyReady = stats.energy >= GameConfig.dashMinEnergy
         self.comboTimeRemaining = 0
+    }
+
+    public func refreshDailyBestCache() {
+        let defaults = UserDefaults.standard
+        let key: String
+        switch runMode {
+        case .daily(let dateKey): key = dateKey
+        case .endless: key = RunMode.todayDateKey()
+        }
+        dailyBestDistance = defaults.integer(forKey: StorageKey.dailyBestDistancePrefix + key)
+        dailyBestScore = defaults.integer(forKey: StorageKey.dailyBestScorePrefix + key)
     }
 
     public func triggerCallout(_ text: String, kind: CalloutKind) {
@@ -217,6 +263,7 @@ public final class HUDState {
     public func resetForNewRun() {
         stats = RunStats()
         calloutText = nil
+        missionToast = nil
         comboTimeRemaining = 0
         energyReady = false
     }
@@ -226,20 +273,51 @@ public final class HUDState {
     @discardableResult
     public func recordRunCompletion() -> Bool {
         let defaults = UserDefaults.standard
-        let beatDistance = stats.distanceMeters > bestDistance
-        let beatScore = stats.score > bestScore
-        let isNew = beatDistance || beatScore
+        switch runMode {
+        case .daily(let dateKey):
+            let distKey = StorageKey.dailyBestDistancePrefix + dateKey
+            let scoreKey = StorageKey.dailyBestScorePrefix + dateKey
+            let prevDist = defaults.integer(forKey: distKey)
+            let prevScore = defaults.integer(forKey: scoreKey)
+            let beatDistance = stats.distanceMeters > prevDist
+            let beatScore = stats.score > prevScore
+            if beatDistance {
+                dailyBestDistance = stats.distanceMeters
+                defaults.set(dailyBestDistance, forKey: distKey)
+            }
+            if beatScore {
+                dailyBestScore = stats.score
+                defaults.set(dailyBestScore, forKey: scoreKey)
+            }
+            // Also promote to overall endless best if higher.
+            if stats.distanceMeters > bestDistance {
+                bestDistance = stats.distanceMeters
+                defaults.set(bestDistance, forKey: StorageKey.bestDistance)
+            }
+            if stats.score > bestScore {
+                bestScore = stats.score
+                defaults.set(bestScore, forKey: StorageKey.bestScore)
+            }
+            let isNew = beatDistance || beatScore
+            stats.isNewRecord = isNew
+            return isNew
 
-        if beatDistance {
-            bestDistance = stats.distanceMeters
-            defaults.set(bestDistance, forKey: StorageKey.bestDistance)
-        }
-        if beatScore {
-            bestScore = stats.score
-            defaults.set(bestScore, forKey: StorageKey.bestScore)
-        }
+        case .endless:
+            let beatDistance = stats.distanceMeters > bestDistance
+            let beatScore = stats.score > bestScore
+            let isNew = beatDistance || beatScore
 
-        stats.isNewRecord = isNew
-        return isNew
+            if beatDistance {
+                bestDistance = stats.distanceMeters
+                defaults.set(bestDistance, forKey: StorageKey.bestDistance)
+            }
+            if beatScore {
+                bestScore = stats.score
+                defaults.set(bestScore, forKey: StorageKey.bestScore)
+            }
+
+            stats.isNewRecord = isNew
+            return isNew
+        }
     }
 }

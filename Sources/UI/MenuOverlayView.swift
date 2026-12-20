@@ -9,6 +9,8 @@ public struct MenuOverlayView: View {
     public let onSelectTrack: (MusicTrack) -> Void
     public let onToggleMute: () -> Void
 
+    @State private var showDrawer = false
+
     public init(
         hud: HUDState,
         onStart: @escaping () -> Void,
@@ -55,67 +57,131 @@ public struct MenuOverlayView: View {
             }
             .padding(.horizontal, 20)
             .padding(.vertical, 12)
+
+            if showDrawer {
+                drawerOverlay
+                    .transition(.opacity.combined(with: .scale(scale: 0.96)))
+            }
         }
+        .animation(.spring(response: 0.28, dampingFraction: 0.82), value: showDrawer)
     }
 
     // MARK: - Top Bar
 
     private var topBar: some View {
-        HStack(alignment: .center, spacing: 10) {
-            if hud.bestDistance > 0 || hud.bestScore > 0 {
+        HStack(alignment: .center, spacing: 8) {
+            modeToggle
+
+            if (hud.runMode.isDaily ? hud.dailyBestDistance : hud.bestDistance) > 0 ||
+               (hud.runMode.isDaily ? hud.dailyBestScore : hud.bestScore) > 0 {
                 bestRecordBadge
-            } else {
-                Spacer()
-                    .frame(width: 1, height: 1)
             }
 
-            Spacer(minLength: 8)
+            Spacer(minLength: 6)
 
             HStack(spacing: 8) {
+                drawerButton
                 trackSelector
                 muteButton
             }
         }
     }
 
+    private var modeToggle: some View {
+        let today = RunMode.todayDateKey()
+        return HStack(spacing: 2) {
+            modePill(title: "无尽", isActive: !hud.runMode.isDaily) {
+                hud.runMode = .endless
+            }
+            modePill(title: "每日", isActive: hud.runMode.isDaily) {
+                hud.runMode = .daily(dateKey: today)
+            }
+        }
+        .padding(3)
+        .background(capsuleSurface)
+        .overlay(capsuleBorder(highlighted: hud.runMode.isDaily))
+    }
+
+    private func modePill(title: String, isActive: Bool, action: @escaping () -> Void) -> some View {
+        Button {
+            withAnimation(.spring(response: 0.24, dampingFraction: 0.8)) {
+                action()
+            }
+        } label: {
+            Text(title)
+                .font(.system(size: 11, weight: isActive ? .black : .semibold, design: .rounded))
+                .foregroundStyle(isActive ? accentForeground : .white.opacity(0.76))
+                .padding(.horizontal, 10)
+                .padding(.vertical, 4)
+                .background(
+                    Capsule()
+                        .fill(isActive ? palette.accentColor : Color.clear)
+                )
+        }
+        .buttonStyle(MenuSpringButtonStyle())
+    }
+
+    private var drawerButton: some View {
+        Button {
+            showDrawer = true
+        } label: {
+            HStack(spacing: 5) {
+                Image(systemName: "sparkles")
+                    .font(.system(size: 10, weight: .bold))
+                    .foregroundStyle(palette.accentColor)
+                Text("LV.\(hud.missions.level)")
+                    .font(.system(size: 11, weight: .black, design: .rounded))
+                    .monospacedDigit()
+                    .foregroundStyle(.white)
+            }
+            .padding(.horizontal, 10)
+            .padding(.vertical, 7)
+            .background(capsuleSurface)
+            .overlay(capsuleBorder(highlighted: false))
+        }
+        .buttonStyle(MenuSpringButtonStyle())
+    }
+
     private var bestRecordBadge: some View {
-        HStack(spacing: 10) {
-            Image(systemName: "trophy.fill")
-                .font(.system(size: 11, weight: .bold))
+        let dist = hud.runMode.isDaily ? hud.dailyBestDistance : hud.bestDistance
+        let sc = hud.runMode.isDaily ? hud.dailyBestScore : hud.bestScore
+        return HStack(spacing: 8) {
+            Image(systemName: hud.runMode.isDaily ? "calendar" : "trophy.fill")
+                .font(.system(size: 10, weight: .bold))
                 .foregroundStyle(palette.accentColor)
 
-            if hud.bestDistance > 0 {
-                HStack(spacing: 3) {
-                    Text("\(hud.bestDistance)")
-                        .font(.system(size: 13, weight: .bold, design: .rounded))
+            if dist > 0 {
+                HStack(spacing: 2) {
+                    Text("\(dist)")
+                        .font(.system(size: 12, weight: .bold, design: .rounded))
                         .monospacedDigit()
                         .foregroundStyle(.white)
                     Text("m")
-                        .font(.system(size: 10, weight: .semibold, design: .rounded))
+                        .font(.system(size: 9.5, weight: .semibold, design: .rounded))
                         .foregroundStyle(.white.opacity(0.72))
                 }
             }
 
-            if hud.bestDistance > 0 && hud.bestScore > 0 {
+            if dist > 0 && sc > 0 {
                 Rectangle()
                     .fill(.white.opacity(0.22))
-                    .frame(width: 1, height: 12)
+                    .frame(width: 1, height: 11)
             }
 
-            if hud.bestScore > 0 {
+            if sc > 0 {
                 HStack(spacing: 3) {
-                    Text("最佳")
-                        .font(.system(size: 10, weight: .medium))
+                    Text(hud.runMode.isDaily ? "今日" : "最佳")
+                        .font(.system(size: 9.5, weight: .medium))
                         .foregroundStyle(.white.opacity(0.68))
-                    Text("\(hud.bestScore)")
-                        .font(.system(size: 13, weight: .bold, design: .rounded))
+                    Text("\(sc)")
+                        .font(.system(size: 12, weight: .bold, design: .rounded))
                         .monospacedDigit()
                         .foregroundStyle(.white)
                 }
             }
         }
-        .padding(.horizontal, 12)
-        .padding(.vertical, 7)
+        .padding(.horizontal, 10)
+        .padding(.vertical, 6)
         .background(capsuleSurface)
         .overlay(capsuleBorder(highlighted: false))
     }
@@ -235,53 +301,207 @@ public struct MenuOverlayView: View {
     }
 
     private var themePicker: some View {
-        HStack(spacing: 6) {
-            ForEach(GameTheme.allCases) { theme in
-                let isSelected = hud.selectedTheme == theme
-                let themePalette = theme.palette
-                Button {
-                    withAnimation(.spring(response: 0.30, dampingFraction: 0.78)) {
-                        onSelectTheme(theme)
-                    }
-                } label: {
-                    HStack(spacing: 6) {
-                        Circle()
-                            .fill(
-                                LinearGradient(
-                                    colors: [themePalette.skyBottomColor, themePalette.accentColor],
-                                    startPoint: .topLeading,
-                                    endPoint: .bottomTrailing
+        let level = hud.missions.level
+        return ScrollView(.horizontal, showsIndicators: false) {
+            HStack(spacing: 6) {
+                ForEach(GameTheme.allCases) { theme in
+                    let isSelected = hud.selectedTheme == theme
+                    let unlocked = level >= theme.requiredLevel
+                    let themePalette = theme.palette
+                    Button {
+                        guard unlocked else { return }
+                        withAnimation(.spring(response: 0.30, dampingFraction: 0.78)) {
+                            onSelectTheme(theme)
+                        }
+                    } label: {
+                        HStack(spacing: 5) {
+                            Circle()
+                                .fill(
+                                    LinearGradient(
+                                        colors: [themePalette.skyBottomColor, themePalette.accentColor],
+                                        startPoint: .topLeading,
+                                        endPoint: .bottomTrailing
+                                    )
                                 )
-                            )
-                            .frame(width: 10, height: 10)
-                            .overlay(Circle().stroke(.white.opacity(0.55), lineWidth: 0.7))
+                                .frame(width: 9, height: 9)
+                                .overlay(Circle().stroke(.white.opacity(0.55), lineWidth: 0.7))
+                                .opacity(unlocked ? 1.0 : 0.45)
 
-                        Text(theme.pillLabel)
-                            .font(.system(size: 12, weight: isSelected ? .bold : .semibold, design: .rounded))
-                            .foregroundStyle(isSelected ? .white : .white.opacity(0.78))
+                            Text(theme.pillLabel)
+                                .font(.system(size: 11.5, weight: isSelected ? .bold : .semibold, design: .rounded))
+                                .foregroundStyle(isSelected ? .white : .white.opacity(unlocked ? 0.78 : 0.42))
+
+                            if !unlocked {
+                                Image(systemName: "lock.fill")
+                                    .font(.system(size: 8.5, weight: .bold))
+                                    .foregroundStyle(.white.opacity(0.45))
+                            }
+                        }
+                        .padding(.horizontal, 11)
+                        .padding(.vertical, 6)
+                        .background(
+                            Capsule()
+                                .fill(isSelected ? themePalette.hudBgColor.opacity(0.92) : Color.black.opacity(0.32))
+                        )
+                        .overlay(
+                            Capsule()
+                                .stroke(
+                                    isSelected ? themePalette.accentColor : Color.white.opacity(unlocked ? 0.18 : 0.10),
+                                    lineWidth: isSelected ? 1.4 : 0.8
+                                )
+                        )
+                        .shadow(
+                            color: isSelected ? themePalette.accentColor.opacity(0.32) : .clear,
+                            radius: 6,
+                            x: 0,
+                            y: 2
+                        )
                     }
-                    .padding(.horizontal, 12)
-                    .padding(.vertical, 6)
-                    .background(
-                        Capsule()
-                            .fill(isSelected ? themePalette.hudBgColor.opacity(0.92) : Color.black.opacity(0.32))
-                    )
-                    .overlay(
-                        Capsule()
-                            .stroke(
-                                isSelected ? themePalette.accentColor : Color.white.opacity(0.18),
-                                lineWidth: isSelected ? 1.4 : 0.8
-                            )
-                    )
-                    .shadow(
-                        color: isSelected ? themePalette.accentColor.opacity(0.32) : .clear,
-                        radius: 6,
-                        x: 0,
-                        y: 2
-                    )
+                    .buttonStyle(MenuSpringButtonStyle())
+                    .disabled(!unlocked)
                 }
-                .buttonStyle(MenuSpringButtonStyle())
             }
+            .padding(.horizontal, 2)
+            .frame(maxWidth: .infinity)
+        }
+    }
+
+    // MARK: - Missions & Appearance Drawer
+
+    private var drawerOverlay: some View {
+        let store = hud.missions
+        let level = store.level
+        return ZStack {
+            Color.black.opacity(0.48)
+                .ignoresSafeArea()
+                .onTapGesture { showDrawer = false }
+
+            VStack(spacing: 12) {
+                HStack {
+                    HStack(spacing: 8) {
+                        Image(systemName: "sparkles")
+                            .font(.system(size: 13, weight: .bold))
+                            .foregroundStyle(palette.accentColor)
+                        Text("任务与外观")
+                            .font(.system(size: 16, weight: .black, design: .rounded))
+                            .foregroundStyle(.white)
+                        Text("LV.\(level)")
+                            .font(.system(size: 11, weight: .black, design: .rounded))
+                            .foregroundStyle(accentForeground)
+                            .padding(.horizontal, 8)
+                            .padding(.vertical, 3)
+                            .background(Capsule().fill(palette.accentColor))
+                    }
+                    Spacer()
+                    Button {
+                        showDrawer = false
+                    } label: {
+                        Image(systemName: "xmark")
+                            .font(.system(size: 12, weight: .bold))
+                            .foregroundStyle(.white.opacity(0.85))
+                            .frame(width: 28, height: 28)
+                            .background(Circle().fill(.white.opacity(0.14)))
+                    }
+                }
+
+                // Active 3 missions
+                HStack(spacing: 8) {
+                    ForEach(store.activeMissions.prefix(3)) { mission in
+                        VStack(alignment: .leading, spacing: 5) {
+                            Text(mission.title)
+                                .font(.system(size: 10.5, weight: .bold, design: .rounded))
+                                .foregroundStyle(.white)
+                                .lineLimit(2)
+                                .minimumScaleFactor(0.8)
+                            Spacer(minLength: 0)
+                            GeometryReader { geo in
+                                ZStack(alignment: .leading) {
+                                    Capsule().fill(.white.opacity(0.14))
+                                    Capsule()
+                                        .fill(mission.isCompleted ? Color.green : palette.accentColor)
+                                        .frame(width: geo.size.width * mission.progressFraction)
+                                }
+                            }
+                            .frame(height: 4)
+                            HStack {
+                                Text("\(min(mission.current, mission.target))/\(mission.target)")
+                                    .font(.system(size: 9.5, weight: .semibold, design: .rounded))
+                                    .monospacedDigit()
+                                    .foregroundStyle(.white.opacity(0.72))
+                                Spacer()
+                                Text("+\(mission.xpReward) XP")
+                                    .font(.system(size: 9, weight: .bold, design: .rounded))
+                                    .foregroundStyle(palette.accentColor)
+                            }
+                        }
+                        .padding(9)
+                        .frame(maxWidth: .infinity, minHeight: 72, alignment: .topLeading)
+                        .background(RoundedRectangle(cornerRadius: 12, style: .continuous).fill(.white.opacity(0.08)))
+                        .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous).stroke(.white.opacity(0.14), lineWidth: 0.8))
+                    }
+                }
+
+                // Trail skins selector
+                VStack(alignment: .leading, spacing: 6) {
+                    Text("冲刺尾迹皮肤")
+                        .font(.system(size: 11, weight: .bold, design: .rounded))
+                        .foregroundStyle(.white.opacity(0.76))
+
+                    HStack(spacing: 6) {
+                        ForEach(TrailSkin.allCases) { skin in
+                            let unlocked = skin.isUnlocked(forLevel: level)
+                            let selected = hud.selectedTrailSkin == skin
+                            Button {
+                                guard unlocked else { return }
+                                hud.selectedTrailSkin = skin
+                            } label: {
+                                VStack(spacing: 2) {
+                                    HStack(spacing: 3) {
+                                        Text(skin.displayName)
+                                            .font(.system(size: 10.5, weight: selected ? .black : .semibold, design: .rounded))
+                                            .foregroundStyle(selected ? accentForeground : .white.opacity(unlocked ? 0.86 : 0.45))
+                                        if !unlocked {
+                                            Image(systemName: "lock.fill")
+                                                .font(.system(size: 8))
+                                                .foregroundStyle(.white.opacity(0.45))
+                                        }
+                                    }
+                                    if !unlocked {
+                                        Text("LV.\(skin.requiredLevel)")
+                                            .font(.system(size: 8.5, weight: .bold, design: .rounded))
+                                            .foregroundStyle(.white.opacity(0.42))
+                                    }
+                                }
+                                .frame(maxWidth: .infinity)
+                                .padding(.vertical, 7)
+                                .background(
+                                    RoundedRectangle(cornerRadius: 10, style: .continuous)
+                                        .fill(selected ? palette.accentColor : Color.white.opacity(unlocked ? 0.08 : 0.04))
+                                )
+                                .overlay(
+                                    RoundedRectangle(cornerRadius: 10, style: .continuous)
+                                        .stroke(selected ? palette.accentColor : .white.opacity(unlocked ? 0.16 : 0.08), lineWidth: 0.9)
+                                )
+                            }
+                            .buttonStyle(MenuSpringButtonStyle())
+                            .disabled(!unlocked)
+                        }
+                    }
+                }
+            }
+            .padding(16)
+            .frame(maxWidth: 540)
+            .background(
+                RoundedRectangle(cornerRadius: 20, style: .continuous)
+                    .fill(.ultraThinMaterial)
+                    .overlay(RoundedRectangle(cornerRadius: 20, style: .continuous).fill(palette.hudBgColor.opacity(0.92)))
+            )
+            .overlay(
+                RoundedRectangle(cornerRadius: 20, style: .continuous)
+                    .stroke(.white.opacity(0.22), lineWidth: 1)
+            )
+            .shadow(color: .black.opacity(0.45), radius: 24, x: 0, y: 10)
+            .padding(.horizontal, 20)
         }
     }
 

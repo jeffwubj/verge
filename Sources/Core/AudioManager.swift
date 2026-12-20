@@ -52,6 +52,8 @@ public final class AudioManager {
     private var sfxPools: [String: VoicePool] = [:]
     private var musicPlayer: AVAudioPlayer?
     private var currentMusicKey: String?
+    private var currentMusicTrack: MusicTrack?
+    private var currentMusicIsTitle = true
     private var musicWasPaused = false
     private var didWarmUp = false
     private let musicVolume: Float = 0.58
@@ -317,6 +319,8 @@ public final class AudioManager {
 
         musicPlayer = player
         currentMusicKey = baseName
+        currentMusicTrack = track
+        currentMusicIsTitle = isTitle
     }
 
     public func pauseMusic() {
@@ -337,6 +341,7 @@ public final class AudioManager {
         musicPlayer?.stop()
         musicPlayer = nil
         currentMusicKey = nil
+        currentMusicTrack = nil
         if isPlayingSynthMusic {
             synth.stopMusic()
             isPlayingSynthMusic = false
@@ -347,9 +352,41 @@ public final class AudioManager {
         isMuted = muted
     }
 
-    /// Beat clock of the synthesized music bed. `.idle` while an `.mp3` plays or nothing plays.
+    /// Beat clock of the active music track. Uses the sample-accurate synth clock
+    /// when synthesized music is playing, or derives phase from `AVAudioPlayer.currentTime`
+    /// and the track's nominal BPM when playing a bundled `.mp3`.
     public var beatPhase: SynthAudioEngine.BeatPhase {
-        isPlayingSynthMusic ? synth.beatPhase : .idle
+        if isPlayingSynthMusic {
+            return synth.beatPhase
+        }
+        guard let player = musicPlayer,
+              player.isPlaying,
+              let track = currentMusicTrack else {
+            return .idle
+        }
+        let bpm = SynthAudioEngine.tempo(for: track, isTitle: currentMusicIsTitle)
+        let secondsPerBeat = 60.0 / bpm
+        let elapsed = max(0, player.currentTime)
+        let beatFloat = elapsed / secondsPerBeat
+        let beatIndex = Int(floor(beatFloat))
+        let phase = beatFloat - floor(beatFloat)
+        let barFloat = beatFloat / 4.0
+        let barPhase = barFloat - floor(barFloat)
+        return SynthAudioEngine.BeatPhase(
+            bpm: bpm,
+            beatIndex: beatIndex,
+            phase: phase,
+            barPhase: barPhase,
+            elapsed: elapsed,
+            isPlaying: true
+        )
+    }
+
+    /// True when the active music beat clock is inside the rhythm bonus window.
+    public func isInBeatWindow(tolerance: Double = 0.16) -> Bool {
+        let bp = beatPhase
+        guard bp.isPlaying else { return false }
+        return bp.phase <= tolerance || bp.phase >= (1.0 - tolerance)
     }
 
     private func updateMusicVolume() {

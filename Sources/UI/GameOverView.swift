@@ -39,6 +39,7 @@ public struct GameOverView: View {
             VStack(spacing: 12) {
                 headerBlock
                 statGrid
+                missionsStrip
                 actionRow
             }
             .padding(.horizontal, 22)
@@ -81,22 +82,36 @@ public struct GameOverView: View {
 
     private var headerBlock: some View {
         VStack(spacing: 6) {
-            if stats.isNewRecord {
-                HStack(spacing: 5) {
-                    Image(systemName: "crown.fill")
-                        .font(.system(size: 10, weight: .black))
-                    Text("NEW RECORD")
-                        .font(.system(size: 10, weight: .black, design: .rounded))
-                        .tracking(1.8)
+            if stats.isNewRecord || hud.runMode.isDaily {
+                HStack(spacing: 6) {
+                    if hud.runMode.isDaily {
+                        Text("DAILY")
+                            .font(.system(size: 10, weight: .black, design: .rounded))
+                            .tracking(1.4)
+                            .foregroundStyle(.white)
+                            .padding(.horizontal, 9)
+                            .padding(.vertical, 4)
+                            .background(Capsule().fill(.white.opacity(0.18)))
+                            .overlay(Capsule().stroke(.white.opacity(0.28), lineWidth: 0.8))
+                    }
+                    if stats.isNewRecord {
+                        HStack(spacing: 5) {
+                            Image(systemName: "crown.fill")
+                                .font(.system(size: 10, weight: .black))
+                            Text(hud.runMode.isDaily ? "DAILY BEST" : "NEW RECORD")
+                                .font(.system(size: 10, weight: .black, design: .rounded))
+                                .tracking(1.6)
+                        }
+                        .foregroundStyle(accentForeground)
+                        .padding(.horizontal, 12)
+                        .padding(.vertical, 4)
+                        .background(
+                            Capsule()
+                                .fill(palette.accentColor)
+                                .shadow(color: palette.accentColor.opacity(0.55), radius: 8, x: 0, y: 2)
+                        )
+                    }
                 }
-                .foregroundStyle(accentForeground)
-                .padding(.horizontal, 12)
-                .padding(.vertical, 4)
-                .background(
-                    Capsule()
-                        .fill(palette.accentColor)
-                        .shadow(color: palette.accentColor.opacity(0.55), radius: 8, x: 0, y: 2)
-                )
             }
 
             if !stats.epitaph.isEmpty {
@@ -173,6 +188,60 @@ public struct GameOverView: View {
                     lineWidth: 0.8
                 )
         )
+    }
+
+    // MARK: - Missions Strip
+
+    private var missionsStrip: some View {
+        let store = hud.missions
+        return VStack(spacing: 5) {
+            HStack {
+                Text("LV.\(store.level)")
+                    .font(.system(size: 10, weight: .black, design: .rounded))
+                    .foregroundStyle(palette.accentColor)
+                GeometryReader { geo in
+                    ZStack(alignment: .leading) {
+                        Capsule().fill(.white.opacity(0.14))
+                        Capsule()
+                            .fill(palette.accentColor)
+                            .frame(width: max(4, geo.size.width * store.levelProgressFraction))
+                    }
+                }
+                .frame(height: 5)
+                Text("\(store.totalXP % 100)/100 XP")
+                    .font(.system(size: 9, weight: .semibold, design: .rounded))
+                    .monospacedDigit()
+                    .foregroundStyle(.white.opacity(0.68))
+            }
+
+            HStack(spacing: 6) {
+                ForEach(store.activeMissions.prefix(3)) { mission in
+                    VStack(alignment: .leading, spacing: 3) {
+                        Text(mission.shortTitle)
+                            .font(.system(size: 9, weight: .bold, design: .rounded))
+                            .foregroundStyle(.white.opacity(0.88))
+                            .lineLimit(1)
+                        GeometryReader { geo in
+                            ZStack(alignment: .leading) {
+                                Capsule().fill(.white.opacity(0.14))
+                                Capsule()
+                                    .fill(mission.isCompleted ? Color.green : palette.accentColor)
+                                    .frame(width: geo.size.width * mission.progressFraction)
+                            }
+                        }
+                        .frame(height: 3.5)
+                        Text("\(min(mission.current, mission.target))/\(mission.target)")
+                            .font(.system(size: 8.5, weight: .semibold, design: .rounded))
+                            .monospacedDigit()
+                            .foregroundStyle(.white.opacity(0.58))
+                    }
+                    .padding(.horizontal, 8)
+                    .padding(.vertical, 5)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .background(RoundedRectangle(cornerRadius: 8, style: .continuous).fill(.white.opacity(0.06)))
+                }
+            }
+        }
     }
 
     // MARK: - Actions

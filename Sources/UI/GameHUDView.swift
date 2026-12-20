@@ -62,10 +62,29 @@ public struct GameHUDView: View {
             // Active gameplay HUD
             VStack(spacing: 0) {
                 topHUDRow
+                if let toast = hud.missionToast {
+                    HStack(spacing: 6) {
+                        Image(systemName: "checkmark.seal.fill")
+                            .font(.system(size: 11, weight: .bold))
+                            .foregroundStyle(palette.accentColor)
+                        Text(toast)
+                            .font(.system(size: 11, weight: .bold, design: .rounded))
+                            .foregroundStyle(.white)
+                            .lineLimit(1)
+                    }
+                    .padding(.horizontal, 12)
+                    .padding(.vertical, 5)
+                    .background(Capsule().fill(.ultraThinMaterial).overlay(Capsule().fill(palette.hudBgColor.opacity(0.82))))
+                    .overlay(Capsule().stroke(palette.accentColor.opacity(0.55), lineWidth: 1))
+                    .shadow(color: palette.accentColor.opacity(0.32), radius: 8, x: 0, y: 2)
+                    .padding(.top, 6)
+                    .transition(.move(edge: .top).combined(with: .opacity))
+                }
                 Spacer(minLength: 0)
                     .allowsHitTesting(false)
                 bottomControlsRow
             }
+            .animation(.spring(response: 0.28, dampingFraction: 0.8), value: hud.missionToast)
             .padding(.horizontal, 16)
             .padding(.vertical, 10)
             .opacity(hud.phase == .paused ? 0.35 : 1.0)
@@ -393,9 +412,10 @@ public struct GameHUDView: View {
                 }
             }
             .frame(width: 58, height: 58)
+            .scaleEffect(1.0 + hud.beatPulse * (ready ? 0.08 : 0.035))
             .shadow(
-                color: ready ? palette.accentColor.opacity(0.55) : .black.opacity(0.25),
-                radius: ready ? 12 : 6,
+                color: ready ? palette.accentColor.opacity(0.55 + hud.beatPulse * 0.28) : .black.opacity(0.25),
+                radius: ready ? 12 + hud.beatPulse * 6 : 6,
                 x: 0,
                 y: 2
             )

@@ -72,6 +72,7 @@ public final class GameScene: SKScene {
     private var hudSyncTimer: TimeInterval = 0
     private var lastPushedStats = RunStats()
     private var lastPushedComboRatio: Double = 0
+    private var missionToastTimer: TimeInterval = 0
 
     // MARK: - Haptics
 
@@ -349,13 +350,16 @@ public final class GameScene: SKScene {
         lastPushedComboRatio = 0
 
         let palette = hud.selectedTheme.palette
-        levelBuilder.reset(theme: palette)
+        levelBuilder.reset(theme: palette, seed: hud.runMode.makeSeed())
+        hud.missions.startNewRun()
+        missionToastTimer = 0
         parallax.reset()
         weather.setSpeedIntensity(0)
 
         let startPos = levelBuilder.startingPlayerPosition
         controller.reset(at: startPos)
         playerNode.isHidden = false
+        playerNode.trailSkin = hud.selectedTrailSkin
         playerNode.resetVisuals()
         playerNode.sync(with: controller, theme: palette, dt: 0)
 
@@ -479,6 +483,8 @@ public final class GameScene: SKScene {
 
         // Decay screen flash & quake even during hitstop frames for crisp impact feel.
         updateCameraEffects(dt: dt)
+        updateBeatAndMissionToasts(dt: dt)
+        playerNode.trailSkin = hud.selectedTrailSkin
 
         if hitstopTimer > 0 {
             hitstopTimer = max(0, hitstopTimer - dt)
@@ -619,10 +625,13 @@ public final class GameScene: SKScene {
                     audio.playJump(isDouble: false)
                     audio.playPerfect()
                     perfectJumps += 1
+                    hud.missions.recordPerfectJump()
+                    let onBeat = audio.isInBeatWindow()
                     incrementCombo()
+                    if onBeat { incrementCombo() }
                     score += 50 * combo
                     quake(0.014)
-                    hud.triggerCallout("PERFECT!", kind: .perfect)
+                    hud.triggerCallout(onBeat ? "BEAT PERFECT!" : "PERFECT!", kind: .perfect)
                     let feet = CGPoint(x: controller.position.x, y: controller.hitbox.minY)
                     playerNode.spawnJumpRing(at: feet, in: self, color: palette.accent)
                     playerNode.spawnDustPuff(at: feet, count: 6, in: self, color: palette.accent)
@@ -658,13 +667,15 @@ public final class GameScene: SKScene {
             case .dashStarted:
                 audio.playDash()
                 dashesCount += 1
+                let onBeat = audio.isInBeatWindow()
                 incrementCombo()
+                if onBeat { incrementCombo() }
                 score += 80 * combo
                 dashZoomPunch = -0.028
                 flashAlpha = max(flashAlpha, 0.22)
                 quake(0.028)
                 weather.setSpeedIntensity(1.0)
-                hud.triggerCallout("SURGE!", kind: .surge)
+                hud.triggerCallout(onBeat ? "BEAT SURGE!" : "SURGE!", kind: .surge)
                 rigidHaptic.impactOccurred()
                 pushHUDStats(force: true)
 
@@ -672,6 +683,7 @@ public final class GameScene: SKScene {
                 hitstopTimer = 0.035
                 quake(0.024)
                 incrementCombo()
+                hud.missions.recordDashSmash()
                 score += 40 * combo
                 audio.playObstacleHit()
                 mediumHaptic.impactOccurred()
@@ -776,6 +788,7 @@ public final class GameScene: SKScene {
                     if passedRight && stayedBelow && onSameRoof {
                         levelBuilder.markObstacleCleared(id: obstacle.id)
                         slidesCount += 1
+                        hud.missions.recordOverheadSlide()
                         incrementCombo()
                         score += 60 * combo
                         controller.addEnergy(GameConfig.slideEnergyGain)
@@ -810,11 +823,49 @@ public final class GameScene: SKScene {
         hud.stats = finalStats
         hud.comboTimeRemaining = 0
 
+        hud.missions.finishRun(
+            distanceMeters: controller.distanceMeters,
+            maxCombo: maxCombo,
+            perfectJumps: perfectJumps,
+            slides: slidesCount,
+            dashes: dashesCount,
+            theme: hud.selectedTheme
+        )
         let isNew = hud.recordRunCompletion()
         if isNew {
             hud.triggerCallout("NEW RECORD!", kind: .newRecord)
         }
         hud.phase = .gameOver
+    }
+
+    private func updateBeatAndMissionToasts(dt: TimeInterval) {
+        let bp = audio.beatPhase
+        if bp.isPlaying {
+            // Sharp attack right on the beat, smooth exponential decay across the beat.
+            let pulse = max(0, 1.0 - bp.phase * 3.2)
+            let curved = pulse * pulse
+            if abs(curved - hud.beatPulse) > 0.025 {
+                hud.beatPulse = curved
+            }
+        } else if hud.beatPulse != 0 {
+            hud.beatPulse = 0
+        }
+
+        hud.missions.recordRunUpdate(
+            distanceMeters: controller.distanceMeters,
+            combo: combo,
+            theme: hud.selectedTheme
+        )
+
+        if missionToastTimer > 0 {
+            missionToastTimer = max(0, missionToastTimer - dt)
+            if missionToastTimer == 0 {
+                hud.missionToast = nil
+            }
+        } else if let next = hud.missions.popNextToast() {
+            hud.missionToast = next
+            missionToastTimer = 2.6
+        }
     }
 
     // MARK: - Camera & Effects

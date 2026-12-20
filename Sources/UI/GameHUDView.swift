@@ -130,7 +130,7 @@ public struct GameHUDView: View {
                     onFinished: { hud.clearScorePopup(id: $0) }
                 )
                 // Sits under the banner's next-goal line while a milestone is on screen.
-                .padding(.top, hud.milestoneBanner == nil ? 0 : 122)
+                .padding(.top, hud.milestoneBanner == nil ? 0 : 138)
                 .animation(.spring(response: 0.3, dampingFraction: 0.8), value: hud.milestoneBanner == nil)
             }
         }
@@ -148,10 +148,11 @@ public struct GameHUDView: View {
                     switch cue {
                     case .slide:
                         GestureCueDot(kind: .swipeDown, tint: palette.accentColor, size: 40)
-                        Text(L10n.coachSlideCue)
+                        Text(hud.coachSlideStartHint ? L10n.coachSlideStartCue : L10n.coachSlideCue)
                     case .dash:
+                        let percent = Int((hud.stats.energy * 100).rounded())
                         GestureCueDot(kind: .swipeRight, tint: palette.secondaryAccentColor, size: 40)
-                        Text(L10n.coachDashCue)
+                        Text(L10n.surgeReadyCue(percent))
                     case .fumble:
                         GestureCueDot(kind: .swipeDown, tint: .white.opacity(0.9), size: 26)
                         GestureCueDot(kind: .swipeRight, tint: .white.opacity(0.9), size: 26)
@@ -173,10 +174,37 @@ public struct GameHUDView: View {
                 .shadow(color: palette.accentColor.opacity(0.35), radius: 12, x: 0, y: 3)
                 .id(hud.coachCueID)
                 .transition(.opacity.combined(with: .scale(scale: 0.9)))
+            } else if hud.phase == .playing,
+                      hud.energyReady,
+                      !hud.isDashing,
+                      hud.coachCue != .slide {
+                let percent = Int((hud.stats.energy * 100).rounded())
+                HStack(spacing: 8) {
+                    GestureCueDot(kind: .swipeRight, tint: palette.secondaryAccentColor, size: 32)
+                    Text(L10n.surgeReadyCue(percent))
+                        .font(.system(size: 13, weight: .heavy, design: .rounded))
+                        .foregroundStyle(.white)
+                        .lineLimit(1)
+                        .minimumScaleFactor(0.75)
+                }
+                .padding(.horizontal, 14)
+                .padding(.vertical, 7)
+                .background(
+                    Capsule()
+                        .fill(palette.hudBgColor.opacity(0.86))
+                )
+                .overlay(
+                    Capsule()
+                        .stroke(palette.secondaryAccentColor.opacity(0.72), lineWidth: 1.1)
+                )
+                .shadow(color: palette.secondaryAccentColor.opacity(0.32), radius: 10, x: 0, y: 3)
+                .transition(.opacity.combined(with: .scale(scale: 0.92)))
             }
         }
         .frame(maxWidth: .infinity)
         .animation(.spring(response: 0.28, dampingFraction: 0.8), value: hud.coachCue)
+        .animation(.spring(response: 0.28, dampingFraction: 0.8), value: hud.energyReady)
+        .animation(.spring(response: 0.22, dampingFraction: 0.82), value: hud.isDashing)
         .allowsHitTesting(false)
     }
 
@@ -276,7 +304,7 @@ public struct GameHUDView: View {
 
     private var telemetryCluster: some View {
         VStack(alignment: .trailing, spacing: 5) {
-            HStack(spacing: 10) {
+            HStack(spacing: 8) {
                 // Surge energy meter (dash is gesture-only, so the readout lives here).
                 surgeMeter
 
@@ -387,43 +415,70 @@ public struct GameHUDView: View {
         .animation(.spring(response: 0.22, dampingFraction: 0.78), value: hud.stats.combo > 1)
     }
 
-    /// Non-interactive surge readout: dim ring while charging, lit and gently pulsing on the
-    /// beat once energy passes the dash threshold. Sits inside the hit-test-disabled telemetry cluster.
+    /// Non-interactive surge charge gauge: bolt ring, live percent, and a compact capsule
+    /// with a 50% dash-threshold tick. Glows and pulses on the beat once energy is ready.
     private var surgeMeter: some View {
         let energy = CGFloat(hud.stats.energy)
+        let percent = Int((hud.stats.energy * 100).rounded())
         let ready = hud.energyReady
         let pulse = ready && hud.beatPulse > 0.5
 
-        return ZStack {
-            Circle()
-                .stroke(.white.opacity(ready ? 0.28 : 0.16), lineWidth: 2.6)
+        return HStack(spacing: 6) {
+            ZStack {
+                Circle()
+                    .stroke(.white.opacity(ready ? 0.28 : 0.16), lineWidth: 2.4)
 
-            Circle()
-                .trim(from: 0, to: energy)
-                .stroke(
-                    ready
-                        ? AngularGradient(
-                            colors: [palette.accentColor, palette.secondaryAccentColor, palette.accentColor],
-                            center: .center
-                        )
-                        : AngularGradient(colors: [.white.opacity(0.45), .white.opacity(0.6)], center: .center),
-                    style: StrokeStyle(lineWidth: 2.6, lineCap: .round)
-                )
-                .rotationEffect(.degrees(-90))
-                .animation(.linear(duration: 0.08), value: energy)
+                Circle()
+                    .trim(from: 0, to: energy)
+                    .stroke(
+                        ready
+                            ? AngularGradient(
+                                colors: [palette.accentColor, palette.secondaryAccentColor, palette.accentColor],
+                                center: .center
+                            )
+                            : AngularGradient(colors: [.white.opacity(0.45), .white.opacity(0.6)], center: .center),
+                        style: StrokeStyle(lineWidth: 2.4, lineCap: .round)
+                    )
+                    .rotationEffect(.degrees(-90))
+                    .animation(.linear(duration: 0.08), value: energy)
 
-            Image(systemName: "bolt.fill")
-                .font(.system(size: 10, weight: .black))
-                .foregroundStyle(ready ? palette.accentColor : .white.opacity(0.42))
+                Image(systemName: "bolt.fill")
+                    .font(.system(size: 9, weight: .black))
+                    .foregroundStyle(ready ? palette.accentColor : .white.opacity(0.42))
+            }
+            .frame(width: 22, height: 22)
+            .scaleEffect(pulse ? 1.12 : 1.0)
+            .shadow(color: ready ? palette.accentColor.opacity(pulse ? 0.7 : 0.4) : .clear, radius: pulse ? 7 : 4)
+
+            VStack(alignment: .leading, spacing: 2) {
+                Text("\(percent)%")
+                    .font(.system(size: 10.5, weight: .black, design: .rounded))
+                    .monospacedDigit()
+                    .foregroundStyle(ready ? palette.accentColor : .white.opacity(0.92))
+                    .lineLimit(1)
+
+                ZStack(alignment: .leading) {
+                    Capsule()
+                        .fill(.white.opacity(0.18))
+                        .frame(width: 44, height: 4)
+                    Capsule()
+                        .fill(ready ? palette.accentColor : .white.opacity(0.62))
+                        .frame(width: max(2, 44 * energy), height: 4)
+                    Rectangle()
+                        .fill(.white.opacity(0.78))
+                        .frame(width: 1, height: 6)
+                        .offset(x: 21.5)
+                }
+                .frame(width: 44, height: 6)
+            }
+            .fixedSize()
         }
-        .frame(width: 24, height: 24)
-        .scaleEffect(pulse ? 1.12 : 1.0)
-        .shadow(color: ready ? palette.accentColor.opacity(pulse ? 0.7 : 0.4) : .clear, radius: pulse ? 7 : 4)
+        .fixedSize()
         .animation(.easeOut(duration: 0.14), value: hud.beatPulse)
         .animation(.easeOut(duration: 0.2), value: ready)
-        .opacity(ready ? 1.0 : 0.8)
+        .opacity(ready ? 1.0 : 0.90)
         .accessibilityLabel(L10n.surgeMeterLabel)
-        .accessibilityValue("\(Int((energy * 100).rounded()))%")
+        .accessibilityValue(L10n.surgeCharging(percent))
     }
 
     // MARK: - Pause Modal
@@ -438,7 +493,7 @@ public struct GameHUDView: View {
 
             VStack(spacing: 14) {
                 VStack(spacing: 3) {
-                    Text("已暂停")
+                    Text(L10n.pausedTitle)
                         .font(.system(size: 22, weight: .black, design: .rounded))
                         .foregroundStyle(.white)
                     Text("PAUSED")
@@ -448,35 +503,39 @@ public struct GameHUDView: View {
                 }
 
                 // Quick theme switcher inside pause modal
-                HStack(spacing: 6) {
-                    ForEach(GameTheme.allCases) { theme in
-                        let isSelected = hud.selectedTheme == theme
-                        let tp = theme.palette
-                        Button {
-                            withAnimation(.spring(response: 0.25, dampingFraction: 0.8)) {
-                                onSelectTheme(theme)
+                ScrollView(.horizontal, showsIndicators: false) {
+                    HStack(spacing: 6) {
+                        ForEach(GameTheme.allCases) { theme in
+                            let isSelected = hud.selectedTheme == theme
+                            let tp = theme.palette
+                            Button {
+                                withAnimation(.spring(response: 0.25, dampingFraction: 0.8)) {
+                                    onSelectTheme(theme)
+                                }
+                            } label: {
+                                HStack(spacing: 4) {
+                                    Circle()
+                                        .fill(tp.accentColor)
+                                        .frame(width: 7, height: 7)
+                                    Text(L10n.themeLabel(for: theme))
+                                        .lineLimit(1)
+                                        .minimumScaleFactor(0.7)
+                                        .font(.system(size: 11, weight: isSelected ? .bold : .semibold, design: .rounded))
+                                        .foregroundStyle(isSelected ? .white : .white.opacity(0.72))
+                                }
+                                .padding(.horizontal, 9)
+                                .padding(.vertical, 5)
+                                .background(
+                                    Capsule()
+                                        .fill(isSelected ? tp.hudBgColor.opacity(0.95) : .white.opacity(0.08))
+                                )
+                                .overlay(
+                                    Capsule()
+                                        .stroke(isSelected ? tp.accentColor : .white.opacity(0.18), lineWidth: isSelected ? 1.2 : 0.7)
+                                )
                             }
-                        } label: {
-                            HStack(spacing: 4) {
-                                Circle()
-                                    .fill(tp.accentColor)
-                                    .frame(width: 7, height: 7)
-                                Text(theme.hudShortLabel)
-                                    .font(.system(size: 11, weight: isSelected ? .bold : .semibold, design: .rounded))
-                                    .foregroundStyle(isSelected ? .white : .white.opacity(0.72))
-                            }
-                            .padding(.horizontal, 9)
-                            .padding(.vertical, 5)
-                            .background(
-                                Capsule()
-                                    .fill(isSelected ? tp.hudBgColor.opacity(0.95) : .white.opacity(0.08))
-                            )
-                            .overlay(
-                                Capsule()
-                                    .stroke(isSelected ? tp.accentColor : .white.opacity(0.18), lineWidth: isSelected ? 1.2 : 0.7)
-                            )
+                            .buttonStyle(.plain)
                         }
-                        .buttonStyle(.plain)
                     }
                 }
 
@@ -485,7 +544,7 @@ public struct GameHUDView: View {
                         HStack(spacing: 6) {
                             Image(systemName: "play.fill")
                                 .font(.system(size: 12, weight: .black))
-                            Text("继续游戏")
+                            Text(L10n.resume)
                                 .font(.system(size: 14, weight: .heavy, design: .rounded))
                         }
                         .foregroundStyle(accentForeground)
@@ -499,7 +558,7 @@ public struct GameHUDView: View {
                         HStack(spacing: 5) {
                             Image(systemName: "arrow.counterclockwise")
                                 .font(.system(size: 12, weight: .bold))
-                            Text("重新开始")
+                            Text(L10n.restart)
                                 .font(.system(size: 13, weight: .bold, design: .rounded))
                         }
                         .foregroundStyle(.white)
@@ -511,7 +570,7 @@ public struct GameHUDView: View {
                     .buttonStyle(HUDPressStyle())
 
                     Button(action: onReturnToMenu) {
-                        Text("返回标题")
+                        Text(L10n.returnToMenu)
                             .font(.system(size: 13, weight: .semibold, design: .rounded))
                             .foregroundStyle(.white.opacity(0.84))
                             .padding(.horizontal, 14)
@@ -593,20 +652,6 @@ public struct GameHUDView: View {
 }
 
 // MARK: - Helpers
-
-private extension GameTheme {
-    var hudShortLabel: String {
-        switch self {
-        case .classic: return "灰雾"
-        case .dusk: return "黄昏"
-        case .cyber: return "赛博"
-        case .rain: return "暴雨"
-        case .aurora: return "极光"
-        case .crimson: return "赤红"
-        case .abyss: return "深海"
-        }
-    }
-}
 
 private struct HUDPressStyle: ButtonStyle {
     func makeBody(configuration: Configuration) -> some View {

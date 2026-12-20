@@ -70,13 +70,19 @@ public final class GameScene: SKScene {
     private static let fumbleHintDuration: TimeInterval = 1.8
     /// The dash lesson is shown in at most this many runs before it retires on its own.
     private static let dashCueMaxRuns = 2
+    /// Gentle early-run slide prompt window after the runner starts moving.
+    private static let earlySlideCueStart: TimeInterval = 0.25
+    private static let earlySlideCueEnd: TimeInterval = 4.8
 
+    private var runElapsed: TimeInterval = 0
     private var coachSlideDone = false
     private var coachDashDone = false
     /// Beam the current slide lesson is about; nil until the cue has been shown this run.
     private var slideCueBeamID: UUID?
     private var slideCueShownThisRun = false
     private var slideCueActive = false
+    private var earlySlideCueActive = false
+    private var earlySlideCueShownThisRun = false
     /// Countdown after passing the coached beam without sliding; negative when idle.
     private var slideCueHideTimer: TimeInterval = -1
     /// The coached beam was hit without sliding (drives the game-over tip).
@@ -92,6 +98,8 @@ public final class GameScene: SKScene {
     private var debugForcedScorePopup: Int?
     /// `--outfit-stage=0..4` pins the salaryman's shedding stage for screenshots.
     private var debugForcedOutfitStage: Int?
+    /// `--surge=75` pins surge energy at 75% for charge-meter screenshots.
+    private var debugForcedSurgeEnergy: Double?
     #endif
 
     // MARK: - Run Scoring
@@ -160,6 +168,9 @@ public final class GameScene: SKScene {
         addChild(worldLayer)
 
         playerNode.zPosition = GameConfig.playerZ
+        playerNode.onOutfitShed = { [weak self] stage in
+            self?.showOutfitShedCallout(stage)
+        }
         addChild(playerNode)
 
         foregroundLayer.zPosition = 20
@@ -240,6 +251,11 @@ public final class GameScene: SKScene {
            let stage = Int(flag.dropFirst("--outfit-stage=".count)) {
             debugForcedOutfitStage = max(0, min(4, stage))
         }
+        // `--surge=75` pins surge energy so the charge meter and right-swipe cue can be captured.
+        if let flag = args.first(where: { $0.hasPrefix("--surge=") }),
+           let percent = Int(flag.dropFirst("--surge=".count)) {
+            debugForcedSurgeEnergy = Double(min(max(percent, 0), 100)) / 100.0
+        }
         #endif
         if let themeFlagIdx = args.firstIndex(of: "--theme"),
            themeFlagIdx + 1 < args.count,
@@ -306,7 +322,7 @@ public final class GameScene: SKScene {
         clearInputs()
         hud.phase = .menu
         hud.clearCallout()
-        hud.coachCue = nil
+        hud.hideCoachCue()
         isPaused = false
         deathDelayTimer = -1
         hitstopTimer = 0
@@ -456,6 +472,7 @@ public final class GameScene: SKScene {
         slidesCount = 0
         dashesCount = 0
         lastDistanceMeters = 0
+        runElapsed = 0
         milestones.reset()
         pendingScoreMilestone = nil
         pendingScoreMilestoneDelay = 0
@@ -470,15 +487,21 @@ public final class GameScene: SKScene {
         lastMissionUpdateDistance = 0
         lastMissionUpdateCombo = 0
         resetCoachForNewRun()
+        CoachStore.runsPlayed += 1
         parallax.reset()
         weather.setSpeedIntensity(0)
 
         let startPos = levelBuilder.startingPlayerPosition
         controller.reset(at: startPos)
+        #if DEBUG
+        applyDebugSurgePinIfNeeded()
+        #endif
         playerNode.isHidden = false
         playerNode.trailSkin = hud.selectedTrailSkin
         playerNode.resetVisuals()
         playerNode.sync(with: controller, theme: palette, dt: 0)
+        // Comedic office door push-out puff & fluttering memo sheets behind the runner!
+        playerNode.spawnOfficeDoorBurst(in: foregroundLayer, origin: startPos)
 
         currentCameraX = computeTargetCameraX(for: controller.position.x)
         currentCameraY = computeTargetCameraY(for: controller.position.y, isOnFloor: true)
@@ -646,12 +669,17 @@ public final class GameScene: SKScene {
 
         if hitstopTimer > 0 {
             hitstopTimer = max(0, hitstopTimer - dt)
+            #if DEBUG
+            applyDebugSurgePinIfNeeded()
+            #endif
             applyCameraTransform()
             #if DEBUG
             perfLastCause = "hitstop"
             #endif
             return
         }
+
+        runElapsed += dt
 
         // Advance swipe-slide impulse timer.
         if swipeSlideTimer > 0 {
@@ -694,6 +722,7 @@ public final class GameScene: SKScene {
         )
         handlePlayerEvents(playerEvents)
         #if DEBUG
+        applyDebugSurgePinIfNeeded()
         let tAfterPhys = CACurrentMediaTime()
         #endif
 
@@ -884,6 +913,9 @@ public final class GameScene: SKScene {
                 audio.playSlide()
                 lightHaptic.impactOccurred()
                 // Any slide dismisses the slide lesson; the lesson itself completes on a clean beam slide.
+                if earlySlideCueActive {
+                    hideEarlySlideCue()
+                }
                 if slideCueActive {
                     hideSlideCue()
                 }
@@ -904,6 +936,9 @@ public final class GameScene: SKScene {
                 weather.setSpeedIntensity(1.0)
                 hud.triggerCallout(onBeat ? "BEAT SURGE!" : "SURGE!", kind: .surge)
                 rigidHaptic.impactOccurred()
+                if hud.isDashing != true {
+                    hud.isDashing = true
+                }
                 pushHUDStats(force: true)
                 if !coachDashDone {
                     coachDashDone = true
@@ -1055,17 +1090,19 @@ public final class GameScene: SKScene {
         slideCueBeamID = nil
         slideCueShownThisRun = false
         slideCueActive = false
+        earlySlideCueActive = false
+        earlySlideCueShownThisRun = false
         slideCueHideTimer = -1
         slideCueBeamHit = false
         dashCueShownThisRun = false
         dashCueTimer = 0
         fumbleHintShownThisRun = false
         fumbleHintTimer = 0
-        hud.coachCue = nil
+        hud.hideCoachCue()
 
         #if DEBUG
         if let forced = debugForcedCoachCue {
-            hud.showCoachCue(forced)
+            hud.showCoachCue(forced, slideStartHint: forced == .slide)
             if forced == .slide {
                 slideCueShownThisRun = true
                 slideCueActive = true
@@ -1088,10 +1125,11 @@ public final class GameScene: SKScene {
         #endif
 
         guard !controller.isDead else {
-            hud.coachCue = nil
+            hud.hideCoachCue()
             return
         }
 
+        updateEarlySlideCue()
         updateSlideLesson(dt: dt)
         updateDashLesson(dt: dt)
 
@@ -1102,6 +1140,30 @@ public final class GameScene: SKScene {
                 hud.hideCoachCue(.fumble)
             }
         }
+    }
+
+    private func updateEarlySlideCue() {
+        let shouldTeach = CoachStore.needsSlideLesson || CoachStore.isEarlyRun
+        guard shouldTeach, !coachSlideDone || CoachStore.isEarlyRun else {
+            if earlySlideCueActive {
+                hideEarlySlideCue()
+            }
+            return
+        }
+
+        if earlySlideCueActive {
+            if runElapsed > Self.earlySlideCueEnd {
+                hideEarlySlideCue()
+            }
+            return
+        }
+
+        guard !earlySlideCueShownThisRun else { return }
+        guard runElapsed >= Self.earlySlideCueStart, runElapsed <= Self.earlySlideCueEnd else { return }
+        guard hud.coachCue == nil else { return }
+        earlySlideCueShownThisRun = true
+        earlySlideCueActive = true
+        hud.showCoachCue(.slide, slideStartHint: true)
     }
 
     private func updateSlideLesson(dt: TimeInterval) {
@@ -1138,6 +1200,9 @@ public final class GameScene: SKScene {
         guard let beam = nearest else { return }
         let timeToBeam = TimeInterval((beam.rect.minX - frontX) / speed)
         if timeToBeam <= Self.slideCueLeadTime {
+            if earlySlideCueActive {
+                hideEarlySlideCue()
+            }
             slideCueBeamID = beam.id
             slideCueShownThisRun = true
             slideCueActive = true
@@ -1160,6 +1225,26 @@ public final class GameScene: SKScene {
         slideCueHideTimer = -1
         hud.hideCoachCue(.slide)
     }
+
+    private func hideEarlySlideCue() {
+        earlySlideCueActive = false
+        hud.hideCoachCue(.slide)
+    }
+
+    private func showOutfitShedCallout(_ stage: Int) {
+        guard hud.phase == .playing, let text = L10n.shedCallout(forStage: stage) else { return }
+        hud.triggerCallout(text, kind: .surge)
+    }
+
+    #if DEBUG
+    private func applyDebugSurgePinIfNeeded() {
+        guard let pinned = debugForcedSurgeEnergy, !controller.isDashing else { return }
+        let delta = pinned - controller.energy
+        if abs(delta) > 0.0005 {
+            controller.addEnergy(delta)
+        }
+    }
+    #endif
 
     private func updateDashLesson(dt: TimeInterval) {
         guard !coachDashDone else { return }
@@ -1273,7 +1358,8 @@ public final class GameScene: SKScene {
         finalStats.epitaphSub = epitaph.subtitle
         hud.stats = finalStats
         hud.comboTimeRemaining = 0
-        hud.coachCue = nil
+        hud.isDashing = false
+        hud.hideCoachCue()
         // Show the tip when the coached beam was hit, or when the lesson cue was on screen
         // and the run ended before the player ever slid cleanly under a beam.
         hud.showSlideTipOnGameOver = !coachSlideDone && (slideCueBeamHit || slideCueShownThisRun)
@@ -1422,6 +1508,9 @@ public final class GameScene: SKScene {
         if force || snapshot != lastPushedStats {
             lastPushedStats = snapshot
             hud.stats = snapshot
+        }
+        if hud.isDashing != controller.isDashing {
+            hud.isDashing = controller.isDashing
         }
         if force || abs(comboRatio - lastPushedComboRatio) > 0.015 {
             lastPushedComboRatio = comboRatio

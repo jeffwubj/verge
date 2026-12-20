@@ -129,6 +129,7 @@ public final class PlayerController {
     // MARK: - Internal Timers & Bookkeeping
 
     private var slideCooldownTimer: TimeInterval = 0
+    private var dashHangTimer: TimeInterval = 0
     private var maxFallTimer: TimeInterval = 0
     private var footstepTimer: TimeInterval = 0
     private var dashBaseVelocityX: CGFloat = 0
@@ -172,6 +173,7 @@ public final class PlayerController {
         lastJumpWasPerfect = false
 
         slideCooldownTimer = 0
+        dashHangTimer = 0
         maxFallTimer = 0
         footstepTimer = 0
         dashBaseVelocityX = GameConfig.initialVelocityX
@@ -351,6 +353,7 @@ public final class PlayerController {
                 endDash()
             }
         } else {
+            dashHangTimer = max(0, dashHangTimer - dt)
             let accel = horizontalAcceleration(for: velocity.x)
             velocity.x = min(GameConfig.maxVelocityX, max(0, velocity.x + accel * fdt))
         }
@@ -408,8 +411,8 @@ public final class PlayerController {
             }
         }
 
-        // 5. Gravity (suspended during horizontal Surge Dash).
-        if !isDashing {
+        // 5. Gravity (suspended during horizontal Surge Dash and brief post-dash hang time).
+        if !isDashing && dashHangTimer <= 0 {
             let maxFallSpeed = isFastFalling ? GameConfig.fastFallVelocity : -GameConfig.maxJumpSpeed
             velocity.y -= GameConfig.gravity * fdt
             if velocity.y < maxFallSpeed {
@@ -468,7 +471,7 @@ public final class PlayerController {
             distanceMeters = meters
         }
 
-        if position.y < GameConfig.abyssY {
+        if position.y < GameConfig.abyssY && !isDashing {
             events.append(contentsOf: kill(reason: .fall))
         }
 
@@ -602,11 +605,12 @@ public final class PlayerController {
     // MARK: - Move Helpers
 
     private func horizontalAcceleration(for speedX: CGFloat) -> CGFloat {
-        if speedX < 100 { return 60 }
-        if speedX < 250 { return 36 }
-        if speedX < 400 { return 24 }
-        if speedX < 600 { return 12 }
-        return 4
+        // Smooth diminishing acceleration so open runs never rocket to uncontrollable speed in seconds.
+        if speedX < 140 { return 24 }
+        if speedX < 240 { return 14 }
+        if speedX < 340 { return 8 }
+        if speedX < 480 { return 4.5 }
+        return 2.0
     }
 
     private func performGroundJump(isPerfect: Bool, events: inout [PlayerEvent]) {
@@ -702,8 +706,15 @@ public final class PlayerController {
     private func endDash() {
         isDashing = false
         dashTimer = 0
-        let carriedSpeed = max(dashBaseVelocityX, min(velocity.x, dashBaseVelocityX + 60))
+        let carriedSpeed = max(dashBaseVelocityX, min(velocity.x, dashBaseVelocityX + 50))
         velocity.x = min(GameConfig.maxVelocityX, carriedSpeed)
+        if !isOnFloor {
+            // Exiting a surge dash over a gap never drops you suddenly: brief hang time + keep a jump!
+            velocity.y = max(velocity.y, 0)
+            dashHangTimer = 0.06
+            coyoteTimer = max(coyoteTimer, GameConfig.coyoteTime)
+            airJumpsRemaining = max(airJumpsRemaining, 1)
+        }
     }
 
     private func triggerStumble() {

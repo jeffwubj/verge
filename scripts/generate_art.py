@@ -67,18 +67,22 @@ class P:
     GLASS_LIT = (164, 168, 176, 255)
     GLASS_LIT_WARM = (198, 194, 180, 255)
 
-    # Salaryman hero palette (distinct middle-aged office worker).
-    SUIT = (34, 38, 48, 255)          # Charcoal-navy business suit jacket
-    SUIT_HI = (68, 76, 94, 255)       # Lit shoulder/lapel edge
-    SUIT_BACK = (24, 27, 35, 255)     # Rear arm/leg darker silhouette
+    # Salaryman hero palette (distinct middle-aged office worker in camel trench coat).
+    COAT = (196, 174, 138, 255)       # Classic camel/khaki trench coat (风衣)
+    COAT_HI = (224, 206, 174, 255)    # Lit shoulder / lapel edge
+    COAT_SHADE = (146, 126, 98, 255)  # Back sleeve / inner coat shadow
+    COAT_DARK = (104, 88, 66, 255)    # Coat belt & deep fold
+    SUIT = (34, 38, 48, 255)          # Charcoal-navy suit underneath coat
+    SUIT_HI = (68, 76, 94, 255)       # Lit trouser edge
+    SUIT_BACK = (24, 27, 35, 255)     # Rear limb darker silhouette
     SLACKS = (42, 46, 56, 255)        # Business trousers
     SLACKS_BACK = (28, 31, 40, 255)
-    SHIRT = (232, 236, 242, 255)      # Crisp white dress shirt
+    SHIRT = (234, 238, 244, 255)      # Crisp white dress shirt
     SHIRT_SHADE = (182, 190, 202, 255)
     TANK = (242, 244, 248, 255)       # Ribbed white undershirt (背心)
     TANK_RIB = (206, 212, 222, 255)
-    TIE = (204, 52, 56, 255)          # Iconic flying red necktie
-    TIE_HI = (238, 92, 88, 255)
+    TIE = (158, 48, 52, 255)          # Subtle short chest tie (never a flying cape!)
+    TIE_HI = (196, 72, 72, 255)
     SKIN = (232, 198, 174, 255)       # Warm middle-aged skin tone
     SKIN_SHADE = (196, 158, 134, 255)
     SKIN_HI = (246, 224, 206, 255)
@@ -92,6 +96,7 @@ class P:
     BELT = (28, 24, 22, 255)
     BUCKLE = (212, 180, 96, 255)
     SWEAT = (168, 222, 252, 255)
+    LAPTOP_GLOW = (134, 204, 242, 255)
 
     # Minimal subtle industrial accents (beacons, hazard tape, sparks, exhaust).
     WARN = (214, 174, 72, 255)
@@ -103,6 +108,16 @@ class P:
     WOOD_A = (132, 108, 88, 255)
     WOOD_B = (110, 88, 72, 255)
     WOOD_HI = (158, 134, 112, 255)
+
+    # Muted office signage so all 7 themes still tint the slate billboards cleanly.
+    STAMP = (156, 62, 64, 255)
+    STAMP_DIM = (118, 52, 54, 255)
+    CHART = (168, 172, 184, 255)
+    CHART_DIM = (108, 112, 124, 255)
+    PAPER = (196, 200, 208, 255)
+    EXIT_HOUSING = (84, 198, 126, 255)
+    EXIT_GLOW = (176, 236, 196, 255)
+    EXIT_DIM = (42, 112, 74, 255)
 
 
 BAYER_4X4 = (
@@ -321,64 +336,153 @@ class Canvas:
 
 # =============================================================================
 # 1. SALARYMAN RUNNER SPRITE SHEETS (1140x30, 38 frames of 30x30 x 5 stages)
-#    Original middle-aged office worker scrambling frantically (连滚带爬),
-#    progressively losing briefcase -> dress shoes (barefoot!) -> suit jacket
-#    -> dress shirt & tie (ribbed white undershirt 背心).
+#    Original middle-aged office worker in a camel trench coat (风衣) animated
+#    with true 2-bone Inverse Kinematics so limb lengths stay rock-solid across
+#    every frame. Progressively loses:
+#      0: Trench coat + suit + briefcase + dress shoes
+#      1: No briefcase (spins away with papers!)
+#      2: No shoes (barefoot!)
+#      3: No trench coat (rumpled white shirt + short chest tie, barefoot)
+#      4: No dress shirt (ribbed white undershirt 背心, barefoot)
 #    Indices: 0..15 run, 16..19 jump, 20..26 fall, 27..37 stumble (28 = slide!)
 # =============================================================================
+
+def _solve_ik(ax: float, ay: float, tx: float, ty: float,
+              l1: float, l2: float, bend_dir: float) -> Tuple[float, float, float, float]:
+    """Analytical 2-bone IK returning (joint_x, joint_y, clamped_tx, clamped_ty).
+    bend_dir = +1 bends knee/elbow forward (+x for right-facing legs); -1 bends backward (elbows)."""
+    dx = tx - ax
+    dy = ty - ay
+    dist = math.hypot(dx, dy)
+    max_d = max(0.05, l1 + l2 - 0.08)
+    min_d = abs(l1 - l2) + 0.08
+    if dist < 1e-4:
+        dx, dy, dist = 0.0, 1.0, 1.0
+    if dist > max_d:
+        scale = max_d / dist
+        dx *= scale
+        dy *= scale
+        dist = max_d
+    elif dist < min_d:
+        scale = min_d / dist
+        dx *= scale
+        dy *= scale
+        dist = min_d
+    ex, ey = ax + dx, ay + dy
+    cos_a = max(-1.0, min(1.0, (l1 * l1 + dist * dist - l2 * l2) / (2.0 * l1 * dist)))
+    base_ang = math.atan2(dy, dx)
+    offset = math.acos(cos_a) * bend_dir
+    jx = ax + math.cos(base_ang + offset) * l1
+    jy = ay + math.sin(base_ang + offset) * l1
+    return jx, jy, ex, ey
+
+
+def _lerp_loop(samples: list[Tuple[float, float]], phase01: float) -> Tuple[float, float]:
+    """Smooth cosine-interpolated periodic lookup over evenly spaced loop keyframes."""
+    n = len(samples)
+    u = (phase01 % 1.0) * n
+    i0 = int(math.floor(u)) % n
+    i1 = (i0 + 1) % n
+    f = u - math.floor(u)
+    s = 0.5 - 0.5 * math.cos(f * math.pi)
+    x = samples[i0][0] + (samples[i1][0] - samples[i0][0]) * s
+    y = samples[i0][1] + (samples[i1][1] - samples[i0][1]) * s
+    return x, y
+
+
+# Natural 8-pose sprint foot trajectory relative to hip (constant bone lengths handle knees!).
+# Positive X is forward (right), positive Y is down toward ground (hip ~16.5 -> floor ~28.5).
+_RUN_FOOT_OFFSETS: list[Tuple[float, float]] = [
+    (6.8, 11.4),   # 0: Contact (heel strike ahead of hip)
+    (2.6, 12.6),   # 1: Down / Cushion (absorbs weight directly under body)
+    (-1.4, 12.0),  # 2: Passing (drive foot pushing beneath hip)
+    (-6.6, 10.6),  # 3: Push-off (extended forcefully backward, toe off ground)
+    (-7.2, 6.2),   # 4: Early swing / kickback (heel tucks high behind hip!)
+    (-2.0, 5.2),   # 5: Mid swing (foot sweeps cleanly under hip)
+    (4.6, 6.8),    # 6: High knee drive (knee pumps upward & forward)
+    (7.6, 9.2),    # 7: Reach (extending leg forward for next contact)
+]
+
+# Natural opposing arm hand trajectory relative to shoulder (elbow bends smoothly beside torso).
+_RUN_HAND_OFFSETS: list[Tuple[float, float]] = [
+    (4.8, 3.6),    # Forward pump
+    (3.0, 5.0),
+    (0.4, 6.2),    # Passing hip
+    (-2.4, 5.8),
+    (-3.8, 4.4),   # Back swing (kept natural, never pokes above shoulder!)
+    (-2.2, 5.4),
+    (1.0, 5.8),
+    (3.6, 4.6),
+]
+
+_RUN_BOB = [0.4, 1.3, 0.2, -0.9, -1.2, -0.4, 0.5, 0.9]
+_RUN_LEAN = [3.6, 4.0, 3.7, 3.3, 3.5, 3.8, 4.1, 3.9]
+
 
 def _draw_salaryman_frame(c: Canvas, ox: int, frame: int, stage: int) -> None:
     has_briefcase = (stage == 0)
     has_shoes = (stage <= 1)
-    has_jacket = (stage <= 2)
+    has_coat = (stage <= 2)
     has_shirt = (stage <= 3)
 
-    def draw_leg(ax: float, ay: float, kx: float, ky: float, fx: float, fy: float,
-                 is_front: bool) -> None:
+    thigh_l = 6.5
+    shin_l = 6.5
+    upper_arm_l = 4.6
+    forearm_l = 4.5
+
+    def draw_leg_ik(hx: float, hy: float, fx: float, fy: float, is_front: bool, toe_pitch: float = 0.0) -> None:
+        # In screen coords (Y down), right-facing knee bends toward +x -> negative angle offset when moving down!
+        kx, ky, afx, afy = _solve_ik(hx, hy, fx, fy, thigh_l, shin_l, bend_dir=-1.0)
         pants = P.SLACKS if is_front else P.SLACKS_BACK
-        c.capsule(ox + ax, ay, ox + kx, ky, 1.55, pants)
-        c.capsule(ox + kx, ky, ox + fx, min(27.8, fy), 1.25, pants)
+        c.capsule(ox + hx, hy, ox + kx, ky, 1.55, pants)
+        c.capsule(ox + kx, ky, ox + afx, min(28.0, afy), 1.25, pants)
         if is_front:
-            c.line(ox + ax + 1.0, ay, ox + kx + 1.0, ky, P.SUIT_HI)
+            c.line(ox + hx + 0.9, hy, ox + kx + 0.9, ky, P.SUIT_HI)
         if has_shoes:
             sc = P.SHOE if is_front else P.VOID
-            c.capsule(ox + fx - 0.4, min(28.5, fy), ox + fx + 2.8, min(28.5, fy), 1.05, sc)
+            fy_cl = min(28.5, afy)
+            tx = afx + 2.7
+            ty = max(22.0, min(28.5, fy_cl + toe_pitch))
+            c.capsule(ox + afx - 0.5, fy_cl, ox + tx, ty, 0.95, sc)
             if is_front:
-                c.set(ox + int(round(fx + 1.6)), min(28, int(round(fy - 0.5))), P.SHOE_HI)
-                c.set(ox + int(round(fx + 2.6)), min(28, int(round(fy - 0.2))), P.SHOE_HI)
+                c.set(ox + int(round(afx + 1.5)), min(28, int(round(fy_cl - 0.4))), P.SHOE_HI)
+                c.set(ox + int(round(tx - 0.2)), min(28, int(round(ty - 0.3))), P.SHOE_HI)
         else:
-            # Barefoot! Pale ankle + foot + subtle toe notch so it's unmistakably barefoot.
+            # Barefoot! Pale ankle + foot + toe highlight.
             skin_c = P.SKIN if is_front else P.SKIN_SHADE
-            c.capsule(ox + fx - 0.3, min(28.5, fy), ox + fx + 2.2, min(28.5, fy), 0.9, skin_c)
-            c.set(ox + int(round(fx)), min(27, int(round(fy - 1.0))), skin_c)
+            fy_cl = min(28.5, afy)
+            c.capsule(ox + afx - 0.3, fy_cl, ox + afx + 2.2, min(28.5, fy_cl + toe_pitch * 0.6), 0.85, skin_c)
+            c.set(ox + int(round(afx)), min(27, int(round(fy_cl - 1.0))), skin_c)
             if is_front:
-                c.set(ox + int(round(fx + 2.2)), min(28, int(round(fy))), P.SKIN_HI)
+                c.set(ox + int(round(afx + 2.1)), min(28, int(round(fy_cl))), P.SKIN_HI)
 
-    def draw_arm(sx: float, sy: float, ex: float, ey: float, hx: float, hy: float,
-                 is_front: bool, carry_briefcase: bool = False) -> None:
-        if has_jacket:
-            sleeve = P.SUIT if is_front else P.SUIT_BACK
-            cuff = P.SHIRT if is_front else P.SHIRT_SHADE
+    def draw_arm_ik(sx: float, sy: float, hx: float, hy: float, is_front: bool,
+                    carry_briefcase: bool = False) -> None:
+        # Elbows bend backward (+1 in screen coords when arm hangs downward).
+        ex, ey, ahx, ahy = _solve_ik(sx, sy, hx, hy, upper_arm_l, forearm_l, bend_dir=1.0)
+        if has_coat:
+            sleeve = P.COAT if is_front else P.COAT_SHADE
+            cuff = P.COAT_HI if is_front else P.COAT_DARK
         elif has_shirt:
             sleeve = P.SHIRT if is_front else P.SHIRT_SHADE
             cuff = P.SHIRT_SHADE
         else:
-            # Bare arms in white undershirt (背心)!
             sleeve = P.SKIN if is_front else P.SKIN_SHADE
             cuff = None
 
-        c.capsule(ox + sx, sy, ox + ex, ey, 1.2, sleeve)
-        c.capsule(ox + ex, ey, ox + hx, hy, 1.0, sleeve)
+        c.capsule(ox + sx, sy, ox + ex, ey, 1.25, sleeve)
+        c.capsule(ox + ex, ey, ox + ahx, ahy, 1.05, sleeve)
+        if is_front and has_coat:
+            c.line(ox + sx + 0.6, sy, ox + ex + 0.6, ey, P.COAT_HI)
         if cuff is not None:
-            c.set(ox + int(round(hx * 0.78 + ex * 0.22)), int(round(hy * 0.78 + ey * 0.22)), cuff)
+            c.set(ox + int(round(ahx * 0.78 + ex * 0.22)), int(round(ahy * 0.78 + ey * 0.22)), cuff)
         # Bare hand.
-        c.circle(ox + hx, hy, 0.95, P.SKIN if is_front else P.SKIN_SHADE)
+        c.circle(ox + ahx, ahy, 0.9, P.SKIN if is_front else P.SKIN_SHADE)
 
         if carry_briefcase:
-            # Classic brown leather briefcase swinging from his fist, clamped inside this 30x30 cell.
-            bx = max(ox + 1, min(ox + 21, int(round(ox + hx - 3.0))))
-            by = max(1, min(23, int(round(hy + 1.5))))
-            # Handle.
+            # Classic brown leather briefcase swinging naturally from his grip, clamped inside cell.
+            bx = max(ox + 1, min(ox + 21, int(round(ox + ahx - 3.5))))
+            by = max(2, min(23, int(round(ahy + 1.2))))
             c.hline(bx + 2, by - 1, 4, P.BRIEF_DARK)
             c.rect(bx, by, 8, 6, P.BRIEF_DARK)
             c.rect(bx + 1, by + 1, 6, 4, P.BRIEF)
@@ -386,224 +490,206 @@ def _draw_salaryman_frame(c: Canvas, ox: int, frame: int, stage: int) -> None:
             c.set(bx + 2, by + 2, P.BUCKLE)
             c.set(bx + 5, by + 2, P.BUCKLE)
 
-    def draw_tie(nx: float, ny: float, wave: float, lift: float, loose: bool = False) -> None:
-        if not has_shirt:
+    def draw_coat_tail(hx: float, hy: float, sx: float, sy: float, wave: float, lift: float) -> None:
+        """Draped camel trench-coat skirt flowing naturally behind thighs & calves (风衣)."""
+        if not has_coat:
             return
-        # Iconic red necktie whipping backward frantically!
-        length = 9.0 if loose else 7.5
-        steps = 8
-        pts = []
-        for i in range(steps):
-            t = i / (steps - 1)
-            tx = nx - t * length + (0.8 if not loose else 0.0)
-            ty = ny + math.sin(wave - t * 3.4) * (0.6 + t * 1.1) - t * lift + t * (1.2 if not loose else 0.2)
-            pts.append((ox + tx, ty))
-        for i in range(len(pts) - 1):
-            col = P.TIE_HI if i == len(pts) - 2 else P.TIE
-            thick = 0.75 if i < 4 else 1.05
-            c.capsule(pts[i][0], pts[i][1], pts[i + 1][0], pts[i + 1][1], thick, col)
+        drape = min(2.4, max(0.0, lift * 0.45))
+        hem_y = min(26.5, hy + 6.6 - drape * 0.55)
+        back_x = hx - 4.4 - drape * 0.9 + math.sin(wave) * 0.75
+        front_x = hx + 1.2
+        # Soft curved shadow underside flap.
+        c.polygon([
+            (ox + hx - 1.2, hy - 1.5),
+            (ox + hx + 1.0, hy + 0.5),
+            (ox + hx + 0.2, hem_y - 0.5),
+            (ox + back_x - 0.5, hem_y),
+            (ox + hx - 2.6, hy + 2.4),
+        ], P.COAT_SHADE)
+        # Main lit flowing trench panel.
+        c.polygon([
+            (ox + sx - 1.4, sy + 2.6),
+            (ox + hx + 0.4, hy - 0.6),
+            (ox + front_x, hy + 2.2),
+            (ox + hx - 0.8, hem_y - 0.4),
+            (ox + back_x, hem_y - 0.8),
+            (ox + hx - 2.4, hy + 2.0),
+        ], P.COAT)
+        c.line(ox + hx - 1.4, hy + 0.2, ox + back_x, hem_y - 0.8, P.COAT_HI)
+        c.hline(ox + int(round(back_x)), int(round(hem_y - 0.6)), max(2, int(round(hx - 0.6 - back_x))), P.COAT_DARK)
 
-    def draw_torso(hx: float, hy: float, sx: float, sy: float, tie_wave: float,
-                   tie_lift: float, frame_idx: int) -> None:
-        # Slightly stocky middle-aged belly curve so silhouette screams salaryman!
+    def draw_torso(hx: float, hy: float, sx: float, sy: float, coat_wave: float, coat_lift: float) -> None:
         dx, dy = sx - hx, sy - hy
         nx, ny = -dy, dx
         ln = max(1e-4, math.hypot(nx, ny))
         nx, ny = nx / ln, ny / ln
 
-        if has_jacket:
-            body_col = P.SUIT
+        if has_coat:
+            body_col = P.COAT
         elif has_shirt:
             body_col = P.SHIRT
         else:
             body_col = P.TANK
 
         poly = [
-            (ox + sx + nx * 2.3, sy + ny * 2.3),
+            (ox + sx + nx * 2.4, sy + ny * 2.4),
             (ox + sx - nx * 2.1, sy - ny * 2.1),
             (ox + hx - nx * 1.9, hy - ny * 1.9),
-            (ox + hx + nx * 2.6, hy + ny * 2.6),  # subtle middle-aged dad-bod curve!
+            (ox + hx + nx * 2.7, hy + ny * 2.7),  # subtle middle-aged silhouette
         ]
         c.polygon(poly, body_col)
-        # Round belly bump facing forward.
-        mid_x = (hx * 0.68 + sx * 0.32) + 1.8
-        mid_y = (hy * 0.68 + sy * 0.32)
+        mid_x = (hx * 0.66 + sx * 0.34) + 1.6
+        mid_y = (hy * 0.66 + sy * 0.34)
         c.circle(ox + mid_x, mid_y, 2.0, body_col)
 
-        if has_jacket:
-            # Open suit lapels + white shirt triangle + flying red tie + flapping coat tail!
-            c.line(ox + sx + 1.6, sy, ox + hx + 1.4, hy, P.SHIRT)
-            c.line(ox + sx + 2.2, sy + 0.5, ox + hx + 2.0, hy - 0.5, P.SHIRT)
-            c.line(ox + sx - 1.5, sy, ox + hx - 1.6, hy + 0.4, P.SUIT_HI)
-            # Flapping suit coattail behind hip.
-            flap = math.sin(frame_idx * 0.9) * 1.1
-            c.polygon([
-                (ox + hx - 1.5, hy - 1.0),
-                (ox + hx + 0.5, hy + 0.5),
-                (ox + hx - 4.8, hy + 2.2 + flap),
-            ], P.SUIT_BACK)
-            c.hline(ox + int(round(hx - 1.5)), int(round(hy + 1.0)), 4, P.BELT)
-            c.set(ox + int(round(hx + 2.0)), int(round(hy + 1.0)), P.BUCKLE)
-            draw_tie(sx + 1.4, sy + 0.4, tie_wave, tie_lift, loose=False)
+        if has_coat:
+            # Classic trench coat collar, lapel, dark belt & neat short chest tie (NO cape!).
+            c.line(ox + sx + 1.6, sy - 0.4, ox + hx + 1.6, hy - 0.2, P.SUIT)
+            c.line(ox + sx + 2.1, sy - 0.4, ox + sx + 1.6, sy + 2.6, P.SHIRT)
+            c.line(ox + sx + 2.2, sy + 0.4, ox + sx + 1.8, sy + 2.8, P.TIE)  # short tucked tie!
+            c.line(ox + sx - 1.6, sy, ox + hx - 1.8, hy + 0.2, P.COAT_HI)
+            # Trench coat lapel storm flap.
+            c.hline(ox + int(round(sx - 1.4)), int(round(sy - 0.6)), 4, P.COAT_HI)
+            # Trench waist belt with dark buckle.
+            belt_x = int(round(hx * 0.8 + sx * 0.2 - 1.8))
+            belt_y = int(round(hy * 0.8 + sy * 0.2))
+            c.hline(ox + belt_x, belt_y, 5, P.COAT_DARK)
+            c.set(ox + belt_x + 3, belt_y, P.BUCKLE)
+            # Subtle fluttering tail stays separate behind legs via draw_coat_tail.
+            _ = (coat_wave, coat_lift)
         elif has_shirt:
-            # Rumpled white dress shirt with belt & flying loose tie.
+            # Rumpled white dress shirt with belt & short neat red chest tie.
             c.line(ox + sx - 1.2, sy, ox + hx - 1.2, hy, P.SHIRT_SHADE)
-            c.line(ox + hx - 1.6, hy + 1.0, ox + hx + 2.6, hy + 1.0, P.BELT)
+            c.line(ox + sx + 1.6, sy + 0.2, ox + hx + 1.4, hy - 0.6, P.TIE)
+            c.hline(ox + int(round(hx - 1.8)), int(round(hy + 1.0)), 5, P.BELT)
             c.set(ox + int(round(hx + 2.0)), int(round(hy + 1.0)), P.BUCKLE)
-            draw_tie(sx + 1.2, sy + 0.2, tie_wave, tie_lift, loose=True)
-            # Untucked shirt hem fluttering behind!
-            flap = math.sin(frame_idx * 1.1) * 1.2
-            c.line(ox + hx - 1.5, hy + 0.4, ox + hx - 4.6, hy + 1.5 + flap, P.SHIRT)
+            flap = math.sin(coat_wave) * 0.8
+            c.line(ox + hx - 1.6, hy + 0.5, ox + hx - 4.0, hy + 1.4 + flap, P.SHIRT)
         else:
-            # Sleeveless white ribbed undershirt (背心) showing bare shoulders & belt!
-            c.line(ox + sx + 1.0, sy, ox + hx + 1.5, hy, P.TANK_RIB)
+            # Sleeveless white ribbed undershirt (背心) + bare shoulders + belt.
+            c.line(ox + sx + 1.0, sy, ox + hx + 1.4, hy, P.TANK_RIB)
             c.line(ox + sx - 0.8, sy + 0.4, ox + hx - 0.6, hy, P.TANK_RIB)
-            c.circle(ox + sx + 0.2, sy + 0.6, 1.3, P.SKIN)  # bare shoulder cap
+            c.circle(ox + sx + 0.2, sy + 0.6, 1.35, P.SKIN)
             c.hline(ox + int(round(hx - 1.8)), int(round(hy + 1.0)), 5, P.BELT)
             c.set(ox + int(round(hx + 2.2)), int(round(hy + 1.0)), P.BUCKLE)
 
     def draw_head(hx: float, hy: float, panicked: bool = False) -> None:
         # Middle-aged salaryman head: warm skin, receding hairline, dark side hair, glinting glasses!
-        c.circle(ox + hx, hy, 2.85, P.SKIN)
-        c.set(ox + int(round(hx + 2.5)), int(round(hy + 0.2)), P.SKIN_HI)  # nose
-        # Subtle chin shade.
-        c.set(ox + int(round(hx + 1.2)), int(round(hy + 2.2)), P.SKIN_SHADE)
-        # Hair on back/side (receding forehead = classic middle-aged look!).
-        c.capsule(ox + hx - 2.6, hy - 0.6, ox + hx - 0.6, hy - 2.4, 1.05, P.HAIR)
-        c.set(ox + int(round(hx - 2.2)), int(round(hy + 0.6)), P.HAIR)
-        c.set(ox + int(round(hx + 0.2)), int(round(hy - 2.5)), P.SKIN_HI)  # slight receding shine!
+        c.circle(ox + hx, hy, 2.75, P.SKIN)
+        c.set(ox + int(round(hx + 2.4)), int(round(hy + 0.2)), P.SKIN_HI)
+        c.set(ox + int(round(hx + 1.2)), int(round(hy + 2.1)), P.SKIN_SHADE)
+        # Side/back dark hair with subtle receding forehead shine.
+        c.capsule(ox + hx - 2.5, hy - 0.6, ox + hx - 0.6, hy - 2.2, 1.0, P.HAIR)
+        c.set(ox + int(round(hx - 2.1)), int(round(hy + 0.6)), P.HAIR)
+        c.set(ox + int(round(hx + 0.3)), int(round(hy - 2.3)), P.SKIN_HI)
         if stage >= 3:
-            # Messy hair strands flying back at high desperation stages.
-            c.line(ox + hx - 2.6, hy - 1.4, ox + hx - 4.4, hy - 2.6, P.HAIR)
-        # Iconic glinting spectacles!
-        c.rect(ox + int(round(hx + 0.4)), int(round(hy - 1.0)), 2, 2, P.GLASSES)
+            c.line(ox + hx - 2.5, hy - 1.2, ox + hx - 4.0, hy - 2.2, P.HAIR)
+        # Spectacles.
+        c.rect(ox + int(round(hx + 0.4)), int(round(hy - 0.9)), 2, 2, P.GLASSES)
         c.set(ox + int(round(hx - 0.3)), int(round(hy - 0.7)), P.VOID)
-        # Small open panicked mouth when tumbling/falling/high-stage.
         if panicked or stage >= 2:
-            c.set(ox + int(round(hx + 1.8)), int(round(hy + 1.3)), P.VOID)
-        # Flying sweat drop on desperate stages!
+            c.set(ox + int(round(hx + 1.8)), int(round(hy + 1.2)), P.VOID)
         if stage >= 2 and (frame % 4 in (0, 1)):
-            c.set(ox + int(round(hx - 3.6)), int(round(hy - 2.2)), P.SWEAT)
+            c.set(ox + int(round(hx - 3.6)), int(round(hy - 2.0)), P.SWEAT)
 
-    # ---- Slide crouch (frame 28): chaotic frantic low scramble slide ----
+    # ---- Slide crouch (frame 28): clean low baseball slide with coat flapping back ----
     if frame == 28:
-        draw_arm(9.0, 19.6, 5.4, 24.0, 4.0, 28.0, is_front=False, carry_briefcase=False)
-        draw_leg(11.0, 23.6, 7.0, 26.2, 12.2, 28.4, is_front=False)
-        draw_torso(11.6, 23.4, 8.8, 19.0, tie_wave=0.6, tie_lift=3.8, frame_idx=frame)
-        draw_leg(12.2, 23.8, 18.4, 25.4, 23.4, 28.0, is_front=True)
-        draw_arm(9.8, 19.4, 14.4, 21.0, 17.6, 19.6, is_front=True, carry_briefcase=has_briefcase)
-        draw_head(9.5, 15.6, panicked=True)
+        hip_x, hip_y = 11.4, 24.0
+        sh_x, sh_y = 8.8, 19.2
+        draw_coat_tail(hip_x, hip_y, sh_x, sh_y, wave=0.4, lift=2.6)
+        draw_arm_ik(sh_x, sh_y + 0.4, 4.2, 27.6, is_front=False)
+        draw_leg_ik(hip_x, hip_y, 11.8, 28.3, is_front=False)
+        draw_torso(hip_x, hip_y, sh_x, sh_y, coat_wave=0.4, coat_lift=2.6)
+        draw_leg_ik(hip_x + 0.6, hip_y + 0.2, 22.8, 28.1, is_front=True, toe_pitch=-0.6)
+        draw_arm_ik(sh_x + 0.8, sh_y + 0.4, 15.8, 20.6, is_front=True, carry_briefcase=has_briefcase)
+        draw_head(9.6, 15.6, panicked=True)
         return
 
-    # ---- Run cycle (0..15): frantic hunched-forward scramble ----
+    # ---- Run cycle (0..15): smooth 2-bone IK athletic sprint gait ----
     if frame <= 15:
-        phase = (frame / 16.0) * math.pi * 2.0
-        bob = math.cos(phase * 2.0) * 1.25
-        hip_x = 13.5
+        u = frame / 16.0
+        phase_rad = u * math.pi * 2.0
+        bob_idx = (u * len(_RUN_BOB)) % len(_RUN_BOB)
+        bi0 = int(math.floor(bob_idx))
+        bi1 = (bi0 + 1) % len(_RUN_BOB)
+        bf = 0.5 - 0.5 * math.cos((bob_idx - bi0) * math.pi)
+        bob = _RUN_BOB[bi0] + (_RUN_BOB[bi1] - _RUN_BOB[bi0]) * bf
+        lean = _RUN_LEAN[bi0] + (_RUN_LEAN[bi1] - _RUN_LEAN[bi0]) * bf
+
+        hip_x = 13.8
         hip_y = 16.8 + bob
-        sh_x = 17.2 + math.sin(phase * 2.0) * 0.55  # frantic forward hunch!
-        sh_y = 10.6 + bob
-        hd_x = sh_x + 1.8
-        hd_y = sh_y - 3.5
+        sh_x = hip_x + lean
+        sh_y = hip_y - 6.6
+        # Head firmly anchored to neck/shoulders (no gap on cushion frames!).
+        hd_x = sh_x + 0.9
+        hd_y = sh_y - 3.4
+        c.circle(ox + sh_x + 0.4, sh_y - 1.2, 1.3, P.SKIN)  # crisp neck bridge
 
-        def leg_pos(p: float) -> Tuple[float, float, float, float]:
-            s = math.sin(p)
-            c_p = math.cos(p)
-            if s >= 0:
-                lift = max(0.0, c_p)
-                fx = hip_x + s * 6.5 + (1.0 - lift) * 0.8
-                fy = 28.5 - lift * 6.0 - (s ** 2) * 1.2
-                kx = hip_x + s * 4.5 + lift * 2.8 + 1.2
-                ky = hip_y + 4.2 - lift * 2.4 - s * 0.6
-            else:
-                tuck = max(0.0, -c_p)
-                fx = hip_x + s * 6.2 - tuck * 2.0
-                fy = 28.5 - tuck * 7.4
-                kx = hip_x + s * 3.5 + (1.0 - tuck) * 0.5
-                ky = hip_y + 4.8 - tuck * 0.6
-            return kx, ky, fx, min(28.5, fy)
+        ffx_o, ffy_o = _lerp_loop(_RUN_FOOT_OFFSETS, u)
+        bfx_o, bfy_o = _lerp_loop(_RUN_FOOT_OFFSETS, u + 0.5)
+        f_toe = -1.2 if ffx_o < -3.0 else (0.5 if ffx_o > 4.0 else 0.0)
+        b_toe = -1.2 if bfx_o < -3.0 else (0.5 if bfx_o > 4.0 else 0.0)
 
-        def arm_pos(p: float, holding_case: bool) -> Tuple[float, float, float, float]:
-            s = math.sin(p)
-            if holding_case:
-                # Heavier trailing swing holding the briefcase!
-                ex = sh_x + s * 2.4 - 1.2
-                ey = sh_y + 5.0
-                hx = ex + s * 1.8 + 1.2
-                hy = ey + 2.8 - abs(s) * 0.6
-                return ex, ey, hx, hy
-            ex = sh_x + s * 4.2 - 1.0
-            ey = sh_y + 3.8 - abs(s) * 1.2
-            hx = ex + s * 3.6 + 2.8
-            hy = ey - (2.8 if s > 0 else 0.0)
-            return ex, ey, hx, hy
+        fhx_o, fhy_o = _lerp_loop(_RUN_HAND_OFFSETS, u + 0.5)
+        bhx_o, bhy_o = _lerp_loop(_RUN_HAND_OFFSETS, u)
+        if has_briefcase:
+            # Briefcase hangs naturally lower with gentle forward-back momentum!
+            fhx_o = fhx_o * 0.45 - 0.6
+            fhy_o = 6.8 + abs(math.sin(phase_rad)) * 0.8
 
-        bkx, bky, bfx, bfy = leg_pos(phase + math.pi)
-        fkx, fky, ffx, ffy = leg_pos(phase)
-        bex, bey, bhx, bhy = arm_pos(phase, holding_case=False)
-        fex, fey, fhx, fhy = arm_pos(phase + math.pi, holding_case=has_briefcase)
-
-        draw_arm(sh_x, sh_y + 0.4, bex, bey, bhx, bhy, is_front=False)
-        draw_leg(hip_x, hip_y, bkx, bky, bfx, bfy, is_front=False)
-        draw_torso(hip_x, hip_y, sh_x, sh_y, tie_wave=phase * 1.7, tie_lift=1.8 + abs(math.sin(phase)) * 1.4, frame_idx=frame)
-        draw_leg(hip_x, hip_y, fkx, fky, ffx, ffy, is_front=True)
-        draw_arm(sh_x + 0.3, sh_y + 0.5, fex, fey, fhx, fhy, is_front=True, carry_briefcase=has_briefcase)
+        draw_coat_tail(hip_x, hip_y, sh_x, sh_y, wave=phase_rad * 1.5, lift=1.6 + abs(math.sin(phase_rad)) * 1.2)
+        draw_arm_ik(sh_x, sh_y + 0.4, sh_x + bhx_o, sh_y + bhy_o, is_front=False)
+        draw_leg_ik(hip_x, hip_y, hip_x + bfx_o, hip_y + bfy_o, is_front=False, toe_pitch=b_toe)
+        draw_torso(hip_x, hip_y, sh_x, sh_y, coat_wave=phase_rad * 1.5, coat_lift=1.6)
+        draw_leg_ik(hip_x, hip_y, hip_x + ffx_o, hip_y + ffy_o, is_front=True, toe_pitch=f_toe)
+        draw_arm_ik(sh_x + 0.3, sh_y + 0.5, sh_x + fhx_o, sh_y + fhy_o, is_front=True, carry_briefcase=has_briefcase)
         draw_head(hd_x, hd_y)
         return
 
-    # ---- Jump launch / ascent (16..19): desperate lunge ----
+    # ---- Jump launch / ascent (16..19): crisp athletic leap ----
     if frame <= 19:
         t = (frame - 16) / 3.0
-        hip_x = 13.8
-        hip_y = 16.8 - t * 2.0
-        sh_x = 16.8 + t * 0.6
-        sh_y = 10.0 - t * 2.0
-        hd_x = sh_x + 1.6
-        hd_y = sh_y - 3.6
-
-        draw_arm(sh_x, sh_y, sh_x - 4.8, sh_y + 2.8, sh_x - 7.0, sh_y + 5.2, is_front=False)
-        draw_leg(hip_x, hip_y, hip_x - 3.2, hip_y + 4.8, hip_x - 6.0, hip_y + 9.8 - t * 1.2, is_front=False)
-        draw_torso(hip_x, hip_y, sh_x, sh_y, tie_wave=0.8 + t * 2.4, tie_lift=-1.2, frame_idx=frame)
-        draw_leg(hip_x, hip_y, hip_x + 5.5, hip_y + 2.0 - t * 0.8, hip_x + 4.0, hip_y + 7.6 - t * 1.2, is_front=True)
-        draw_arm(sh_x + 0.4, sh_y, sh_x + 4.6, sh_y - 0.6 - t * 2.0, sh_x + 6.4, sh_y - 3.8 - t * 1.2, is_front=True, carry_briefcase=has_briefcase)
+        hip_x, hip_y = 14.0, 16.5 - t * 2.0
+        sh_x, sh_y = hip_x + 3.4, hip_y - 6.6
+        hd_x, hd_y = sh_x + 1.0, sh_y - 3.6
+        draw_coat_tail(hip_x, hip_y, sh_x, sh_y, wave=0.8 + t * 1.8, lift=0.8 - t * 1.8)
+        draw_arm_ik(sh_x, sh_y + 0.3, sh_x - 5.2, sh_y + 3.8, is_front=False)
+        draw_leg_ik(hip_x, hip_y, hip_x - 5.8, hip_y + 10.6 - t * 1.4, is_front=False, toe_pitch=1.0)
+        draw_torso(hip_x, hip_y, sh_x, sh_y, coat_wave=t * 2.0, coat_lift=0.0)
+        draw_leg_ik(hip_x, hip_y, hip_x + 5.8, hip_y + 7.2 - t * 1.4, is_front=True, toe_pitch=0.6)
+        draw_arm_ik(sh_x + 0.3, sh_y + 0.3, sh_x + 5.8, sh_y - 2.6 - t * 1.8, is_front=True, carry_briefcase=has_briefcase)
         draw_head(hd_x, hd_y, panicked=True)
         return
 
-    # ---- Airborne / Fall (20..26): panicked windmill arms! ----
+    # ---- Airborne / Fall (20..26): wind-swept arms & coat ----
     if frame <= 26:
         t = (frame - 20) / 6.0
         wave = t * math.pi * 2.0
-        hip_x = 14.0
-        hip_y = 16.0 + math.sin(wave) * 0.7
-        sh_x = 15.2 - t * 0.6
-        sh_y = 9.4 + t * 0.5
-        hd_x = sh_x + 1.5
-        hd_y = sh_y - 3.6
-
-        draw_arm(sh_x, sh_y, sh_x - 5.2, sh_y - 1.5 + math.sin(wave) * 1.6, sh_x - 8.2, sh_y - 4.0 - math.cos(wave) * 1.4, is_front=False)
-        draw_leg(hip_x, hip_y, hip_x - 4.0, hip_y + 4.2, hip_x - 6.8 + math.sin(wave) * 1.5, hip_y + 8.6, is_front=False)
-        draw_torso(hip_x, hip_y, sh_x, sh_y, tie_wave=wave * 2.0, tie_lift=5.2, frame_idx=frame)
-        draw_leg(hip_x, hip_y, hip_x + 4.6, hip_y + 4.0, hip_x + 5.8 - math.sin(wave) * 1.2, hip_y + 9.2, is_front=True)
-        draw_arm(sh_x + 0.4, sh_y, sh_x + 4.6, sh_y - 1.5 - math.sin(wave) * 1.2, sh_x + 7.2, sh_y - 4.2 + math.sin(wave) * 1.2, is_front=True, carry_briefcase=has_briefcase)
+        hip_x, hip_y = 14.0, 15.8 + math.sin(wave) * 0.6
+        sh_x, sh_y = hip_x + 1.8, hip_y - 6.5
+        hd_x, hd_y = sh_x + 1.0, sh_y - 3.6
+        draw_coat_tail(hip_x, hip_y, sh_x, sh_y, wave=wave * 1.8, lift=4.6)
+        draw_arm_ik(sh_x, sh_y + 0.3, sh_x - 6.0, sh_y - 2.6 + math.sin(wave) * 1.4, is_front=False)
+        draw_leg_ik(hip_x, hip_y, hip_x - 6.2 + math.sin(wave) * 1.2, hip_y + 9.2, is_front=False)
+        draw_torso(hip_x, hip_y, sh_x, sh_y, coat_wave=wave * 1.8, coat_lift=4.6)
+        draw_leg_ik(hip_x, hip_y, hip_x + 5.6 - math.sin(wave) * 1.0, hip_y + 9.6, is_front=True)
+        draw_arm_ik(sh_x + 0.3, sh_y + 0.3, sh_x + 6.2, sh_y - 3.2 - math.sin(wave) * 1.2, is_front=True, carry_briefcase=has_briefcase)
         draw_head(hd_x, hd_y, panicked=True)
         return
 
-    # ---- Stumble / Scramble (27, 29..37): true 连滚带爬! ----
+    # ---- Stumble / Scramble (27, 29..37): pitching forward recover ----
     st = (frame - 27) / 10.0
-    lean = math.sin(st * math.pi) * 4.4
-    dip = math.sin(st * math.pi) * 4.6
-    hip_x = 13.0
-    hip_y = 17.4 + dip
-    sh_x = 16.4 + lean
-    sh_y = 11.4 + dip * 1.2
-    hd_x = sh_x + 1.8
-    hd_y = sh_y - 3.3
-
-    draw_arm(sh_x, sh_y, sh_x - 3.8, sh_y + 3.2, sh_x - 6.5, min(28.0, sh_y + 5.2), is_front=False)
-    draw_leg(hip_x, hip_y, hip_x - 3.5, hip_y + 5.0, hip_x - 6.2 + st * 2.5, 28.5, is_front=False)
-    draw_torso(hip_x, hip_y, sh_x, sh_y, tie_wave=st * 9.0, tie_lift=1.8, frame_idx=frame)
-    draw_leg(hip_x, hip_y, hip_x + 4.8 + lean * 0.4, hip_y + 4.2, hip_x + 6.4 + lean * 0.5, 28.5, is_front=True)
-    draw_arm(sh_x + 0.4, sh_y, sh_x + 4.6, sh_y + 3.4, sh_x + 6.5, min(28.2, sh_y + 6.4), is_front=True, carry_briefcase=has_briefcase)
+    lean = math.sin(st * math.pi) * 3.8 + 3.2
+    dip = math.sin(st * math.pi) * 3.6
+    hip_x, hip_y = 13.0, 17.2 + dip
+    sh_x, sh_y = hip_x + lean, hip_y - 6.0
+    hd_x, hd_y = sh_x + 1.2, sh_y - 3.4
+    draw_coat_tail(hip_x, hip_y, sh_x, sh_y, wave=st * 7.5, lift=1.8)
+    draw_arm_ik(sh_x, sh_y + 0.3, sh_x - 5.2, min(27.5, sh_y + 4.4), is_front=False)
+    draw_leg_ik(hip_x, hip_y, hip_x - 5.2 + st * 2.2, 28.4, is_front=False)
+    draw_torso(hip_x, hip_y, sh_x, sh_y, coat_wave=st * 7.5, coat_lift=1.8)
+    draw_leg_ik(hip_x, hip_y, hip_x + 5.8, 28.4, is_front=True)
+    draw_arm_ik(sh_x + 0.3, sh_y + 0.4, sh_x + 5.4, min(27.8, sh_y + 5.4), is_front=True, carry_briefcase=has_briefcase)
     draw_head(hd_x, hd_y, panicked=True)
 
 
@@ -649,11 +735,14 @@ def make_shed_shoe() -> Canvas:
 
 
 def make_shed_jacket() -> Canvas:
+    # Camel trench coat (风衣) whipping backward when shed at stage 3!
     c = Canvas(14, 12)
-    c.polygon([(2, 2), (5, 0), (9, 0), (12, 2), (13, 8), (10, 11), (4, 11), (1, 8)], P.SUIT)
-    c.polygon([(5, 1), (9, 1), (7, 6)], P.SHIRT_SHADE)
-    c.line(2, 2, 5, 0, P.SUIT_HI)
-    c.line(9, 0, 12, 2, P.SUIT_HI)
+    c.polygon([(2, 2), (5, 0), (9, 0), (12, 2), (13, 10), (9, 11), (5, 11), (1, 10)], P.COAT)
+    c.polygon([(5, 1), (9, 1), (7, 5)], P.SUIT)
+    c.hline(2, 6, 10, P.COAT_DARK)
+    c.set(7, 6, P.BUCKLE)
+    c.line(2, 2, 5, 0, P.COAT_HI)
+    c.line(9, 0, 12, 2, P.COAT_HI)
     return c
 
 
@@ -916,96 +1005,118 @@ def make_smoke() -> Canvas:
 
 
 def make_bomb() -> Canvas:
-    # 1x2 vertical grid of 40x40 (row 0 armed falling, row 1 impacted/spent).
+    # 1x2 vertical grid of 40x40: Falling Angry-Boss Laptop!
+    # Row 0: tumbling open glowing laptop plunging downward.
+    # Row 1: smashed cracked laptop with amber sparks & scorch puff.
     c = Canvas(40, 80)
     for spent in (False, True):
         oy = 40 if spent else 0
-        body = P.DARK if spent else P.MID
-        hi = P.MID if spent else P.BRIGHT
-        # Aerodynamic tail fins.
-        c.polygon([(12, oy + 4), (16, oy + 14), (10, oy + 12)], P.SHADOW)
-        c.polygon([(28, oy + 4), (24, oy + 14), (30, oy + 12)], P.SHADOW)
-        c.rect(19, oy + 2, 2, 9, P.DEEP)
-        # Tapered hull.
-        c.polygon([(14, oy + 9), (26, oy + 9), (28, oy + 24), (24, oy + 35), (16, oy + 35), (12, oy + 24)], body)
-        c.polygon([(15, oy + 10), (19, oy + 10), (18, oy + 33), (15, oy + 24)], hi)
-        c.polygon([(22, oy + 10), (26, oy + 10), (27, oy + 24), (23, oy + 33)], P.SHADOW)
-        # Rib rings.
-        c.hline(13, oy + 15, 14, P.DEEP)
-        c.hline(13, oy + 24, 14, P.DEEP)
+        # Open laptop screen lid.
+        c.polygon([(8, oy + 6), (31, oy + 9), (28, oy + 23), (5, oy + 20)], P.DEEP)
         if not spent:
-            c.hline(14, oy + 19, 12, P.WARN)
-            c.circle(20, oy + 28, 2.2, P.EMBER)
-            c.set(20, oy + 28, P.WHITE)
+            c.polygon([(10, oy + 8), (29, oy + 10), (26, oy + 21), (8, oy + 19)], P.LAPTOP_GLOW)
+            # Red warning "KPI / OVERDUE" bar on screen!
+            c.line(11, oy + 11, 24, oy + 12, P.TIE)
+            c.line(11, oy + 14, 21, oy + 15, P.WHITE)
+            c.line(10, oy + 17, 19, oy + 18, P.GLASS_DARK)
+            # Falling speed lines & fluttering memo paper.
+            c.vline(10, oy + 1, 5, with_alpha(P.WHITE, 180))
+            c.vline(24, oy + 2, 5, with_alpha(P.WHITE, 160))
+            c.polygon([(28, oy + 2), (35, oy + 4), (33, oy + 9), (26, oy + 7)], P.WHITE)
         else:
-            # Scorched crack marks.
-            c.line(15, oy + 16, 23, oy + 27, P.VOID)
-            c.line(24, oy + 15, 17, oy + 29, P.EMBER)
-            c.dither_circle(20, oy + 34, 8.0, with_alpha(P.DEEP, 150), 0.7)
+            # Cracked screen with amber sparks!
+            c.polygon([(10, oy + 8), (29, oy + 10), (26, oy + 21), (8, oy + 19)], P.SHADOW)
+            c.line(13, oy + 9, 22, oy + 20, P.EMBER)
+            c.line(26, oy + 11, 14, oy + 18, P.WARN)
+            c.dither_circle(20, oy + 32, 9.0, with_alpha(P.DEEP, 155), 0.72)
+        # Laptop keyboard deck hinged below screen.
+        c.polygon([(5, oy + 20), (28, oy + 23), (34, oy + 31), (11, oy + 29)], P.MID)
+        c.polygon([(7, oy + 22), (27, oy + 24), (31, oy + 29), (12, oy + 27)], P.DARK)
+        c.hline(11, oy + 29, 23, P.PALE if not spent else P.MID_DARK)
+        for kx in range(11, 28, 3):
+            c.set(kx, oy + 25, P.LIGHT if not spent else P.SHADOW)
+            c.set(kx + 1, oy + 27, P.LIGHT if not spent else P.SHADOW)
     return c
 
 
 def make_walker() -> Canvas:
-    # 12 frames x 120x80: 0..5 walk, 6..11 firing.
+    # 12 frames x 120x80: Towering Angry Boss (暴怒大老板) holding & throwing laptops!
+    # 0..5: menacing stride carrying an open glowing laptop aloft.
+    # 6..11: winds up and hurls the glowing laptop across the skyline!
     c = Canvas(1440, 80)
     for f in range(12):
         ox = f * 120
-        firing = f >= 6
-        step = 0 if firing else f
-        stride = [0, 5, 9, 5, 0, -5][step]
+        throwing = f >= 6
+        t_throw = (f - 6) / 5.0 if throwing else 0.0
+        step = 0 if throwing else f
+        stride = [0, 5, 8, 5, 0, -5][step]
         bob = [0, -1, -2, -1, 0, 1][step]
-        recoil = -3 if (firing and f in (6, 8, 10)) else 0
+        lean = int(round(t_throw * 6.0)) if throwing else 1
 
-        hy = 34 + bob
-        # Back leg (darker).
-        hip_bx, hip_by = ox + 55, hy + 13
-        knee_bx, knee_by = hip_bx - stride * 0.4 - 4, hip_by + 16
-        foot_bx, foot_by = hip_bx - stride - 10, 77
-        c.capsule(hip_bx, hip_by, knee_bx, knee_by, 2.4, P.DEEP)
-        c.capsule(knee_bx, knee_by, foot_bx, foot_by, 2.0, P.DEEP)
-        c.polygon([(foot_bx - 8, 79), (foot_bx + 8, 79), (foot_bx + 5, 74), (foot_bx - 4, 74)], P.VOID)
+        hy = 40 + bob
+        cx = ox + 52 + lean
 
-        # Front leg (lit armor with mechanical knee housing & hydraulic strut).
-        hip_fx, hip_fy = ox + 66, hy + 13
-        knee_fx, knee_fy = hip_fx + stride * 0.5 + 3, hip_fy + 16
-        foot_fx, foot_fy = hip_fx + stride + 9, 77
-        c.capsule(hip_fx, hip_fy, knee_fx, knee_fy, 3.2, P.SHADOW)
-        c.line(hip_fx - 3, hip_fy + 3, knee_fx - 3, knee_fy, P.DEEP)  # rear piston
-        c.capsule(knee_fx, knee_fy, foot_fx, foot_fy, 2.5, P.MID_DARK)
-        c.line(hip_fx + 1, hip_fy, knee_fx + 1, knee_fy, P.MID_LIGHT)
-        c.circle(knee_fx, knee_fy, 3.8, P.DARK)
-        c.circle(knee_fx, knee_fy, 1.8, P.MID_LIGHT)
-        c.polygon([(foot_fx - 9, 79), (foot_fx + 9, 79), (foot_fx + 5, 74), (foot_fx - 5, 74)], P.DEEP)
-        c.hline(foot_fx - 5, 75, 10, P.MID_LIGHT)
+        # Giant Boss legs in dark trousers.
+        c.capsule(cx - 5, hy + 8, cx - 10 - stride * 0.5, 76, 4.2, P.DEEP)
+        c.capsule(cx + 5, hy + 8, cx + 10 + stride * 0.5, 76, 4.2, P.SHADOW)
+        c.rect(cx - 16 - stride // 2, 74, 14, 6, P.VOID)
+        c.rect(cx + 4 + stride // 2, 74, 14, 6, P.VOID)
 
-        # Heavy armored hull & sloping cockpit.
-        cx = ox + 42 + recoil
+        # Broad-shouldered imposing executive suit torso.
         c.polygon([
-            (cx, hy), (cx + 38, hy - 4), (cx + 46, hy + 6),
-            (cx + 42, hy + 16), (cx + 4, hy + 16), (cx - 4, hy + 8)
-        ], P.MID_DARK)
-        c.polygon([(cx + 2, hy + 1), (cx + 37, hy - 3), (cx + 42, hy + 3), (cx + 4, hy + 6)], P.MID)
-        c.hline(cx + 2, hy + 1, 34, P.LIGHT)
-        # Turret cupola & radar mast.
-        c.polygon([(cx + 10, hy - 12), (cx + 30, hy - 12), (cx + 36, hy - 3), (cx + 6, hy - 2)], P.DARK)
-        c.hline(cx + 11, hy - 12, 19, P.MID_LIGHT)
-        c.vline(cx + 16, hy - 21, 9, P.LIGHT)
-        c.hline(cx + 12, hy - 19, 8, P.PALE)
-        # Glowing cockpit visor slit.
-        c.rect(cx + 28, hy + 1, 9, 3, P.VOID)
-        c.hline(cx + 29, hy + 2, 7, P.WARN if firing else P.GLASS_SHINE)
+            (cx - 20, hy - 14), (cx + 20, hy - 14),
+            (cx + 15, hy + 14), (cx - 15, hy + 14)
+        ], P.SHADOW)
+        c.polygon([(cx - 19, hy - 14), (cx - 4, hy - 14), (cx - 4, hy + 12), (cx - 14, hy + 12)], P.MID_DARK)
+        # White shirt V + furious red executive tie!
+        c.polygon([(cx - 4, hy - 13), (cx + 8, hy - 13), (cx + 2, hy + 2)], P.BRIGHT)
+        c.polygon([(cx + 1, hy - 12), (cx + 5, hy - 12), (cx + 4, hy + 6), (cx + 2, hy + 8), (cx, hy + 6)], P.TIE)
 
-        # Cannon barrel & muzzle flash.
-        bar_x = cx + 43
-        c.rect(bar_x, hy + 4, 24, 4, P.DEEP)
-        c.hline(bar_x, hy + 4, 24, P.MID_LIGHT)
-        c.rect(bar_x + 19, hy + 3, 5, 6, P.SHADOW)
-        if firing and f in (6, 8, 10):
-            fx0 = bar_x + 25
-            c.dither_circle(fx0 + 7, hy + 6, 8.0, with_alpha(P.EMBER, 220), 1.0)
-            c.circle(fx0 + 4, hy + 6, 4.0, P.WARN)
-            c.circle(fx0 + 3, hy + 6, 2.0, P.WHITE)
-            c.line(fx0 + 2, hy + 6, fx0 + 18, hy + 6, P.WHITE)
+        # Neck + sculpted Boss head (jaw, ears, slicked hair, angry brows/glasses!).
+        hx, hdy = cx + 2, hy - 23
+        c.rect(cx - 2, hy - 16, 8, 5, P.MID)  # strong neck
+        c.circle(hx, hdy, 7.6, P.MID_LIGHT)
+        c.rect(hx - 7, hdy - 3, 14, 9, P.MID_LIGHT)
+        c.rect(hx - 7, hdy + 4, 14, 3, P.MID)
+        c.polygon([(hx - 8, hdy - 3), (hx - 7, hdy - 10), (hx + 7, hdy - 10), (hx + 8, hdy - 3)], P.VOID)
+        c.hline(hx - 6, hdy - 9, 12, P.DARK)
+        # Furrowed angry brows + glaring eyes + open shouting mouth!
+        c.line(hx - 5, hdy - 3, hx - 1, hdy, P.VOID)
+        c.line(hx + 5, hdy - 3, hx + 1, hdy, P.VOID)
+        c.rect(hx - 5, hdy, 3, 2, P.WHITE)
+        c.rect(hx + 2, hdy, 3, 2, P.WHITE)
+        c.rect(hx - 2, hdy + 4, 6, 3, P.VOID)
+        c.hline(hx - 1, hdy + 4, 4, P.WHITE)  # clenched teeth
+
+        # Left fist gripping / gesturing.
+        c.capsule(cx - 18, hy - 10, cx - 26, hy + 5, 3.8, P.DEEP)
+        c.circle(cx - 26, hy + 5, 3.0, P.MID_LIGHT)
+
+        # Right throwing arm + open glowing laptop (visible in EVERY frame!).
+        if not throwing:
+            arm_x, arm_y = cx + 27, hy - 19 + (f % 2) * 2
+            c.capsule(cx + 18, hy - 10, arm_x, arm_y, 4.0, P.DARK)
+            c.circle(arm_x, arm_y, 2.8, P.MID_LIGHT)
+            lx, ly = arm_x - 3, arm_y - 14
+            c.polygon([(lx, ly), (lx + 16, ly - 3), (lx + 18, ly + 9), (lx + 2, ly + 11)], P.DEEP)
+            c.polygon([(lx + 2, ly + 1), (lx + 15, ly - 1), (lx + 16, ly + 8), (lx + 3, ly + 9)], P.LAPTOP_GLOW)
+            c.polygon([(lx + 2, ly + 11), (lx + 18, ly + 9), (lx + 22, ly + 14), (lx + 6, ly + 16)], P.MID_LIGHT)
+        else:
+            # Winding forward and hurling the laptop across frames 6..11 (always inside frame!).
+            arm_ang = -0.9 + t_throw * 1.35
+            ax = cx + 18 + math.cos(arm_ang) * 18
+            ay = hy - 10 + math.sin(arm_ang) * 18
+            c.capsule(cx + 18, hy - 10, ax, ay, 4.2, P.DARK)
+            c.circle(ax, ay, 3.0, P.MID_LIGHT)
+            # Flying hurled laptop arcing right, clamped safely inside cell!
+            lx = min(ox + 98, int(round(ax + 4 + t_throw * 24)))
+            ly = max(6, min(58, int(round(ay - 10 - math.sin(t_throw * math.pi) * 8 + t_throw * 10))))
+            c.polygon([(lx, ly), (lx + 14, ly - 2), (lx + 16, ly + 8), (lx + 2, ly + 10)], P.DEEP)
+            c.polygon([(lx + 2, ly + 1), (lx + 13, ly), (lx + 14, ly + 7), (lx + 3, ly + 8)], P.LAPTOP_GLOW)
+            c.polygon([(lx + 2, ly + 10), (lx + 16, ly + 8), (lx + 18, ly + 12), (lx + 4, ly + 13)], P.BRIGHT)
+            c.line(lx - 11, ly + 6, lx - 1, ly + 6, P.WARN)
+            c.line(lx - 7, ly + 2, lx - 2, ly + 2, P.WHITE)
+            c.polygon([(lx - 13, ly + 8), (lx - 7, ly + 7), (lx - 8, ly + 12), (lx - 14, ly + 13)], P.WHITE)
     return c
 
 
@@ -1568,6 +1679,29 @@ def make_access() -> Canvas:
         c.hline(10, y, 6, P.LIGHT)
     c.set(42, 12, P.BEACON)
     c.add_grain(5, 8, 50, 21, 5, 150)
+    # Glowing EXIT safety bar on the lintel just above the stairwell door.
+    c.rect(18, 7, 24, 4, P.EXIT_DIM)
+    c.rect(19, 7, 22, 4, P.EXIT_HOUSING)
+    c.hline(19, 7, 22, P.EXIT_GLOW)
+    c.hline(19, 10, 22, P.EXIT_DIM)
+    # 3-row micro glyphs with a dark housing gap so EXIT stays readable.
+    exit_glyphs = {
+        "E": ("###", "##.", "###"),
+        "X": ("#.#", ".#.", "#.#"),
+        "I": ("###", ".#.", "###"),
+        "T": ("###", ".#.", ".#."),
+    }
+    gx = 21
+    for ch in "EXIT":
+        for yy, row in enumerate(exit_glyphs[ch]):
+            for xx, mark in enumerate(row):
+                if mark == "#":
+                    c.set(gx + xx, 7 + yy, P.WHITE)
+        gx += 4
+    c.set(18, 8, P.EXIT_GLOW)
+    c.set(41, 8, P.EXIT_GLOW)
+    c.set(18, 9, P.EXIT_GLOW)
+    c.set(41, 9, P.EXIT_GLOW)
     return c
 
 
@@ -1736,9 +1870,15 @@ def make_billboard_rail(top: bool) -> Canvas:
         # Subtle floodlight fixture silhouette.
         c.rect(13, 0, 6, 4, P.DEEP)
         c.hline(13, 4, 6, P.WHITE)
+        # Faint KPI tick-bars that tile across the slate face.
+        for i, h in enumerate((4, 7, 5, 8, 4, 6)):
+            x = 3 + i * 4
+            c.rect(x, 18 - h, 2, h, with_alpha(P.CHART_DIM, 165))
+            c.hline(x, 18 - h, 2, with_alpha(P.CHART, 190))
     else:
         for x in (4, 16, 28):
             c.set(x, 26, P.PALE)
+        c.hline(6, 16, 20, with_alpha(P.CHART_DIM, 90))
     return c
 
 
@@ -1753,25 +1893,93 @@ def make_billboard_side(left: bool) -> Canvas:
     return c
 
 
+_GLYPHS_3X5 = {
+    "0": ("###", "#.#", "#.#", "#.#", "###"),
+    "1": (".#.", "##.", ".#.", ".#.", "###"),
+    "2": ("###", "..#", "###", "#..", "###"),
+    "3": ("###", "..#", "###", "..#", "###"),
+    "4": ("#.#", "#.#", "###", "..#", "..#"),
+    "5": ("###", "#..", "###", "..#", "###"),
+    "6": ("###", "#..", "###", "#.#", "###"),
+    "7": ("###", "..#", ".#.", ".#.", ".#."),
+    "8": ("###", "#.#", "###", "#.#", "###"),
+    "9": ("###", "#.#", "###", "..#", "###"),
+    "D": ("##.", "#.#", "#.#", "#.#", "##."),
+    "E": ("###", "#..", "##.", "#..", "###"),
+    "I": ("###", ".#.", ".#.", ".#.", "###"),
+    "K": ("#.#", "##.", "#..", "##.", "#.#"),
+    "L": ("#..", "#..", "#..", "#..", "###"),
+    "P": ("##.", "#.#", "##.", "#..", "#.."),
+    "T": ("###", ".#.", ".#.", ".#.", ".#."),
+    "X": ("#.#", "#.#", ".#.", "#.#", "#.#"),
+}
+
+
+def _stamp_text(c: Canvas, x: int, y: int, text: str, color: RGBA, scale: int = 1, gap: int = 1) -> None:
+    cx = x
+    for ch in text:
+        rows = _GLYPHS_3X5.get(ch)
+        if not rows:
+            cx += 2 * scale
+            continue
+        for yy, row in enumerate(rows):
+            for xx, mark in enumerate(row):
+                if mark != "#":
+                    continue
+                if scale == 1:
+                    c.set(cx + xx, y + yy, color)
+                else:
+                    c.rect(cx + xx * scale, y + yy * scale, scale, scale, color)
+        cx += 3 * scale + gap
+
+
+def _peel_corner(c: Canvas, left: bool, top: bool) -> None:
+    x0 = 4 if left else 50
+    y0 = 4 if top else 50
+    dx = 1 if left else -1
+    dy = 1 if top else -1
+    for i in range(10):
+        c.set(x0 + dx * i, y0, with_alpha(P.PAPER, 170))
+        c.set(x0, y0 + dy * i, with_alpha(P.PAPER, 170))
+        if i < 8:
+            c.set(x0 + dx * i, y0 + dy, with_alpha(P.PALE, 120))
+    c.line(x0 + dx * 9, y0, x0, y0 + dy * 9, with_alpha(P.SHADOW, 160))
+    c.set(x0 + dx * 2, y0 + dy * 2, with_alpha(P.BRIGHT, 150))
+
+
 def make_billboard_damage(style: int) -> Canvas:
     c = Canvas(64, 64)
     rng = random.Random(400 + style * 19)
     if style == 0:
-        # Peeling poster strip + faint rain streak.
-        c.polygon([(12, 8), (44, 12), (40, 28), (18, 22)], with_alpha(P.PALE, 130))
-        c.line(12, 8, 18, 22, P.BRIGHT)
-        c.line(18, 22, 40, 28, P.SHADOW)
-        for _ in range(8):
-            rx = rng.randint(8, 56)
-            c.vline(rx, rng.randint(6, 20), rng.randint(14, 34), with_alpha(P.SHADOW, 85))
+        # Peeling KPI poster + muted bar chart.
+        c.polygon([(8, 28), (36, 30), (34, 52), (10, 50)], with_alpha(P.PALE, 125))
+        c.line(8, 28, 10, 50, with_alpha(P.BRIGHT, 170))
+        c.line(10, 50, 34, 52, with_alpha(P.SHADOW, 160))
+        for i, h in enumerate((8, 14, 11, 18, 10)):
+            x = 12 + i * 5
+            c.rect(x, 48 - h, 3, h, with_alpha(P.CHART_DIM, 185))
+            c.hline(x, 48 - h, 3, with_alpha(P.CHART, 210))
+        _stamp_text(c, 38, 12, "KPI", with_alpha(P.STAMP, 210), scale=2, gap=2)
+        _peel_corner(c, left=True, top=True)
+        for _ in range(5):
+            rx = rng.randint(40, 58)
+            c.vline(rx, rng.randint(28, 36), rng.randint(8, 16), with_alpha(P.SHADOW, 70))
     elif style == 1:
-        # Faint weathered water stain & bolt seam.
-        c.dither_circle(32, 30, 14.0, with_alpha(P.SHADOW, 120), 0.72)
-        c.hline(6, 32, 52, with_alpha(P.DARK, 120))
+        # Weathered 996 stamp kept clear of the water stain.
+        c.dither_circle(32, 46, 12.0, with_alpha(P.SHADOW, 110), 0.68)
+        c.hline(8, 48, 48, with_alpha(P.DARK, 110))
+        c.stroke_rect(14, 12, 36, 18, with_alpha(P.STAMP_DIM, 180))
+        _stamp_text(c, 18, 16, "996", with_alpha(P.STAMP, 220), scale=2, gap=2)
+        _peel_corner(c, left=False, top=True)
+        c.polygon([(8, 50), (22, 48), (20, 58), (8, 56)], with_alpha(P.PAPER, 120))
     else:
-        # Diagonal rust scuff / missing poster corner.
-        c.polygon([(18, 18), (50, 14), (44, 42), (24, 36)], with_alpha(P.RUST_DARK, 130))
-        c.line(18, 18, 44, 42, with_alpha(P.VOID, 150))
+        # DDL stamp kept above the torn rust scuff.
+        c.polygon([(16, 34), (50, 32), (46, 54), (20, 50)], with_alpha(P.RUST_DARK, 120))
+        c.line(16, 34, 46, 54, with_alpha(P.VOID, 130))
+        c.stroke_rect(14, 10, 36, 18, with_alpha(P.STAMP_DIM, 180))
+        _stamp_text(c, 18, 14, "DDL", with_alpha(P.STAMP, 220), scale=2, gap=2)
+        _peel_corner(c, left=True, top=False)
+        c.polygon([(46, 8), (58, 10), (56, 20), (44, 16)], with_alpha(P.PALE, 125))
     return c
 
 
@@ -1883,98 +2091,114 @@ def _make_skyline(width: int, height: int, seed: int, base_rgba: RGBA,
 
 
 def make_mothership() -> Canvas:
+    # Colossal Office Ceiling Fan (巨型吊扇) looming ominously over the skyline!
     c = Canvas(240, 40)
-    # Swept dystopian aerial carrier silhouette.
-    c.polygon([(12, 24), (48, 16), (192, 16), (228, 24), (206, 30), (34, 30)], P.SHADOW)
-    c.polygon([(58, 16), (82, 8), (158, 8), (182, 16)], P.DARK)
-    c.polygon([(104, 8), (110, 2), (132, 2), (138, 8)], P.MID_DARK)
-    c.hline(48, 16, 144, P.MID_LIGHT)
-    c.hline(82, 8, 76, P.LIGHT)
-    c.hline(34, 30, 172, P.VOID)
-    # Ventral bay lights & bridge antenna masts.
-    for x in range(44, 198, 14):
-        c.rect(x, 24, 4, 2, P.GLASS_SHINE)
-    c.vline(114, 0, 3, P.LIGHT)
-    c.vline(128, 0, 3, P.LIGHT)
-    c.hline(84, 31, 72, with_alpha(P.GLASS_SHINE, 130))
-    # Wingtip spikes.
-    c.line(12, 24, 2, 29, P.MID)
-    c.line(228, 24, 238, 29, P.MID)
+    # Ceiling downrod mount & bracket.
+    c.rect(116, 0, 8, 16, P.DEEP)
+    c.vline(117, 0, 16, P.MID_LIGHT)
+    c.rect(108, 0, 24, 4, P.SHADOW)
+    # Sweeping giant fan blades (perspective-angled, crisp rim highlights).
+    c.polygon([(6, 22), (104, 15), (104, 23), (12, 27)], P.SHADOW)
+    c.hline(8, 21, 94, P.PALE)
+    c.polygon([(136, 15), (234, 22), (228, 27), (136, 23)], P.DARK)
+    c.hline(138, 21, 94, P.LIGHT)
+    # Subtle spinning depth blades behind/in front.
+    c.polygon([(58, 14), (112, 16), (112, 20), (62, 17)], P.MID_DARK)
+    c.polygon([(128, 16), (182, 14), (178, 17), (128, 20)], P.MID_DARK)
+    # Central motor hub housing with brass/light vents.
+    c.polygon([(98, 14), (142, 14), (148, 24), (142, 31), (98, 31), (92, 24)], P.DEEP)
+    c.hline(98, 14, 44, P.BRIGHT)
+    c.hline(98, 23, 44, P.MID)
+    for x in range(104, 138, 6):
+        c.rect(x, 18, 3, 2, P.LIGHT)
+    c.circle(120, 30, 3.0, P.WARN)  # blinking light globe cap!
+    c.vline(120, 32, 6, P.PALE)     # ceiling fan pull-chain cord!
+    c.set(120, 38, P.BUCKLE)        # tiny brass pull-chain bead
+    # Subtle motion-blur airflow arcs underneath.
+    for x in range(28, 92, 14):
+        c.hline(x, 33, 8, with_alpha(P.WHITE, 110))
+    for x in range(150, 214, 14):
+        c.hline(x, 33, 8, with_alpha(P.WHITE, 110))
     return c
 
 
 def make_dark_tower() -> Canvas:
+    # Corporate Overtime HQ Clock Tower (写字楼打卡钟楼).
     c = Canvas(128, 128)
-    # Monumental brutalist citadel monolith.
-    c.polygon([(40, 128), (44, 24), (84, 24), (88, 128)], P.DEEP)
-    c.rect(34, 32, 60, 14, P.SHADOW)
-    c.rect(48, 10, 32, 16, P.DARK)
-    c.polygon([(56, 10), (64, 0), (72, 10)], P.MID_DARK)
-    c.hline(34, 32, 60, P.MID_LIGHT)
-    c.vline(44, 24, 104, P.MID_DARK)
-    c.vline(83, 24, 104, P.VOID)
+    c.polygon([(38, 128), (42, 22), (86, 22), (90, 128)], P.DEEP)
+    c.rect(32, 30, 64, 24, P.SHADOW)
+    c.rect(48, 8, 32, 16, P.DARK)
+    c.polygon([(56, 8), (64, 0), (72, 8)], P.MID_DARK)
+    c.hline(32, 30, 64, P.MID_LIGHT)
+    c.vline(42, 22, 106, P.MID_DARK)
+    c.vline(85, 22, 106, P.VOID)
     # Buttress fins.
-    c.polygon([(26, 128), (42, 74), (44, 128)], P.VOID)
-    c.polygon([(102, 128), (86, 74), (84, 128)], P.VOID)
-    # Vertical slit windows.
-    for y in range(48, 120, 10):
-        c.rect(55, y, 4, 5, P.GLASS_DARK)
-        c.rect(69, y, 4, 5, P.GLASS_DARK)
-        if y in (58, 88):
-            c.set(56, y + 1, P.GLASS_LIT)
-            c.set(70, y + 2, P.GLASS_LIT)
-    # Crown signal.
-    c.circle(64, 16, 2.2, P.BEACON)
+    c.polygon([(24, 128), (40, 74), (42, 128)], P.VOID)
+    c.polygon([(104, 128), (88, 74), (86, 128)], P.VOID)
+    # Giant luminous analog overtime clock dial (9:55 PM!).
+    c.circle(64, 42, 11.0, P.MID_LIGHT)
+    c.circle(64, 42, 9.0, P.WHITE)
+    c.line(64, 42, 57, 40, P.VOID)   # hour hand ~9:55
+    c.line(64, 42, 62, 34, P.VOID)   # minute hand 55
+    c.set(64, 42, P.TIE)
+    # Glowing office window rows.
+    for y in range(60, 122, 9):
+        for wx in (48, 56, 68, 76):
+            lit = (wx + y) % 3 == 0
+            c.rect(wx, y, 4, 4, P.GLASS_LIT_WARM if lit else P.GLASS_DARK)
+    c.circle(64, 14, 2.2, P.BEACON)
     return c
 
 
 def make_jet() -> Canvas:
+    # Boss-hurled flaming open laptop streaking horizontally nose-left!
     c = Canvas(256, 128)
-    # Sleek delta interceptor pointing LEFT.
-    c.polygon([(20, 64), (70, 56), (192, 54), (210, 62), (196, 71), (68, 70)], P.DARK)
-    c.polygon([(20, 64), (72, 56), (190, 55), (190, 60), (68, 63)], P.MID_LIGHT)
-    # Canopy.
-    c.polygon([(74, 57), (96, 51), (118, 55), (116, 58), (74, 58)], P.GLASS_MID)
-    c.line(82, 56, 102, 52, P.GLASS_SHINE)
-    # Swept tail fin & delta wings.
-    c.polygon([(156, 55), (186, 30), (202, 30), (192, 56)], P.SHADOW)
-    c.line(156, 55, 186, 30, P.BRIGHT)
-    c.polygon([(88, 64), (154, 96), (174, 96), (144, 68)], P.DEEP)
-    # Afterburner plume.
-    c.polygon([(202, 58), (242, 62), (202, 68)], with_alpha(P.EMBER, 220))
-    c.polygon([(202, 60), (226, 63), (202, 66)], P.WARN)
-    c.line(202, 63, 214, 63, P.WHITE)
+    # Open glowing clamshell laptop soaring left.
+    c.polygon([(36, 62), (96, 40), (146, 56), (92, 74)], P.DEEP)
+    c.polygon([(46, 62), (96, 45), (138, 57), (92, 70)], P.LAPTOP_GLOW)
+    c.line(58, 60, 118, 52, P.WHITE)
+    c.line(64, 65, 114, 58, P.TIE)
+    # Hinged keyboard deck angled underneath.
+    c.polygon([(36, 62), (92, 74), (112, 86), (52, 76)], P.MID)
+    c.hline(52, 76, 60, P.BRIGHT)
+    # Speed flame & flying office paper trail!
+    c.polygon([(142, 56), (222, 62), (144, 70)], with_alpha(P.EMBER, 210))
+    c.polygon([(142, 59), (192, 63), (142, 67)], P.WARN)
+    c.line(142, 63, 174, 63, P.WHITE)
+    for px, py in ((162, 46), (186, 74), (212, 52), (232, 68)):
+        c.polygon([(px, py), (px + 12, py - 3), (px + 10, py + 7), (px - 2, py + 9)], P.WHITE)
     return c
 
 
 def make_giant_leg(foot: bool) -> Canvas:
+    # Colossal Descending Rubber-Stamp Press ("REJECTED" Stamp Hammer)!
     c = Canvas(128, 512)
-    # Colossal armored mech leg segment with hydraulic pistons.
-    c.rect(36, 0, 56, 512, P.SHADOW)
-    c.rect(44, 0, 40, 512, P.MID_DARK)
-    c.vline(44, 0, 512, P.LIGHT)
-    c.vline(83, 0, 512, P.VOID)
-    # Twin side hydraulic pistons.
+    # Heavy steel piston shaft.
+    c.rect(40, 0, 48, 512, P.SHADOW)
+    c.rect(48, 0, 32, 512, P.MID_DARK)
+    c.vline(48, 0, 512, P.LIGHT)
+    c.vline(79, 0, 512, P.VOID)
+    # Twin side guide rods.
     for px in (24, 96):
-        c.rect(px, 16, 8, 460, P.DEEP)
-        c.vline(px + 2, 16, 460, P.MID_LIGHT)
-    for y in range(20, 480, 38):
-        c.rect(32, y, 64, 6, P.DARK)
-        c.hline(32, y, 64, P.LIGHT)
-        c.hline(32, y + 5, 64, P.VOID)
-        c.rect(20, y + 12, 16, 12, P.MID)
-        c.rect(92, y + 12, 16, 12, P.MID)
+        c.rect(px, 0, 8, 490, P.DEEP)
+        c.vline(px + 2, 0, 490, P.MID_LIGHT)
+    for y in range(28, 460, 44):
+        c.rect(30, y, 68, 6, P.DARK)
+        c.hline(30, y, 68, P.LIGHT)
+        c.hline(30, y + 5, 68, P.VOID)
     if foot:
-        c.polygon([(12, 511), (116, 511), (108, 470), (20, 470)], P.DEEP)
-        c.polygon([(22, 470), (106, 470), (96, 452), (32, 452)], P.MID_DARK)
-        c.hline(14, 496, 100, P.WARN)
-        for x in range(18, 110, 10):
-            c.line(x, 496, x + 4, 502, P.VOID)
-        c.hline(20, 470, 88, P.BRIGHT)
+        # Heavy wooden/steel rubber-stamp base + bold red ink pad!
+        c.polygon([(16, 444), (112, 444), (118, 496), (10, 496)], P.WOOD_B)
+        c.polygon([(20, 448), (108, 448), (112, 492), (16, 492)], P.WOOD_A)
+        c.hline(16, 444, 96, P.WOOD_HI)
+        # Bold crimson rubber stamp face.
+        c.rect(10, 496, 108, 16, P.TIE)
+        c.hline(10, 496, 108, P.TIE_HI)
+        c.hline(10, 511, 108, P.VOID)
     else:
-        c.rect(26, 0, 76, 30, P.DARK)
-        c.hline(26, 0, 76, P.WARN)
-        c.hline(26, 29, 76, P.LIGHT)
+        c.rect(24, 0, 80, 34, P.WOOD_B)
+        c.hline(24, 0, 80, P.WARN)
+        c.hline(24, 33, 80, P.WOOD_HI)
     return c
 
 

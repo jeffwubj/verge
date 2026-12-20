@@ -41,12 +41,16 @@ public enum L10n {
 
     // MARK: - Menu
 
+    public static var appTitle: String {
+        pick(zh: "准点下班", en: "OFF THE CLOCK")
+    }
+
     public static var subtitle: String {
-        pick(zh: "屋顶极限逃亡", en: "ROOFTOP ESCAPE")
+        pick(zh: "今天坚决不加班", en: "NO OVERTIME TODAY")
     }
 
     public static var playButton: String {
-        pick(zh: "开始奔跑", en: "PLAY")
+        pick(zh: "打卡逃跑", en: "CLOCK OUT")
     }
 
     public static var modeEndless: String {
@@ -149,7 +153,86 @@ public enum L10n {
     }
 
     public static var milestoneDistanceCaption: String {
-        pick(zh: "距离里程碑", en: "DISTANCE")
+        pick(zh: "逃离里程碑", en: "ESCAPED")
+    }
+
+    /// Office-escape flavor under major distance banners. Nil when the mark has no line.
+    public static func milestoneFlavor(for meters: Int) -> String? {
+        switch meters {
+        case 500:
+            return pick(zh: "冲出园区", en: "Out of the office park")
+        case 1000:
+            return pick(zh: "甩开老板", en: "Outran the boss")
+        case 2000:
+            return pick(zh: "摆脱消息群", en: "Escaped the group chat")
+        case 5000:
+            return pick(zh: "彻底失联", en: "Completely offline")
+        default:
+            if meters > 5000 && meters % 5000 == 0 {
+                return pick(zh: "彻底失联", en: "Completely offline")
+            }
+            return nil
+        }
+    }
+
+    /// Subtle job title shown next to the player's level.
+    public static func jobTitle(forLevel level: Int) -> String {
+        switch max(1, level) {
+        case 1:
+            return pick(zh: "实习生", en: "Intern")
+        case 2:
+            return pick(zh: "专员", en: "Associate")
+        case 3:
+            return pick(zh: "主管", en: "Lead")
+        case 4:
+            return pick(zh: "经理", en: "Manager")
+        default:
+            return pick(zh: "摸鱼宗师", en: "Escape Legend")
+        }
+    }
+
+    // MARK: - Outfit Shed Callouts
+
+    public static var shedBriefcase: String {
+        pick(zh: "公文包甩飞！", en: "BRIEFCASE GONE!")
+    }
+
+    public static var shedShoes: String {
+        pick(zh: "光脚狂奔！", en: "BAREFOOT MODE!")
+    }
+
+    public static var shedCoat: String {
+        pick(zh: "风衣不要了！", en: "COAT DITCHED!")
+    }
+
+    public static var shedShirt: String {
+        pick(zh: "只剩背心了！", en: "DOWN TO TANK TOP!")
+    }
+
+    public static func shedCallout(forStage stage: Int) -> String? {
+        switch stage {
+        case 1: return shedBriefcase
+        case 2: return shedShoes
+        case 3: return shedCoat
+        case 4: return shedShirt
+        default: return nil
+        }
+    }
+
+    // MARK: - Surge Charge Readout
+
+    public static func surgeCharging(_ percent: Int) -> String {
+        let clamped = min(max(percent, 0), 100)
+        return pick(zh: "蓄力 \(clamped)%", en: "\(clamped)%")
+    }
+
+    public static func surgeReadyCue(_ percent: Int) -> String {
+        let clamped = min(max(percent, 0), 100)
+        return pick(zh: "蓄力 \(clamped)% · 右滑冲刺", en: "\(clamped)% · Swipe right to dash")
+    }
+
+    public static var coachSlideStartCue: String {
+        pick(zh: "遇到低障或想加速 · 下滑滑铲", en: "Swipe down to slide")
     }
 
     public static var milestoneScoreCaption: String {
@@ -241,7 +324,7 @@ public enum L10n {
     }
 
     public static var playAgain: String {
-        pick(zh: "再来一局", en: "Play Again")
+        pick(zh: "再逃一次", en: "Escape Again")
     }
 
     public static var backToTitle: String {
@@ -252,37 +335,29 @@ public enum L10n {
 
     public static func themeLabel(for theme: GameTheme) -> String {
         switch theme {
-        case .classic: return pick(zh: "灰雾", en: "CLASSIC")
-        case .dusk: return pick(zh: "黄昏", en: "DUSK")
-        case .cyber: return pick(zh: "赛博", en: "CYBER")
-        case .rain: return pick(zh: "暴雨", en: "RAIN")
-        case .aurora: return pick(zh: "极光", en: "AURORA")
-        case .crimson: return pick(zh: "赤红", en: "CRIMSON")
-        case .abyss: return pick(zh: "深海", en: "ABYSS")
+        case .classic: return pick(zh: "阴天早八", en: "MORNING")
+        case .dusk: return pick(zh: "晚六点下班", en: "6:00 PM")
+        case .cyber: return pick(zh: "深夜通宵", en: "OVERTIME")
+        case .rain: return pick(zh: "台风通勤", en: "TYPHOON")
+        case .aurora: return pick(zh: "带薪休假", en: "PTO DAY")
+        case .crimson: return pick(zh: "DDL 警报", en: "DEADLINE")
+        case .abyss: return pick(zh: "凌晨三点", en: "3:00 AM")
         }
     }
 
     public static func themeDisplayName(for theme: GameTheme) -> String {
-        switch theme {
-        case .classic: return pick(zh: "灰雾原版", en: "Classic Mist")
-        case .dusk: return pick(zh: "黄昏琥珀", en: "Amber Dusk")
-        case .cyber: return pick(zh: "赛博霓虹", en: "Cyber Neon")
-        case .rain: return pick(zh: "暴雨暗夜", en: "Storm Night")
-        case .aurora: return pick(zh: "极光白昼", en: "Aurora Day")
-        case .crimson: return pick(zh: "赤红警报", en: "Crimson Alert")
-        case .abyss: return pick(zh: "深海微光", en: "Abyss Glow")
-        }
+        themeLabel(for: theme)
     }
 
     // MARK: - Trail Skins
 
     public static func skinDisplayName(for skin: TrailSkin) -> String {
         switch skin {
-        case .classic: return pick(zh: "标准残影", en: "Standard")
-        case .prism: return pick(zh: "棱镜光谱", en: "Prism")
-        case .neonDual: return pick(zh: "霓虹双线", en: "Dual Line")
-        case .ember: return pick(zh: "余烬粒子", en: "Ember")
-        case .arc: return pick(zh: "雷电弧", en: "Arc")
+        case .classic: return pick(zh: "下班残影", en: "CLOCK-OUT")
+        case .prism: return pick(zh: "PPT 幻彩", en: "SLIDE DECK")
+        case .neonDual: return pick(zh: "Excel 荧光线", en: "SPREADSHEET")
+        case .ember: return pick(zh: "咖啡热气", en: "ESPRESSO")
+        case .arc: return pick(zh: "消息电弧", en: "PING ARC")
         }
     }
 }

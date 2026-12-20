@@ -12,6 +12,10 @@ private enum PropPalette {
     static let billboardFace = UIColor(red: 0x86 / 255.0, green: 0x86 / 255.0, blue: 0x96 / 255.0, alpha: 1)
     static let steelDark = UIColor(red: 0x1E / 255.0, green: 0x20 / 255.0, blue: 0x28 / 255.0, alpha: 1)
     static let steelMid = UIColor(red: 0x38 / 255.0, green: 0x3C / 255.0, blue: 0x48 / 255.0, alpha: 1)
+    static let aluminumDark = UIColor(red: 0x1A / 255.0, green: 0x1C / 255.0, blue: 0x22 / 255.0, alpha: 1)
+    static let aluminumMid = UIColor(red: 0x4A / 255.0, green: 0x50 / 255.0, blue: 0x5A / 255.0, alpha: 1)
+    static let aluminumLite = UIColor(red: 0x6A / 255.0, green: 0x70 / 255.0, blue: 0x7A / 255.0, alpha: 1)
+    static let fluorescentDiffuser = UIColor(red: 0.88, green: 0.93, blue: 0.96, alpha: 0.94)
 
     static func makePixelSprite(
         texture: SKTexture,
@@ -628,7 +632,8 @@ public enum HallVisualBuilder {
         hallHeight: CGFloat,
         wallType: Int,
         windowType: Int,
-        theme: ThemePalette
+        theme: ThemePalette,
+        isLaunchOffice: Bool = false
     ) -> BuildResult {
         let root = SKNode()
         var tintable: [SKSpriteNode] = []
@@ -719,35 +724,92 @@ public enum HallVisualBuilder {
         lip.zPosition = 2
         root.addChild(lip)
 
-        // 5. Shatterable entrance & exit glass panes (visual 3px white pane, generous 28px trigger rect).
-        let paneWidth: CGFloat = 3
-        let triggerWidth: CGFloat = 28
+        // 5. Launch office push-open doorway (first corridor) vs shatterable glass panes (later hallways).
+        var builtWindows: [WindowPane] = []
+        if isLaunchOffice {
+            // Warm glowing conference/office room doorway behind the runner that swings open on start!
+            let doorX: CGFloat = 24
+            let doorFrame = SKSpriteNode(color: UIColor(red: 0.14, green: 0.16, blue: 0.21, alpha: 1), size: CGSize(width: 24, height: 34))
+            doorFrame.position = CGPoint(x: doorX, y: floorY + 17)
+            doorFrame.zPosition = -2.5
+            root.addChild(doorFrame)
 
-        let exitNode = SKSpriteNode(color: .white, size: CGSize(width: paneWidth, height: hallHeight))
-        exitNode.position = CGPoint(x: floorFrame.maxX - paneWidth / 2 - 1, y: floorY + hallHeight / 2)
-        exitNode.zPosition = 18
-        root.addChild(exitNode)
-        let exitWindow = WindowPane(
-            rect: CGRect(x: floorFrame.maxX - triggerWidth * 0.65, y: floorY, width: triggerWidth, height: hallHeight),
-            node: exitNode,
-            shattered: false
-        )
+            // Warm interior office glow spilling from the opened doorway.
+            let roomGlow = SKSpriteNode(color: UIColor(red: 1.0, green: 0.94, blue: 0.78, alpha: 0.72), size: CGSize(width: 18, height: 30))
+            roomGlow.position = CGPoint(x: doorX, y: floorY + 15)
+            roomGlow.zPosition = -2.2
+            root.addChild(roomGlow)
 
-        let entranceNode = SKSpriteNode(color: .white, size: CGSize(width: paneWidth, height: hallHeight))
-        entranceNode.position = CGPoint(x: floorFrame.minX + paneWidth / 2 + 1, y: floorY + hallHeight / 2)
-        entranceNode.zPosition = 18
-        root.addChild(entranceNode)
-        let entranceWindow = WindowPane(
-            rect: CGRect(x: floorFrame.minX - 6, y: floorY, width: triggerWidth, height: hallHeight),
-            node: entranceNode,
-            shattered: false
-        )
+            // Swinging door leaf pushed wide open as the runner bolts out.
+            let leaf = SKSpriteNode(color: UIColor(red: 0.36, green: 0.27, blue: 0.20, alpha: 1), size: CGSize(width: 16, height: 30))
+            leaf.anchorPoint = CGPoint(x: 0.0, y: 0.5)
+            leaf.position = CGPoint(x: doorX - 9, y: floorY + 15)
+            leaf.zPosition = 20
+            let window = SKSpriteNode(color: UIColor(red: 0.76, green: 0.88, blue: 0.95, alpha: 0.9), size: CGSize(width: 8, height: 10))
+            window.position = CGPoint(x: 8, y: 6)
+            leaf.addChild(window)
+            root.addChild(leaf)
+
+            // Animate pushing open right after frame 0!
+            let pushOpen = SKAction.sequence([
+                SKAction.wait(forDuration: 0.04),
+                SKAction.group([
+                    SKAction.scaleX(to: -0.55, duration: 0.22),
+                    SKAction.moveBy(x: -2, y: 0, duration: 0.22)
+                ])
+            ])
+            pushOpen.timingMode = .easeOut
+            leaf.run(pushOpen)
+
+            // Glowing green EXIT sign above the office launch door.
+            let exitBox = SKSpriteNode(color: UIColor(red: 0.12, green: 0.38, blue: 0.24, alpha: 1), size: CGSize(width: 18, height: 6))
+            exitBox.position = CGPoint(x: doorX, y: floorY + 38)
+            exitBox.zPosition = 2
+            let exitGlow = SKSpriteNode(color: UIColor(red: 0.36, green: 0.94, blue: 0.56, alpha: 1), size: CGSize(width: 14, height: 3))
+            exitGlow.zPosition = 0.1
+            exitBox.addChild(exitGlow)
+            root.addChild(exitBox)
+
+            // Open right-side rooftop doorway frame (no shatterable glass wall blocking the launch exit!).
+            let exitJamb = SKSpriteNode(color: PropPalette.steelDark, size: CGSize(width: 4, height: hallHeight))
+            exitJamb.position = CGPoint(x: floorFrame.maxX - 2, y: floorY + hallHeight / 2)
+            exitJamb.zPosition = -1
+            root.addChild(exitJamb)
+            let rightExitSign = SKSpriteNode(color: UIColor(red: 0.36, green: 0.94, blue: 0.56, alpha: 0.95), size: CGSize(width: 14, height: 4))
+            rightExitSign.position = CGPoint(x: floorFrame.maxX - 10, y: ceilingY - 4)
+            rightExitSign.zPosition = 2
+            root.addChild(rightExitSign)
+        } else {
+            // Shatterable entrance & exit glass panes for later mid-run hallways.
+            let paneWidth: CGFloat = 3
+            let triggerWidth: CGFloat = 28
+
+            let exitNode = SKSpriteNode(color: .white, size: CGSize(width: paneWidth, height: hallHeight))
+            exitNode.position = CGPoint(x: floorFrame.maxX - paneWidth / 2 - 1, y: floorY + hallHeight / 2)
+            exitNode.zPosition = 18
+            root.addChild(exitNode)
+            builtWindows.append(WindowPane(
+                rect: CGRect(x: floorFrame.maxX - triggerWidth * 0.65, y: floorY, width: triggerWidth, height: hallHeight),
+                node: exitNode,
+                shattered: false
+            ))
+
+            let entranceNode = SKSpriteNode(color: .white, size: CGSize(width: paneWidth, height: hallHeight))
+            entranceNode.position = CGPoint(x: floorFrame.minX + paneWidth / 2 + 1, y: floorY + hallHeight / 2)
+            entranceNode.zPosition = 18
+            root.addChild(entranceNode)
+            builtWindows.append(WindowPane(
+                rect: CGRect(x: floorFrame.minX - 6, y: floorY, width: triggerWidth, height: hallHeight),
+                node: entranceNode,
+                shattered: false
+            ))
+        }
 
         let ceilingRect = CGRect(x: floorFrame.minX, y: ceilingY, width: floorFrame.width, height: facadeHeight)
 
         return BuildResult(
             node: root,
-            windows: [entranceWindow, exitWindow],
+            windows: builtWindows,
             ceilingRect: ceilingRect,
             tintableSprites: tintable
         )
@@ -1050,10 +1112,11 @@ public enum ObstacleNodeBuilder {
         )
     }
 
-    /// Creates a modded industrial overhead warning girder requiring a slide underneath.
+    /// Creates a low-hanging office fluorescent housing / drop-ceiling duct beam
+    /// that still requires a slide underneath.
     ///
-    /// - Parameter ceilingY: If inside a hallway, suspension struts attach cleanly to the ceiling;
-    ///   otherwise rear gantry legs anchor down to `roofY` behind the player.
+    /// - Parameter ceilingY: If inside a hallway, hanging rods attach cleanly to the ceiling;
+    ///   otherwise rear frame legs anchor down to `roofY` behind the player.
     public static func makeOverheadObstacle(
         originX: CGFloat,
         roofY: CGFloat,
@@ -1071,51 +1134,73 @@ public enum ObstacleNodeBuilder {
 
         // Support framing (behind the runner so silhouette reads clearly).
         if let ceilingY, ceilingY > beamTopY {
-            let strutH = ceilingY - beamTopY
-            for sx in [originX + 6, originX + width - 6] {
-                let strut = SKSpriteNode(color: PropPalette.steelDark, size: CGSize(width: 3, height: strutH))
-                strut.position = CGPoint(x: sx, y: beamTopY + strutH / 2)
-                strut.zPosition = -16 // behind player
-                container.addChild(strut)
+            let rodH = ceilingY - beamTopY
+            for sx in [originX + 8, originX + width - 8] {
+                let rod = SKSpriteNode(color: PropPalette.aluminumMid, size: CGSize(width: 2, height: rodH))
+                rod.position = CGPoint(x: sx, y: beamTopY + rodH / 2)
+                rod.zPosition = -16 // behind player
+                container.addChild(rod)
+                let bracket = SKSpriteNode(color: PropPalette.aluminumLite, size: CGSize(width: 5, height: 2))
+                bracket.position = CGPoint(x: sx, y: beamTopY + 1)
+                bracket.zPosition = -15
+                container.addChild(bracket)
             }
         } else {
             let postH = overheadClearance + overheadBeamHeight
-            for sx in [originX + 2, originX + width - 2] {
-                let leg = SKSpriteNode(color: PropPalette.steelDark, size: CGSize(width: 3, height: postH))
+            for sx in [originX + 3, originX + width - 3] {
+                let leg = SKSpriteNode(color: PropPalette.aluminumDark, size: CGSize(width: 2.5, height: postH))
                 leg.position = CGPoint(x: sx, y: roofY + postH / 2)
                 leg.zPosition = -16 // behind player
                 container.addChild(leg)
             }
-            // Subtle crossbar cap above the girder.
-            let cap = SKSpriteNode(color: PropPalette.steelDark, size: CGSize(width: width + 4, height: 3))
+            // Drop-ceiling frame cap sitting on the housing.
+            let cap = SKSpriteNode(color: PropPalette.aluminumMid, size: CGSize(width: width + 6, height: 3))
             cap.position = CGPoint(x: midX, y: beamTopY + 1.5)
             cap.zPosition = 0
             container.addChild(cap)
         }
 
-        // Main steel girder body.
-        let body = SKSpriteNode(color: PropPalette.steelDark, size: CGSize(width: width, height: overheadBeamHeight))
+        // Dark aluminum fluorescent housing. Visual only; hitbox stays 46×22.
+        let body = SKSpriteNode(color: PropPalette.aluminumDark, size: CGSize(width: width, height: overheadBeamHeight))
         body.position = CGPoint(x: midX, y: midY)
         body.zPosition = 0
         container.addChild(body)
 
-        // Subtle inner riveted flange plate.
-        let flange = SKSpriteNode(color: PropPalette.steelMid, size: CGSize(width: width - 4, height: overheadBeamHeight - 8))
-        flange.position = CGPoint(x: midX, y: midY + 1)
+        let lip = SKSpriteNode(color: PropPalette.aluminumLite, size: CGSize(width: width, height: 1.4))
+        lip.position = CGPoint(x: midX, y: beamTopY - 0.7)
+        lip.zPosition = 0.15
+        container.addChild(lip)
+
+        // Recessed duct channel above the diffuser.
+        let flange = SKSpriteNode(color: PropPalette.aluminumMid, size: CGSize(width: width - 4, height: overheadBeamHeight - 9))
+        flange.position = CGPoint(x: midX, y: midY + 2.2)
         flange.zPosition = 0.2
         container.addChild(flange)
 
-        // Diagonal hazard stripes along the lower face of the beam.
+        // Soft fluorescent diffuser along the bottom face of the housing.
+        let diffuser = SKSpriteNode(
+            color: PropPalette.fluorescentDiffuser,
+            size: CGSize(width: width - 6, height: 3.4)
+        )
+        diffuser.position = CGPoint(x: midX, y: beamBottomY + 2.4)
+        diffuser.zPosition = 0.35
+        container.addChild(diffuser)
+
+        let diffuserGlow = SKShapeNode(rectOf: CGSize(width: width - 4, height: 5.2), cornerRadius: 1.4)
+        diffuserGlow.position = CGPoint(x: midX, y: beamBottomY + 2.2)
+        diffuserGlow.fillColor = UIColor(red: 0.92, green: 0.96, blue: 1.0, alpha: 0.28)
+        diffuserGlow.strokeColor = .clear
+        diffuserGlow.lineWidth = 0
+        diffuserGlow.blendMode = .add
+        diffuserGlow.zPosition = 0.4
+        container.addChild(diffuserGlow)
+
+        // Theme-accent louver ticks along the diffuser so applyTheme still retints the bar.
         let stripePath = CGMutablePath()
-        let stripeStep: CGFloat = 10
-        var sx = originX + 2
-        while sx < originX + width - 4 {
-            let w: CGFloat = 4
-            stripePath.move(to: CGPoint(x: sx, y: beamBottomY + 2))
-            stripePath.addLine(to: CGPoint(x: min(originX + width - 2, sx + w), y: beamBottomY + 2))
-            stripePath.addLine(to: CGPoint(x: min(originX + width - 2, sx + w + 4), y: beamBottomY + 7))
-            stripePath.addLine(to: CGPoint(x: min(originX + width - 2, sx + 4), y: beamBottomY + 7))
-            stripePath.closeSubpath()
+        let stripeStep: CGFloat = 8
+        var sx = originX + 4
+        while sx < originX + width - 6 {
+            stripePath.addRect(CGRect(x: sx, y: beamBottomY + 1.2, width: 3.2, height: 2.2))
             sx += stripeStep
         }
         let stripeNode = SKShapeNode(path: stripePath)

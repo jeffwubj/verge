@@ -236,4 +236,42 @@ final class PlayerControllerTests: XCTestCase {
         XCTAssertEqual(controller.epitaphKey, DeathReason.fall.rawValue)
         XCTAssertLessThan(controller.position.y, GameConfig.abyssY)
     }
+
+    func testDashingAcrossGapNeverFallsAndPreservesMidairJump() {
+        let controller = PlayerController(startPosition: CGPoint(x: 0, y: 120))
+        controller.addEnergy(1.0)
+        let startY = controller.position.y
+
+        // Activate dash directly over empty air (no solid floors underneath).
+        let startEvents = controller.advance(
+            dt: dt,
+            input: PlayerInput(dashJustPressed: true),
+            solidRects: [],
+            isNearTakeoffEdge: false
+        )
+        XCTAssertTrue(startEvents.contains(.dashStarted))
+
+        // Step across the entire dash duration: Y must never drop and player must stay alive.
+        for _ in 0..<30 where controller.isDashing {
+            controller.advance(dt: dt, input: PlayerInput(), solidRects: [], isNearTakeoffEdge: false)
+            XCTAssertEqual(controller.position.y, startY, accuracy: 0.01)
+            XCTAssertFalse(controller.isDead)
+        }
+
+        // After ending dash in midair, player keeps a jump opportunity.
+        XCTAssertFalse(controller.isDashing)
+        XCTAssertGreaterThanOrEqual(controller.velocity.y, 0)
+        XCTAssertGreaterThanOrEqual(controller.airJumpsRemaining, 1)
+    }
+
+    func testOpenRunAccelerationRemainsBalanced() {
+        let (controller, floors) = makeGroundedController(floorWidth: 50_000)
+        // Simulate 5 seconds of unobstructed running (300 frames at 60Hz).
+        for _ in 0..<300 {
+            controller.advance(dt: dt, input: PlayerInput(), solidRects: floors, isNearTakeoffEdge: false)
+        }
+        // Should accelerate noticeably from 125 without skyrocketing past ~230 in just 5 seconds.
+        XCTAssertGreaterThan(controller.velocity.x, GameConfig.initialVelocityX + 50)
+        XCTAssertLessThan(controller.velocity.x, 240)
+    }
 }

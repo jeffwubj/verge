@@ -13,21 +13,21 @@ public enum TrailSkin: String, CaseIterable, Identifiable {
 
     public var displayName: String {
         switch self {
-        case .classic: return "标准残影"
-        case .prism: return "棱镜光谱"
-        case .neonDual: return "霓虹双线"
-        case .ember: return "余烬粒子"
-        case .arc: return "雷电弧"
+        case .classic: return "下班残影"
+        case .prism: return "PPT 幻彩"
+        case .neonDual: return "Excel 荧光线"
+        case .ember: return "咖啡热气"
+        case .arc: return "消息电弧"
         }
     }
 
     public var shortName: String {
         switch self {
-        case .classic: return "STANDARD"
-        case .prism: return "PRISM"
-        case .neonDual: return "DUAL LINE"
-        case .ember: return "EMBER"
-        case .arc: return "ARC"
+        case .classic: return "CLOCK-OUT"
+        case .prism: return "SLIDE DECK"
+        case .neonDual: return "SPREADSHEET"
+        case .ember: return "ESPRESSO"
+        case .arc: return "PING ARC"
         }
     }
 

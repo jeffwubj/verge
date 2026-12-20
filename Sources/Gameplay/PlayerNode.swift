@@ -57,6 +57,8 @@ public final class PlayerNode: SKNode {
 
     public let sprite: SKSpriteNode
     public var trailSkin: TrailSkin = TrailSkin.loadSaved()
+    /// Fired when the salaryman sheds office gear. Argument is the new outfit stage (`1...4`).
+    public var onOutfitShed: ((Int) -> Void)?
     public private(set) var outfitStage: Int = 0
     private let stageFrames: [[SKTexture]]
     private var frames: [SKTexture] { stageFrames[min(max(outfitStage, 0), stageFrames.count - 1)] }
@@ -134,9 +136,12 @@ public final class PlayerNode: SKNode {
         let previous = outfitStage
         outfitStage = clamped
         applyFrame(index: currentFrameIndex, force: true)
-        if animated && clamped > previous, let parent {
+        if animated && clamped > previous {
             for step in (previous + 1)...clamped {
-                spawnShedItem(forStage: step, in: parent)
+                onOutfitShed?(step)
+                if let parent {
+                    spawnShedItem(forStage: step, in: parent)
+                }
             }
         }
     }
@@ -305,6 +310,30 @@ public final class PlayerNode: SKNode {
     }
 
     // MARK: - Public VFX Helpers
+
+    /// Spawns a comedic burst of fluttering memo papers & dust when pushing open the office door.
+    public func spawnOfficeDoorBurst(in parent: SKNode, origin: CGPoint) {
+        let paperTex = AssetManifest.shared.texture(named: "shed-paper")
+        paperTex.filteringMode = .nearest
+        for i in 0..<5 {
+            let paper = SKSpriteNode(texture: paperTex, size: CGSize(width: 8, height: 6))
+            paper.position = CGPoint(x: origin.x - 10 + CGFloat.random(in: -6...2), y: origin.y + CGFloat.random(in: -4...10))
+            paper.zPosition = zPosition + 1
+            paper.alpha = 0.95
+            parent.addChild(paper)
+
+            let driftX = CGFloat.random(in: 24...68)
+            let driftY = CGFloat.random(in: -6...28)
+            let duration = TimeInterval.random(in: 0.55...0.95)
+            let delay = Double(i) * 0.03
+            let move = SKAction.moveBy(x: driftX, y: driftY, duration: duration)
+            move.timingMode = .easeOut
+            let spin = SKAction.rotate(byAngle: CGFloat.random(in: -5...5), duration: duration)
+            let fade = SKAction.fadeOut(withDuration: 0.25)
+            paper.run(.sequence([.wait(forDuration: delay), .group([move, spin]), fade, .removeFromParent()]))
+        }
+        spawnDustPuff(at: CGPoint(x: origin.x - 12, y: origin.y - 4), count: 5, in: parent, color: UIColor(white: 0.95, alpha: 0.85))
+    }
 
     /// Spawns a crisp pixel dust puff burst at `position` inside `parent`.
     public func spawnDustPuff(at position: CGPoint, count: Int, in parent: SKNode, color: UIColor) {

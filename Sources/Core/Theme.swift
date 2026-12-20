@@ -116,8 +116,8 @@ public enum GameTheme: String, CaseIterable, Identifiable {
         switch self {
         case .classic:
             return ThemePalette(
-                displayName: "灰雾原版",
-                shortName: "CLASSIC",
+                displayName: "阴天早八",
+                shortName: "MORNING",
                 skyTop: UIColor(hex: 0xA9ACB2),
                 skyBottom: UIColor(hex: 0xDCE0E5),
                 farFog: UIColor(hex: 0xC6CBD2),
@@ -134,8 +134,8 @@ public enum GameTheme: String, CaseIterable, Identifiable {
             )
         case .dusk:
             return ThemePalette(
-                displayName: "黄昏琥珀",
-                shortName: "DUSK",
+                displayName: "晚六点下班",
+                shortName: "6:00 PM",
                 skyTop: UIColor(hex: 0x2F1E3A),
                 skyBottom: UIColor(hex: 0xE88D48),
                 farFog: UIColor(hex: 0xB85D43),
@@ -152,8 +152,8 @@ public enum GameTheme: String, CaseIterable, Identifiable {
             )
         case .cyber:
             return ThemePalette(
-                displayName: "赛博霓虹",
-                shortName: "CYBER",
+                displayName: "深夜通宵",
+                shortName: "OVERTIME",
                 skyTop: UIColor(hex: 0x09061B),
                 skyBottom: UIColor(hex: 0x281349),
                 farFog: UIColor(hex: 0x4C1D6F),
@@ -170,8 +170,8 @@ public enum GameTheme: String, CaseIterable, Identifiable {
             )
         case .rain:
             return ThemePalette(
-                displayName: "暴雨暗夜",
-                shortName: "RAIN",
+                displayName: "台风通勤",
+                shortName: "TYPHOON",
                 skyTop: UIColor(hex: 0x0D1621),
                 skyBottom: UIColor(hex: 0x2C4154),
                 farFog: UIColor(hex: 0x3A5066),
@@ -188,8 +188,8 @@ public enum GameTheme: String, CaseIterable, Identifiable {
             )
         case .aurora:
             return ThemePalette(
-                displayName: "极光白昼",
-                shortName: "AURORA",
+                displayName: "带薪休假",
+                shortName: "PTO DAY",
                 skyTop: UIColor(hex: 0x6BAEC9),
                 skyBottom: UIColor(hex: 0xE2F7F5),
                 farFog: UIColor(hex: 0xB8E0DF),
@@ -206,8 +206,8 @@ public enum GameTheme: String, CaseIterable, Identifiable {
             )
         case .crimson:
             return ThemePalette(
-                displayName: "赤红警报",
-                shortName: "CRIMSON",
+                displayName: "DDL 警报",
+                shortName: "DEADLINE",
                 skyTop: UIColor(hex: 0x16070B),
                 skyBottom: UIColor(hex: 0x5B131E),
                 farFog: UIColor(hex: 0x7A1C26),
@@ -224,8 +224,8 @@ public enum GameTheme: String, CaseIterable, Identifiable {
             )
         case .abyss:
             return ThemePalette(
-                displayName: "深海微光",
-                shortName: "ABYSS",
+                displayName: "凌晨三点",
+                shortName: "3:00 AM",
                 skyTop: UIColor(hex: 0x040B1A),
                 skyBottom: UIColor(hex: 0x142C52),
                 farFog: UIColor(hex: 0x1D3B6B),

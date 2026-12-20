@@ -48,34 +48,34 @@ public enum MissionKind: String, Codable, CaseIterable, Sendable {
     public var defaultTitle: String {
         switch self {
         case .perfectJumpsInRun:
-            return "单局完成 3 次完美起跳"
+            return "单局完成 3 次卡点边缘起跳"
         case .slidesUnderOverhead:
-            return "单局滑铲钻过 4 个高空梁"
+            return "单局滑过 4 个灯管障碍"
         case .dashSmashes:
-            return "冲刺撞碎 2 个障碍"
+            return "冲刺撞飞 2 张办公桌"
         case .cumulativeDistance:
-            return "累计奔跑 1500m"
+            return "累计逃离 1500m"
         case .rainCombo:
-            return "暴雨主题下达成 ×5 连击"
+            return "台风通勤达成 ×5 连击"
         case .singleRunDistance:
-            return "单局奔跑 400m"
+            return "单局逃出 400m"
         }
     }
 
     public var defaultShortTitle: String {
         switch self {
         case .perfectJumpsInRun:
-            return "完美起跳 ×3"
+            return "卡点边缘起跳 ×3"
         case .slidesUnderOverhead:
-            return "滑铲钻梁 ×4"
+            return "滑过灯管障碍 ×4"
         case .dashSmashes:
-            return "冲刺破障 ×2"
+            return "冲刺撞飞办公桌 ×2"
         case .cumulativeDistance:
-            return "累计 1500m"
+            return "累计逃离 1500m"
         case .rainCombo:
-            return "暴雨 ×5 连击"
+            return "台风通勤 ×5 连击"
         case .singleRunDistance:
-            return "单局 400m"
+            return "单局逃出 400m"
         }
     }
 
@@ -500,7 +500,17 @@ public final class MissionStore {
         }
         do {
             let decoded = try JSONDecoder().decode(PersistedState.self, from: data)
-            activeMissions = decoded.activeMissions
+            activeMissions = decoded.activeMissions.map { mission in
+                MissionProgress(
+                    id: mission.id,
+                    kind: mission.kind,
+                    title: mission.kind.defaultTitle,
+                    shortTitle: mission.kind.defaultShortTitle,
+                    target: mission.target,
+                    current: mission.current,
+                    xpReward: mission.xpReward
+                )
+            }
             awardedMissionIDs = Set(decoded.awardedMissionIDs)
             totalXP = max(0, decoded.totalXP)
             totalCompletedMissions = max(0, decoded.totalCompletedMissions)

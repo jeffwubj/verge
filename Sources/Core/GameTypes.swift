@@ -155,6 +155,8 @@ public enum CoachStore {
     public static let dashDoneKey = "verge.coach.dashDone"
     /// How many runs have already shown the dash cue (the lesson repeats at most once).
     public static let dashShownRunsKey = "verge.coach.dashShownRuns"
+    /// How many runs have started; used to keep the early slide cue on the first few runs.
+    public static let runsPlayedKey = "verge.coach.runsPlayed"
 
     public static var slideDone: Bool {
         get { UserDefaults.standard.bool(forKey: slideDoneKey) }
@@ -171,11 +173,27 @@ public enum CoachStore {
         set { UserDefaults.standard.set(newValue, forKey: dashShownRunsKey) }
     }
 
+    public static var runsPlayed: Int {
+        get { UserDefaults.standard.integer(forKey: runsPlayedKey) }
+        set { UserDefaults.standard.set(newValue, forKey: runsPlayedKey) }
+    }
+
+    /// True until the player has completed the first clean beam slide.
+    public static var needsSlideLesson: Bool {
+        !slideDone
+    }
+
+    /// Fresh installs and the first handful of runs still get the early slide prompt.
+    public static var isEarlyRun: Bool {
+        runsPlayed < 3
+    }
+
     public static func reset() {
         let defaults = UserDefaults.standard
         defaults.removeObject(forKey: slideDoneKey)
         defaults.removeObject(forKey: dashDoneKey)
         defaults.removeObject(forKey: dashShownRunsKey)
+        defaults.removeObject(forKey: runsPlayedKey)
     }
 }
 
@@ -249,6 +267,10 @@ public final class HUDState {
     public var calloutID: Int
     public var calloutKind: CalloutKind
     public var energyReady: Bool
+    /// True while a surge dash is in progress, so the HUD can hide the ready cue.
+    public var isDashing: Bool
+    /// True when the current slide cue is the early-run onboarding prompt.
+    public var coachSlideStartHint: Bool
     /// Normalized remaining combo timer in `0...1`.
     public var comboTimeRemaining: Double {
         didSet {
@@ -312,6 +334,8 @@ public final class HUDState {
         self.calloutID = 0
         self.calloutKind = .perfect
         self.energyReady = stats.energy >= GameConfig.dashMinEnergy
+        self.isDashing = false
+        self.coachSlideStartHint = false
         self.comboTimeRemaining = 0
         self.coachCue = nil
         self.coachCueID = 0
@@ -357,14 +381,16 @@ public final class HUDState {
         }
     }
 
-    public func showCoachCue(_ cue: CoachCue) {
+    public func showCoachCue(_ cue: CoachCue, slideStartHint: Bool = false) {
         coachCue = cue
+        coachSlideStartHint = cue == .slide && slideStartHint
         coachCueID &+= 1
     }
 
     public func hideCoachCue(_ cue: CoachCue? = nil) {
         if cue == nil || coachCue == cue {
             coachCue = nil
+            coachSlideStartHint = false
         }
     }
 
@@ -395,7 +421,9 @@ public final class HUDState {
         missionToast = nil
         comboTimeRemaining = 0
         energyReady = false
+        isDashing = false
         coachCue = nil
+        coachSlideStartHint = false
         showSlideTipOnGameOver = false
         scorePopup = nil
         milestoneBanner = nil

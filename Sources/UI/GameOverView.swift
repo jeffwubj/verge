@@ -126,7 +126,7 @@ public struct GameOverView: View {
                     .lineLimit(2)
                     .minimumScaleFactor(0.78)
             } else {
-                Text("奔跑终止")
+                Text(L10n.runEnded)
                     .font(.system(size: 20, weight: .black, design: .rounded))
                     .foregroundStyle(.white)
             }
@@ -152,12 +152,12 @@ public struct GameOverView: View {
         ]
 
         return LazyVGrid(columns: columns, spacing: 8) {
-            statTile(label: "距离", value: "\(stats.distanceMeters)", unit: "m", highlight: true)
-            statTile(label: "分数", value: "\(stats.score)", unit: nil, highlight: true)
-            statTile(label: "最高连击", value: "×\(max(1, stats.maxCombo))", unit: nil, highlight: false)
-            statTile(label: "完美起跳", value: "\(stats.perfectJumps)", unit: nil, highlight: false)
-            statTile(label: "滑铲", value: "\(stats.slides)", unit: nil, highlight: false)
-            statTile(label: "冲刺", value: "\(stats.dashes)", unit: nil, highlight: false)
+            statTile(label: L10n.distance, value: "\(stats.distanceMeters)", unit: "m", highlight: true)
+            statTile(label: L10n.score, value: "\(stats.score)", unit: nil, highlight: true)
+            statTile(label: L10n.maxCombo, value: "×\(max(1, stats.maxCombo))", unit: nil, highlight: false)
+            statTile(label: L10n.perfectJumps, value: "\(stats.perfectJumps)", unit: nil, highlight: false)
+            statTile(label: L10n.slides, value: "\(stats.slides)", unit: nil, highlight: false)
+            statTile(label: L10n.dashes, value: "\(stats.dashes)", unit: nil, highlight: false)
         }
     }
 
@@ -236,6 +236,10 @@ public struct GameOverView: View {
                 Text("LV.\(store.level)")
                     .font(.system(size: 10, weight: .black, design: .rounded))
                     .foregroundStyle(palette.accentColor)
+                Text(L10n.jobTitle(forLevel: store.level))
+                    .font(.system(size: 9.5, weight: .semibold, design: .rounded))
+                    .foregroundStyle(.white.opacity(0.62))
+                    .lineLimit(1)
                 GeometryReader { geo in
                     ZStack(alignment: .leading) {
                         Capsule().fill(.white.opacity(0.14))
@@ -289,7 +293,7 @@ public struct GameOverView: View {
                 HStack(spacing: 8) {
                     Image(systemName: "arrow.counterclockwise")
                         .font(.system(size: 14, weight: .black))
-                    Text("再来一局")
+                    Text(L10n.playAgain)
                         .font(.system(size: 15, weight: .heavy, design: .rounded))
                 }
                 .foregroundStyle(accentForeground)
@@ -314,7 +318,7 @@ public struct GameOverView: View {
                 HStack(spacing: 6) {
                     Image(systemName: "house.fill")
                         .font(.system(size: 12, weight: .bold))
-                    Text("返回标题")
+                    Text(L10n.backToTitle)
                         .font(.system(size: 14, weight: .bold, design: .rounded))
                 }
                 .foregroundStyle(.white.opacity(0.9))

@@ -46,9 +46,9 @@ public enum GameConfig {
     // MARK: - Perfect Edge Jump, Dash/Surge & Combo
 
     public static let perfectEdgeWindow: CGFloat = 32
-    public static let perfectBoostX: CGFloat = 38
+    public static let perfectBoostX: CGFloat = 22
     public static let dashDuration: TimeInterval = 0.22
-    public static let dashSpeedBoost: CGFloat = 320
+    public static let dashSpeedBoost: CGFloat = 280
     public static let dashMinEnergy: Double = 0.5
     public static let dashEnergyCost: Double = 0.5
     public static let perfectEnergyGain: Double = 0.28

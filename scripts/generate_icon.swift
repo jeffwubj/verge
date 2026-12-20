@@ -1,7 +1,8 @@
 #!/usr/bin/env swift
-// Generates an original 1024x1024 RGB pixel-art / mosaic App Icon for Verge.
-// Drawn on a crisp 64x64 pixel grid (16x16 blocks per pixel) so it looks
-// sharp, readable, and unmistakably matches Verge's in-game pixel-art style.
+// Generates the 1024x1024 RGB pixel-art App Icon for "准点下班 / OFF THE CLOCK".
+// Drawn on a crisp 64x64 pixel grid (16x16 blocks per pixel) matching the game's
+// in-world palette: warm 6:00 PM dusk sky, 9:55 PM glowing overtime clock tower,
+// and our camel-trench-coat salaryman bursting away with briefcase and flying papers.
 
 import AppKit
 import CoreGraphics
@@ -38,9 +39,9 @@ struct RGB {
 
 let gridSize = 64
 let outputSize = 1024
-let cellSize = outputSize / gridSize // 16px per pixel-art block
+let cellSize = outputSize / gridSize
 
-var grid = Array(repeating: Array(repeating: RGB(0x09061B), count: gridSize), count: gridSize)
+var grid = Array(repeating: Array(repeating: RGB(0x221633), count: gridSize), count: gridSize)
 
 @inline(__always)
 func setPixel(_ x: Int, _ y: Int, _ color: RGB) {
@@ -56,6 +57,22 @@ func fillRect(_ x: Int, _ y: Int, _ w: Int, _ h: Int, _ color: RGB) {
     }
 }
 
+func fillCircle(_ cx: Double, _ cy: Double, _ r: Double, _ color: RGB) {
+    let minX = Int(floor(cx - r))
+    let maxX = Int(ceil(cx + r))
+    let minY = Int(floor(cy - r))
+    let maxY = Int(ceil(cy + r))
+    for y in minY...maxY {
+        for x in minX...maxX {
+            let dx = (Double(x) + 0.5) - cx
+            let dy = (Double(y) + 0.5) - cy
+            if dx * dx + dy * dy <= r * r {
+                setPixel(x, y, color)
+            }
+        }
+    }
+}
+
 func drawLine(_ x0: Int, _ y0: Int, _ x1: Int, _ y1: Int, thickness: Int = 1, _ color: RGB) {
     let steps = max(abs(x1 - x0), abs(y1 - y0))
     if steps == 0 {
@@ -66,232 +83,212 @@ func drawLine(_ x0: Int, _ y0: Int, _ x1: Int, _ y1: Int, thickness: Int = 1, _ 
         let t = Double(i) / Double(steps)
         let x = Int((Double(x0) + Double(x1 - x0) * t).rounded())
         let y = Int((Double(y0) + Double(y1 - y0) * t).rounded())
-        let offset = thickness / 2
-        fillRect(x - offset, y - offset, thickness, thickness, color)
+        let off = thickness / 2
+        fillRect(x - off, y - off, thickness, thickness, color)
     }
 }
 
-// MARK: - Palette (matches Verge Cyber/Dusk in-game pixel art)
-let skyColors: [RGB] = [
-    RGB(0x09061B),
-    RGB(0x0D0824),
-    RGB(0x130B30),
-    RGB(0x1B0E3B),
-    RGB(0x251247),
-    RGB(0x321754),
-    RGB(0x411C5E)
+// MARK: - Palette (6:00 PM Escape Dusk + Camel Trench Coat Hero)
+let skyStops: [RGB] = [
+    RGB(0x1E1530),
+    RGB(0x311F44),
+    RGB(0x522949),
+    RGB(0x8E3D45),
+    RGB(0xC96244),
+    RGB(0xE8944C),
+    RGB(0xF6C36B)
 ]
-let sunPalette: [RGB] = [
-    RGB(0xFFF07C),
-    RGB(0xFFC25C),
-    RGB(0xFF7FA2),
-    RGB(0xF53B94),
-    RGB(0xC2207C)
-]
-let cyanBright = RGB(0x00F5FF)
-let cyanSoft = RGB(0x63FAFF)
-let cyanDim = RGB(0x0A7E99)
-let magentaEdge = RGB(0xFF2EA6)
-let magentaDim = RGB(0x7A1652)
-let farBldg = RGB(0x1E1538)
-let midBldg = RGB(0x140E2B)
-let foreBldg = RGB(0x0A0714)
-let foreTrim = RGB(0x231B3C)
-let windowCyan = RGB(0x36D7E8)
-let windowPink = RGB(0xF052A8)
-let runnerDark = RGB(0x05030B)
+let sunCore = RGB(0xFFF3B0)
+let sunMid = RGB(0xFFD26E)
 
-// MARK: - 1. Clean stepped pixel sky bands
+let farTower = RGB(0x3E263D)
+let clockTowerDark = RGB(0x1A1525)
+let clockTowerMid = RGB(0x282138)
+let clockTowerRim = RGB(0x493B5A)
+let roofDark = RGB(0x120F1B)
+let roofRim = RGB(0xF6C86F)
+let exitGreen = RGB(0x4BE08D)
+let exitGreenDim = RGB(0x1C7549)
+let beaconRed = RGB(0xFF4757)
+let winWarm = RGB(0xFFD57D)
+
+let coatMain = RGB(0xC9B28A)
+let coatHi = RGB(0xE7D5B3)
+let coatShade = RGB(0x917C59)
+let coatDark = RGB(0x635239)
+let suitDark = RGB(0x1F2430)
+let shirtWhite = RGB(0xF0F4F8)
+let tieRed = RGB(0xB83236)
+let skinMain = RGB(0xEBC4A8)
+let skinHi = RGB(0xF8DEC8)
+let hairDark = RGB(0x282422)
+let glassesGlow = RGB(0xFFFFFF)
+let shoeDark = RGB(0x141212)
+let briefDark = RGB(0x4A2E1A)
+let briefMain = RGB(0x7B5030)
+let briefHi = RGB(0xA67246)
+let goldBuckle = RGB(0xE6BD5A)
+let paperWhite = RGB(0xFAFBFD)
+let paperShade = RGB(0xCCD4DF)
+
+// 1. Dusk Gradient Sky (subtle Bayer bands)
+let bayer: [[Int]] = [
+    [0, 8, 2, 10],
+    [12, 4, 14, 6],
+    [3, 11, 1, 9],
+    [15, 7, 13, 5]
+]
 for y in 0..<gridSize {
-    let idx = min(skyColors.count - 1, (y * skyColors.count) / gridSize)
+    let t = Double(y) / Double(gridSize - 1) * Double(skyStops.count - 1)
+    let i0 = min(skyStops.count - 2, Int(floor(t)))
+    let frac = t - Double(i0)
     for x in 0..<gridSize {
-        setPixel(x, y, skyColors[idx])
+        let d = (Double(bayer[y & 3][x & 3]) / 16.0 - 0.5) * 0.25
+        setPixel(x, y, skyStops[i0].blended(with: skyStops[i0 + 1], t: frac + d))
     }
 }
 
-// Subtle horizon glow band behind rooftops
-for y in 34...47 {
-    let t = Double(y - 34) / 13.0
-    for x in 0..<gridSize {
-        grid[y][x] = grid[y][x].blended(with: RGB(0x5B1B62), t: 0.25 * (1.0 - abs(t - 0.55) * 1.8))
-    }
-}
+// 2. Low Golden Setting Sun (6:00 PM Freedom!) shining cleanly behind the jumper!
+fillCircle(37.0, 31.0, 14.5, sunMid)
+fillCircle(37.0, 31.0, 10.5, sunCore)
 
-// MARK: - 2. Crisp 1px pixel stars
-let stars: [(Int, Int, RGB)] = [
-    (6, 6, RGB(0xFFFFFF)), (12, 11, cyanSoft), (19, 5, RGB(0xE8DCFF)),
-    (27, 4, RGB(0xFFFFFF)), (43, 6, magentaEdge), (51, 9, RGB(0xFFFFFF)),
-    (57, 5, cyanSoft), (58, 15, RGB(0xE8DCFF)), (8, 18, RGB(0xB8A6FF)),
-    (16, 15, RGB(0xFFFFFF)), (49, 17, cyanSoft), (4, 13, RGB(0xD5C8FF))
+// 3. Distant City Skyline
+let skyBlocks: [(Int, Int, Int)] = [
+    (0, 38, 9), (9, 34, 8), (22, 40, 10), (32, 36, 9), (41, 41, 10), (51, 35, 13)
 ]
-for (sx, sy, sc) in stars {
-    setPixel(sx, sy, sc)
+for (bx, by, bw) in skyBlocks {
+    fillRect(bx, by, bw, gridSize - by, farTower)
 }
 
-// MARK: - 3. Iconic retro synthwave pixel sun (centered behind runner)
-let sunCX = 31.5
-let sunCY = 27.5
-let sunR = 17.0
-for y in 9...46 {
-    // Classic crisp horizontal scanline gaps in lower half
-    if y == 34 || y == 37 || y == 38 || y == 41 || y == 42 || y == 44 {
-        continue
+// 4. Giant 9:55 PM Overtime Clock Tower on the Left
+fillRect(2, 18, 20, 46, clockTowerDark)
+fillRect(4, 10, 16, 10, clockTowerMid)
+drawLine(12, 4, 12, 10, thickness: 2, clockTowerRim)
+setPixel(12, 3, beaconRed)
+setPixel(13, 3, beaconRed)
+fillRect(2, 18, 20, 2, clockTowerRim)
+fillRect(20, 18, 2, 46, RGB(0x100C18))
+
+// Bright luminous clock face (reads clearly even at 60px!)
+fillCircle(12.0, 29.0, 7.6, clockTowerRim)
+fillCircle(12.0, 29.0, 6.2, paperWhite)
+drawLine(12, 29, 7, 27, thickness: 1, shoeDark)  // ~9:55 hour hand
+drawLine(12, 29, 10, 24, thickness: 1, shoeDark) // minute hand at 55
+setPixel(12, 29, tieRed)
+
+// Warm lit office windows on the tower
+for wy in stride(from: 40, to: 58, by: 5) {
+    for wx in [5, 10, 15] {
+        fillRect(wx, wy, 3, 3, (wx + wy) % 2 == 0 ? winWarm : RGB(0x3B304D))
     }
-    for x in 13...50 {
-        let dx = Double(x) - sunCX
-        let dy = Double(y) - sunCY
-        if dx * dx + dy * dy <= sunR * sunR {
-            let norm = max(0, min(1, (Double(y) - (sunCY - sunR)) / (sunR * 2.0)))
-            let band = min(sunPalette.count - 1, Int(norm * Double(sunPalette.count)))
-            setPixel(x, y, sunPalette[band])
+}
+
+// 5. Lower Launch Roof Edge + Glowing Green EXIT Door Accent
+fillRect(0, 52, 28, 12, roofDark)
+fillRect(0, 52, 28, 2, roofRim)
+// Exit sign glowing cleanly on the rooftop doorway behind him
+fillRect(7, 46, 8, 4, exitGreenDim)
+fillRect(8, 47, 6, 2, exitGreen)
+
+// Far right target rooftop lip
+fillRect(50, 55, 14, 9, roofDark)
+fillRect(50, 55, 14, 2, roofRim)
+
+// 6. Fluttering White Memo Papers bursting behind the salaryman!
+let papers: [(Int, Int, Int, Int)] = [
+    (22, 20, 5, 3),
+    (27, 13, 4, 3),
+    (20, 32, 4, 3),
+    (26, 39, 5, 3),
+    (34, 15, 3, 2)
+]
+for (px, py, pw, ph) in papers {
+    fillRect(px, py, pw, ph, paperWhite)
+    fillRect(px, py + ph - 1, pw, 1, paperShade)
+}
+
+// 7. Hero: Middle-aged Salaryman leaping boldly right in Camel Trench Coat!
+// Speed streaks
+drawLine(22, 26, 30, 26, thickness: 1, paperWhite)
+drawLine(24, 36, 31, 36, thickness: 1, sunMid)
+
+// Flowing camel trench-coat skirt swept dramatically backward
+drawLine(34, 34, 22, 39, thickness: 4, coatShade)
+drawLine(35, 32, 25, 36, thickness: 4, coatMain)
+drawLine(34, 31, 25, 34, thickness: 1, coatHi)
+
+// Back bent leg (charcoal slacks + shoe)
+drawLine(38, 36, 33, 42, thickness: 3, RGB(0x141720))
+drawLine(33, 42, 28, 46, thickness: 3, RGB(0x141720))
+fillRect(25, 45, 5, 3, shoeDark)
+
+// Forward driving leg (leaping across gap!)
+drawLine(40, 36, 46, 39, thickness: 4, suitDark)
+drawLine(46, 39, 49, 45, thickness: 3, suitDark)
+fillRect(48, 44, 6, 3, shoeDark)
+fillRect(51, 44, 3, 1, RGB(0x6D635B))
+
+// Trench coat torso + belt + shirt V + short red tie
+fillRect(35, 22, 9, 14, coatMain)
+fillRect(35, 22, 2, 14, coatHi)
+fillRect(42, 22, 2, 14, coatShade)
+fillRect(35, 31, 9, 2, coatDark)
+fillRect(40, 31, 2, 2, goldBuckle)
+// Shirt V & neat short tie
+fillRect(40, 22, 3, 5, shirtWhite)
+fillRect(41, 23, 2, 5, tieRed)
+
+// Back arm swinging back
+drawLine(36, 23, 30, 29, thickness: 3, coatShade)
+fillCircle(29.5, 29.5, 1.5, skinMain)
+
+// Front arm reaching up & forward with swinging Brown Leather Briefcase!
+drawLine(42, 23, 49, 27, thickness: 3, coatMain)
+drawLine(42, 22, 48, 26, thickness: 1, coatHi)
+fillCircle(49.5, 27.5, 1.8, skinMain)
+
+// Swinging classic brown briefcase
+fillRect(48, 29, 4, 2, briefDark) // handle
+fillRect(44, 31, 12, 9, briefDark)
+fillRect(45, 32, 10, 7, briefMain)
+fillRect(45, 32, 10, 1, briefHi)
+fillRect(47, 34, 2, 2, goldBuckle)
+fillRect(51, 34, 2, 2, goldBuckle)
+
+// Middle-aged salaryman head + solid neck bridge: warm skin, receding hairline, crisp spectacles!
+fillRect(38, 20, 4, 3, skinMain)       // neck connecting head solidly to coat collar
+fillCircle(41.5, 16.5, 4.2, skinMain)
+fillRect(38, 12, 6, 3, hairDark)      // back/side hair
+fillRect(37, 14, 2, 4, hairDark)
+fillRect(42, 12, 3, 2, skinHi)        // slight receding forehead shine
+fillRect(45, 16, 2, 2, skinHi)        // nose
+fillRect(42, 15, 3, 2, glassesGlow)   // glinting glasses
+fillRect(40, 15, 2, 1, shoeDark)      // glasses arm
+fillRect(43, 19, 2, 1, shoeDark)      // determined open mouth
+
+// Subtle corner darkening frame (keeps iOS rounded mask clean and vivid)
+for y in 0..<gridSize {
+    for x in 0..<gridSize {
+        let nx = (Double(x) + 0.5) / Double(gridSize) - 0.5
+        let ny = (Double(y) + 0.5) / Double(gridSize) - 0.5
+        let r = sqrt(nx * nx + ny * ny)
+        if r > 0.44 {
+            let k = min(0.28, (r - 0.44) * 0.9)
+            grid[y][x] = grid[y][x].blended(with: RGB(0x0D0A14), t: k)
         }
     }
 }
 
-// MARK: - 4. Far pixel skyline silhouettes (with pixel antennas)
-let farTowers: [(x: Int, y: Int, w: Int, antenna: Int)] = [
-    (0, 29, 8, 0),
-    (8, 22, 7, 5),
-    (15, 31, 6, 0),
-    (43, 30, 7, 0),
-    (50, 19, 8, 6),
-    (58, 27, 6, 0)
-]
-for t in farTowers {
-    fillRect(t.x, t.y, t.w, gridSize - t.y, farBldg)
-    if t.antenna > 0 {
-        let ax = t.x + t.w / 2
-        fillRect(ax, t.y - t.antenna, 1, t.antenna, farBldg)
-        setPixel(ax, t.y - t.antenna, magentaEdge)
-    }
-}
-
-// MARK: - 5. Mid pixel skyline + crisp 2x2 pixel windows
-let midTowers: [(x: Int, y: Int, w: Int)] = [
-    (0, 35, 11),
-    (11, 31, 9),
-    (45, 33, 10),
-    (55, 37, 9)
-]
-for t in midTowers {
-    fillRect(t.x, t.y, t.w, gridSize - t.y, midBldg)
-    for wy in stride(from: t.y + 3, to: 52, by: 4) {
-        for wx in stride(from: t.x + 2, to: t.x + t.w - 2, by: 3) {
-            let h = (wx * 11 + wy * 7) % 6
-            if h == 0 || h == 3 {
-                fillRect(wx, wy, 2, 1, windowCyan)
-            } else if h == 1 {
-                fillRect(wx, wy, 2, 1, windowPink)
-            }
-        }
-    }
-}
-
-// Clean vertical cyan abyss column in the rooftop gap
-for y in 44..<gridSize {
-    let glow = 1.0 - Double(y - 44) / 22.0
-    for x in 22...41 {
-        let center = 1.0 - abs(Double(x) - 31.5) / 10.0
-        let a = max(0, center) * max(0, 0.28 + 0.14 * glow)
-        grid[y][x] = grid[y][x].blended(with: cyanDim, t: a)
-    }
-}
-
-// MARK: - 6. Foreground pixel rooftops (left takeoff & right landing)
-// Left building — clean pixel-stepped roof with glowing cyan takeoff edge
-for x in 0...22 {
-    let roofY = max(44, 51 - (x * 7) / 22)
-    fillRect(x, roofY, 1, gridSize - roofY, foreBldg)
-    setPixel(x, roofY + 1, foreTrim)
-    setPixel(x, roofY, x >= 17 ? RGB(0xFFFFFF) : cyanBright)
-    if x >= 16 {
-        grid[roofY - 1][x] = grid[roofY - 1][x].blended(with: cyanSoft, t: 0.45)
-    }
-}
-// Crisp cyan vertical trim on right drop edge of left building
-fillRect(22, 45, 1, 9, cyanDim)
-setPixel(22, 44, RGB(0xFFFFFF))
-// Lit pixel windows on left foreground building
-fillRect(3, 55, 3, 2, windowCyan)
-fillRect(9, 53, 3, 2, windowPink)
-fillRect(15, 51, 3, 2, windowCyan)
-fillRect(6, 59, 3, 2, windowCyan)
-fillRect(12, 57, 3, 2, windowCyan)
-fillRect(18, 56, 2, 2, windowPink)
-
-// Right building — glowing magenta landing edge
-for x in 41..<gridSize {
-    let roofY = 47 + ((x - 41) * 4) / 22
-    fillRect(x, roofY, 1, gridSize - roofY, foreBldg)
-    setPixel(x, roofY + 1, foreTrim)
-    setPixel(x, roofY, x <= 46 ? RGB(0xFFFFFF) : magentaEdge)
-    if x <= 47 {
-        grid[roofY - 1][x] = grid[roofY - 1][x].blended(with: magentaEdge, t: 0.35)
-    }
-}
-fillRect(41, 48, 1, 8, magentaDim)
-setPixel(41, 47, RGB(0xFFFFFF))
-fillRect(46, 53, 3, 2, windowPink)
-fillRect(52, 55, 3, 2, windowCyan)
-fillRect(58, 56, 3, 2, windowPink)
-fillRect(48, 58, 3, 2, windowCyan)
-fillRect(55, 60, 3, 2, windowCyan)
-
-// MARK: - 7. Pixel motion trails behind the runner
-drawLine(17, 42, 28, 34, thickness: 2, cyanDim)
-drawLine(20, 42, 29, 35, thickness: 1, cyanBright)
-drawLine(15, 39, 25, 31, thickness: 1, magentaDim)
-setPixel(22, 43, RGB(0xFFFFFF))
-setPixel(24, 41, cyanBright)
-setPixel(25, 43, cyanSoft)
-
-// MARK: - 8. Bold, readable pixel-art leaping Verge runner
-// Subtle cyan rim behind silhouette so it pops razor-sharp against the sun
-let runnerParts: [() -> Void] = [
-    // back leg
-    { drawLine(29, 32, 20, 41, thickness: 3, runnerDark) },
-    // front bent leg
-    { drawLine(31, 31, 35, 34, thickness: 3, runnerDark) },
-    { drawLine(35, 34, 34, 39, thickness: 3, runnerDark) },
-    { fillRect(34, 39, 3, 2, runnerDark) },
-    // torso
-    { drawLine(29, 31, 35, 24, thickness: 4, runnerDark) },
-    // trailing arm
-    { drawLine(33, 25, 25, 27, thickness: 2, runnerDark) },
-    // reaching front arm (clear gap below helmet so head silhouette stays crisp)
-    { drawLine(34, 27, 43, 25, thickness: 2, runnerDark) },
-    // head
-    { fillRect(35, 17, 6, 6, runnerDark) },
-    { fillRect(36, 16, 4, 1, runnerDark) },
-    { fillRect(36, 23, 4, 1, runnerDark) }
-]
-
-// First pass: cyan backlight scarf streaming left
-drawLine(33, 23, 23, 24, thickness: 2, cyanBright)
-drawLine(23, 24, 15, 27, thickness: 2, cyanSoft)
-drawLine(15, 27, 12, 29, thickness: 1, cyanBright)
-setPixel(32, 22, RGB(0xFFFFFF))
-
-// Runner silhouette
-for draw in runnerParts {
-    draw()
-}
-
-// Glowing cyan visor slit on helmet
-fillRect(38, 19, 3, 2, cyanBright)
-setPixel(40, 19, RGB(0xFFFFFF))
-
-// MARK: - 9. Rasterize 64x64 grid to 1024x1024 RGB bitmap (no alpha channel)
+// Rasterize 64x64 grid to 1024x1024 RGB PNG
 var pixels = [UInt8](repeating: 0, count: outputSize * outputSize * 3)
 for gy in 0..<gridSize {
     for gx in 0..<gridSize {
         let c = grid[gy][gx]
-        let startY = gy * cellSize
-        let startX = gx * cellSize
         for dy in 0..<cellSize {
-            let rowOffset = (startY + dy) * outputSize * 3
+            let py = gy * cellSize + dy
+            let rowStart = py * outputSize * 3
             for dx in 0..<cellSize {
-                let idx = rowOffset + (startX + dx) * 3
+                let idx = rowStart + (gx * cellSize + dx) * 3
                 pixels[idx] = c.r
                 pixels[idx + 1] = c.g
                 pixels[idx + 2] = c.b
@@ -334,4 +331,4 @@ guard CGImageDestinationFinalize(dest) else {
     exit(1)
 }
 
-print("Generated pixel-art icon: \(outPath) (\(outputSize)x\(outputSize), \(gridSize)x\(gridSize) grid, RGB)")
+print("Generated Off The Clock pixel-art icon: \(outPath) (\(outputSize)x\(outputSize), \(gridSize)x\(gridSize) grid, RGB)")

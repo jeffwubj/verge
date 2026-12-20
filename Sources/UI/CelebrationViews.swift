@@ -132,6 +132,13 @@ struct MilestoneBannerView: View {
                     .shadow(color: accent.opacity(0.85), radius: major ? 18 : 12)
                     .shadow(color: .black.opacity(0.5), radius: 2, y: 2)
 
+                if milestone.kind == .distance, let flavor = L10n.milestoneFlavor(for: milestone.value) {
+                    Text(flavor)
+                        .font(.system(size: major ? 12 : 11, weight: .semibold, design: .rounded))
+                        .foregroundStyle(.white.opacity(0.86))
+                        .padding(.top, 1)
+                }
+
                 if let next = banner.nextDistanceMark {
                     Text(L10n.milestoneNextGoal(next))
                         .font(.system(size: 11, weight: .bold, design: .rounded))

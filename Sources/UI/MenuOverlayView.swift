@@ -90,10 +90,10 @@ public struct MenuOverlayView: View {
     private var modeToggle: some View {
         let today = RunMode.todayDateKey()
         return HStack(spacing: 2) {
-            modePill(title: "无尽", isActive: !hud.runMode.isDaily) {
+            modePill(title: L10n.modeEndless, isActive: !hud.runMode.isDaily) {
                 hud.runMode = .endless
             }
-            modePill(title: "每日", isActive: hud.runMode.isDaily) {
+            modePill(title: L10n.modeDaily, isActive: hud.runMode.isDaily) {
                 hud.runMode = .daily(dateKey: today)
             }
         }
@@ -133,6 +133,10 @@ public struct MenuOverlayView: View {
                     .font(.system(size: 11, weight: .black, design: .rounded))
                     .monospacedDigit()
                     .foregroundStyle(.white)
+                Text(L10n.jobTitle(forLevel: hud.missions.level))
+                    .font(.system(size: 9.5, weight: .semibold, design: .rounded))
+                    .foregroundStyle(.white.opacity(0.72))
+                    .lineLimit(1)
             }
             .padding(.horizontal, 10)
             .padding(.vertical, 7)
@@ -170,7 +174,7 @@ public struct MenuOverlayView: View {
 
             if sc > 0 {
                 HStack(spacing: 3) {
-                    Text(hud.runMode.isDaily ? "今日" : "最佳")
+                    Text(hud.runMode.isDaily ? L10n.dailyBestLabel : L10n.bestLabel)
                         .font(.system(size: 9.5, weight: .medium))
                         .foregroundStyle(.white.opacity(0.68))
                     Text("\(sc)")
@@ -240,19 +244,21 @@ public struct MenuOverlayView: View {
         VStack(spacing: 14) {
             VStack(spacing: 6) {
                 HStack(alignment: .center, spacing: 10) {
-                    Text("VERGE")
-                        .font(.system(size: 52, weight: .black, design: .default))
-                        .tracking(8)
+                    Text(L10n.appTitle)
+                        .font(.system(size: L10n.isChinese ? 48 : 34, weight: .black, design: .default))
+                        .tracking(L10n.isChinese ? 6 : 1.6)
                         .foregroundStyle(.white)
-                        .minimumScaleFactor(0.65)
+                        .minimumScaleFactor(0.55)
                         .lineLimit(1)
                         .shadow(color: .black.opacity(0.52), radius: 10, x: 0, y: 4)
                 }
 
-                Text("屋顶极限逃亡")
+                Text(L10n.subtitle)
                     .font(.system(size: 12, weight: .semibold, design: .rounded))
-                    .tracking(4)
+                    .tracking(L10n.isChinese ? 3.2 : 1.4)
                     .foregroundStyle(.white.opacity(0.84))
+                    .minimumScaleFactor(0.7)
+                    .lineLimit(1)
                     .shadow(color: .black.opacity(0.45), radius: 4, x: 0, y: 1)
             }
 
@@ -260,12 +266,10 @@ public struct MenuOverlayView: View {
                 HStack(spacing: 10) {
                     Image(systemName: "play.fill")
                         .font(.system(size: 14, weight: .black))
-                    Text("开始奔跑")
+                    Text(L10n.playButton)
                         .font(.system(size: 16, weight: .heavy, design: .rounded))
-                    Text("PLAY")
-                        .font(.system(size: 11, weight: .bold, design: .rounded))
-                        .tracking(1.6)
-                        .opacity(0.75)
+                        .lineLimit(1)
+                        .minimumScaleFactor(0.78)
                 }
                 .foregroundStyle(accentForeground)
                 .padding(.horizontal, 28)
@@ -327,7 +331,9 @@ public struct MenuOverlayView: View {
                                 .overlay(Circle().stroke(.white.opacity(0.55), lineWidth: 0.7))
                                 .opacity(unlocked ? 1.0 : 0.45)
 
-                            Text(theme.pillLabel)
+                            Text(L10n.themeLabel(for: theme))
+                                .lineLimit(1)
+                                .minimumScaleFactor(0.75)
                                 .font(.system(size: 11.5, weight: isSelected ? .bold : .semibold, design: .rounded))
                                 .foregroundStyle(isSelected ? .white : .white.opacity(unlocked ? 0.78 : 0.42))
 
@@ -382,7 +388,7 @@ public struct MenuOverlayView: View {
                         Image(systemName: "sparkles")
                             .font(.system(size: 13, weight: .bold))
                             .foregroundStyle(palette.accentColor)
-                        Text("任务与外观")
+                        Text(L10n.drawerTitle)
                             .font(.system(size: 16, weight: .black, design: .rounded))
                             .foregroundStyle(.white)
                         Text("LV.\(level)")
@@ -391,6 +397,9 @@ public struct MenuOverlayView: View {
                             .padding(.horizontal, 8)
                             .padding(.vertical, 3)
                             .background(Capsule().fill(palette.accentColor))
+                        Text(L10n.jobTitle(forLevel: level))
+                            .font(.system(size: 11, weight: .semibold, design: .rounded))
+                            .foregroundStyle(.white.opacity(0.78))
                     }
                     Spacer()
                     Button {
@@ -443,7 +452,7 @@ public struct MenuOverlayView: View {
 
                 // Trail skins selector
                 VStack(alignment: .leading, spacing: 6) {
-                    Text("冲刺尾迹皮肤")
+                    Text(L10n.trailSkinTitle)
                         .font(.system(size: 11, weight: .bold, design: .rounded))
                         .foregroundStyle(.white.opacity(0.76))
 
@@ -457,7 +466,9 @@ public struct MenuOverlayView: View {
                             } label: {
                                 VStack(spacing: 2) {
                                     HStack(spacing: 3) {
-                                        Text(skin.displayName)
+                                        Text(L10n.skinDisplayName(for: skin))
+                                            .lineLimit(1)
+                                            .minimumScaleFactor(0.7)
                                             .font(.system(size: 10.5, weight: selected ? .black : .semibold, design: .rounded))
                                             .foregroundStyle(selected ? accentForeground : .white.opacity(unlocked ? 0.86 : 0.45))
                                         if !unlocked {
@@ -539,20 +550,6 @@ public struct MenuOverlayView: View {
 }
 
 // MARK: - Helpers
-
-private extension GameTheme {
-    var pillLabel: String {
-        switch self {
-        case .classic: return "灰雾"
-        case .dusk: return "黄昏"
-        case .cyber: return "赛博"
-        case .rain: return "暴雨"
-        case .aurora: return "极光"
-        case .crimson: return "赤红"
-        case .abyss: return "深海"
-        }
-    }
-}
 
 private extension MusicTrack {
     var menuLabel: String {

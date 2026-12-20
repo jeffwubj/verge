@@ -59,7 +59,7 @@ public final class WeatherEffects: SKNode {
 
         self.streakTexture = Self.makeStreakTexture(width: 2, height: 22)
         self.glowDotTexture = Self.makeGlowDotTexture(diameter: 14)
-        self.ashFlakeTexture = Self.makeAshFlakeTexture(size: 6)
+        self.ashFlakeTexture = Self.makeAshFlakeTexture(size: 10)
         self.speedLineTexture = Self.makeSpeedLineTexture(width: 96, height: 3)
 
         super.init()
@@ -282,11 +282,12 @@ public final class WeatherEffects: SKNode {
         case .ash:
             sprite.texture = ashFlakeTexture
             let size = 1.8 + depth * 2.8
-            sprite.size = CGSize(width: size, height: size)
+            sprite.size = CGSize(width: size * 1.55, height: size * 0.92)
             sprite.color = (index % 2 == 0)
-                ? UIColor(white: 0.96, alpha: 1.0)
-                : UIColor(white: 0.72, alpha: 1.0)
+                ? UIColor(white: 0.97, alpha: 1.0)
+                : UIColor(white: 0.78, alpha: 1.0)
             sprite.colorBlendFactor = 1.0
+            sprite.zRotation = CGFloat.random(in: -0.62...0.48)
             let alpha = 0.24 + depth * 0.42
             sprite.alpha = alpha
             return WeatherParticle(
@@ -536,8 +537,37 @@ public final class WeatherEffects: SKNode {
         format.opaque = false
         let renderer = UIGraphicsImageRenderer(size: dim, format: format)
         let image = renderer.image { ctx in
-            UIColor.white.setFill()
-            ctx.fill(CGRect(x: 1, y: 1, width: max(1, size - 2), height: max(1, size - 2)))
+            let cg = ctx.cgContext
+            cg.saveGState()
+            cg.translateBy(x: CGFloat(size) * 0.5, y: CGFloat(size) * 0.5)
+            cg.rotate(by: -0.38)
+
+            let paperW = max(4, CGFloat(size) - 1.6)
+            let paperH = max(2.4, CGFloat(size) * 0.52)
+            let paper = CGRect(x: -paperW * 0.5, y: -paperH * 0.5, width: paperW, height: paperH)
+            UIColor(white: 0.98, alpha: 1.0).setFill()
+            cg.fill(paper)
+
+            UIColor(white: 0.70, alpha: 0.95).setStroke()
+            cg.setLineWidth(0.7)
+            cg.stroke(paper.insetBy(dx: 0.2, dy: 0.2))
+
+            // Tiny folded memo corner so the flake reads as office paper, not ash.
+            let fold: CGFloat = min(2.2, paperH * 0.55)
+            cg.move(to: CGPoint(x: paper.maxX - fold, y: paper.maxY))
+            cg.addLine(to: CGPoint(x: paper.maxX, y: paper.maxY - fold))
+            cg.addLine(to: CGPoint(x: paper.maxX, y: paper.maxY))
+            cg.closePath()
+            UIColor(white: 0.86, alpha: 1.0).setFill()
+            cg.fillPath()
+
+            UIColor(white: 0.62, alpha: 0.55).setStroke()
+            cg.setLineWidth(0.5)
+            cg.move(to: CGPoint(x: paper.minX + 1.2, y: paper.midY + 0.3))
+            cg.addLine(to: CGPoint(x: paper.maxX - 2.4, y: paper.midY + 0.3))
+            cg.strokePath()
+
+            cg.restoreGState()
         }
         let tex = SKTexture(image: image)
         tex.filteringMode = .nearest

@@ -512,7 +512,7 @@ public final class LevelBuilder {
         }
     }
 
-    /// Returns a crisp, contextual Canabalt-style epitaph in Chinese using `reasonKey`
+    /// Returns a crisp bilingual office-escape epitaph using `reasonKey`
     /// (`"wall"`, `"fall"`, or `"bomb"`).
     public func epitaph(
         for reasonKey: String,
@@ -527,53 +527,53 @@ public final class LevelBuilder {
         let flavor: String
 
         if key == "bomb" {
-            title = "被空袭吞没"
-            flavor = "轨道炸弹正中天台"
+            title = L10n.pick(zh: "老板笔记本命中", en: "Hit by the Boss's Laptop")
+            flavor = L10n.pick(zh: "这台电脑算工伤吗？", en: "Does this count as workers' comp?")
         } else if key == "wall" {
             switch seqType {
             case .hallway:
-                title = "撞上写字楼外墙"
-                flavor = "差一点就能破窗而入"
+                title = L10n.pick(zh: "一头撞回会议室", en: "Back into the Meeting Room")
+                flavor = L10n.pick(zh: "差一点就冲出玻璃幕墙", en: "So close to breaking out of the glass wall")
             case .collapse:
-                title = "失足撞向危楼"
-                flavor = "整栋楼都在脚下崩塌"
+                title = L10n.pick(zh: "撞上塌陷楼层", en: "Hit a Collapsing Floor")
+                flavor = L10n.pick(zh: "公司还没倒，楼先塌了", en: "The building collapsed before the company did")
             case .bomb:
-                title = "被震飞至高墙"
-                flavor = "弹坑边缘没有喘息机会"
+                title = L10n.pick(zh: "被笔记本震飞撞墙", en: "Blasted into the Wall")
+                flavor = L10n.pick(zh: "DDL 冲击波太猛了", en: "The deadline shockwave hit hard")
             case .crane:
-                title = "撞上塔吊钢梁"
-                flavor = "钢铁巨臂拦住了去路"
+                title = L10n.pick(zh: "撞上高空维修架", en: "Hit the Maintenance Rig")
+                flavor = L10n.pick(zh: "连外墙都在催你加班", en: "Even the facade wants overtime")
             case .billboard:
-                title = "撞上巨幅广告牌"
-                flavor = "霓虹残骸与风声作伴"
+                title = L10n.pick(zh: "撞上 KPI 看板", en: "Slammed into the KPI Board")
+                flavor = L10n.pick(zh: "季度指标拦住了去路", en: "Quarterly targets blocked your exit")
             case .leg:
-                title = "撞上巨型机甲足部"
-                flavor = "它刚刚踩碎了整座屋顶"
+                title = L10n.pick(zh: "被巨型驳回章拍扁", en: "Flattened by the REJECT Stamp")
+                flavor = L10n.pick(zh: "审批未通过，回去重改", en: "Denied. Back to revisions.")
             case .roof:
-                title = "狠狠撞上楼壁"
-                flavor = "起跳时机慢了半拍"
+                title = L10n.pick(zh: "狠狠撞上写字楼外墙", en: "Hit the Office Wall")
+                flavor = L10n.pick(zh: "起跳时机慢了半拍", en: "Missed the jump by half a beat")
             }
         } else {
             // "fall" or default
             switch lastPassedType {
             case .crane:
-                title = "自塔吊坠入深渊"
-                flavor = "钢缆在身后晃荡"
+                title = L10n.pick(zh: "擦窗架失足", en: "Slipped off the Window Rig")
+                flavor = L10n.pick(zh: "安全带条款比绳索更长", en: "The harness disclaimer was longer than the rope")
             case .billboard:
-                title = "从广告牌边缘失足"
-                flavor = "高空横风吞没了脚步"
+                title = L10n.pick(zh: "KPI 看板坠落", en: "Fell off the KPI Board")
+                flavor = L10n.pick(zh: "指标没完成，人先掉下去了", en: "Missed the target, then the ledge")
             case .collapse:
-                title = "随崩塌楼顶坠落"
-                flavor = "碎石比你落得更快"
+                title = L10n.pick(zh: "掉进楼间风口", en: "Dropped into the Gap")
+                flavor = L10n.pick(zh: "楼板比绩效先崩了", en: "The floor failed before Q4 did")
             case .hallway:
-                title = "破窗后未能落地"
-                flavor = "玻璃雨飘散在半空"
+                title = L10n.pick(zh: "破窗失足", en: "Missed the Landing")
+                flavor = L10n.pick(zh: "玻璃碎了，落点还在开会", en: "The glass broke. The landing stayed in a meeting.")
             case .leg:
-                title = "被巨兽逼入裂隙"
-                flavor = "尘埃淹没了整条街道"
+                title = L10n.pick(zh: "驳回章震落", en: "Knocked Down by the REJECT Stamp")
+                flavor = L10n.pick(zh: "盖章力度超出岗位说明书", en: "Stamp force exceeded the job description")
             default:
-                title = "坠入城市深渊"
-                flavor = "下一次，试着贴着边缘起跳"
+                title = L10n.pick(zh: "掉进楼间风口", en: "Dropped into the Gap")
+                flavor = L10n.pick(zh: "工位还在，人先下班了", en: "Your desk is still there. You already clocked out.")
             }
         }
 
@@ -737,7 +737,8 @@ public final class LevelBuilder {
                 hallHeight: hallHeight,
                 wallType: wallType,
                 windowType: windowType,
-                theme: theme
+                theme: theme,
+                isLaunchOffice: curIndex == 0
             )
             rootNode.addChild(hallRes.node)
             tintableSprites.append(contentsOf: hallRes.tintableSprites)

@@ -30,14 +30,16 @@ public final class LevelBuilder {
     public private(set) var theme: ThemePalette
     public private(set) var currentSeed: UInt64
 
+    private var solidRectsCache: [CGRect] = []
+
     /// Flat list of all solid collision rects (building roofs/floors + hallway ceilings).
+    /// Reuses a single backing buffer to avoid per-frame array allocations.
     public var allSolidRects: [CGRect] {
-        var result: [CGRect] = []
-        result.reserveCapacity(chunks.count * 2)
+        solidRectsCache.removeAll(keepingCapacity: true)
         for chunk in chunks {
-            result.append(contentsOf: chunk.solidRects)
+            solidRectsCache.append(contentsOf: chunk.solidRects)
         }
-        return result
+        return solidRectsCache
     }
 
     /// Initial **body-center** position for the runner standing flush on the launch hallway floor.

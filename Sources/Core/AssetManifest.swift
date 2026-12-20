@@ -15,6 +15,7 @@ public final class AssetManifest {
     private var textureCache: [String: SKTexture] = [:]
     private var uiImageCache: [String: UIImage] = [:]
     private var tiledCache: [String: SKTexture] = [:]
+    private var superTileCache: [String: SKTexture] = [:]
     private var sliceCache: [String: [SKTexture]] = [:]
 
     private init() {}
@@ -231,9 +232,59 @@ public final class AssetManifest {
         return skTexture
     }
 
+    /// Returns a pre-tiled super-tile (~128×128, an exact multiple of the base tile size)
+    /// cached once per texture name. Cuts building wall child node counts from ~900 (for 16×16 tiles)
+    /// down to ~16 while avoiding unbounded per-size bitmap allocation.
+    public func superTileTexture(named name: String, maxDimension: Int = 128) -> SKTexture {
+        let key = normalizedName(name)
+        if let cached = superTileCache[key] {
+            return cached
+        }
+        let baseTex = texture(named: key)
+        guard let sourceImage = loadSourceImage(named: key),
+              let cgSource = sourceImage.cgImage,
+              cgSource.width > 0,
+              cgSource.height > 0 else {
+            superTileCache[key] = baseTex
+            return baseTex
+        }
+        let tileW = cgSource.width
+        let tileH = cgSource.height
+        // If already large enough, reuse the single base texture directly.
+        if tileW >= maxDimension && tileH >= maxDimension {
+            superTileCache[key] = baseTex
+            return baseTex
+        }
+        let cols = max(1, maxDimension / tileW)
+        let rows = max(1, maxDimension / tileH)
+        let w = tileW * cols
+        let h = tileH * rows
+
+        let format = UIGraphicsImageRendererFormat.default()
+        format.scale = 1.0
+        format.opaque = false
+        let renderer = UIGraphicsImageRenderer(size: CGSize(width: w, height: h), format: format)
+        let image = renderer.image { rendererContext in
+            let ctx = rendererContext.cgContext
+            ctx.interpolationQuality = .none
+            ctx.setShouldAntialias(false)
+            for row in 0..<rows {
+                let y = row * tileH
+                for col in 0..<cols {
+                    sourceImage.draw(in: CGRect(x: col * tileW, y: y, width: tileW, height: tileH))
+                }
+            }
+        }
+        let tex = SKTexture(image: image)
+        tex.filteringMode = .nearest
+        superTileCache[key] = tex
+        return tex
+    }
+
     /// Clears cached generated textures (e.g., on memory warning).
     public func clearTiledCache() {
         tiledCache.removeAll()
+        superTileCache.removeAll()
     }
 
     /// Preloads all gameplay sprite sheets and prop textures once after the first frame
@@ -274,18 +325,20 @@ public final class AssetManifest {
             prewarmList.append(texture(named: name))
         }
         for i in 1...4 {
-            prewarmList.append(texture(named: "wall\(i)-left"))
-            prewarmList.append(texture(named: "wall\(i)-right"))
-            prewarmList.append(texture(named: "floor\(i)-left"))
-            prewarmList.append(texture(named: "floor\(i)-middle"))
-            prewarmList.append(texture(named: "floor\(i)-right"))
-            prewarmList.append(texture(named: "roof\(i)-left"))
-            prewarmList.append(texture(named: "roof\(i)-middle"))
-            prewarmList.append(texture(named: "roof\(i)-right"))
+            prewarmList.append(superTileTexture(named: "wall\(i)-left"))
+            prewarmList.append(superTileTexture(named: "wall\(i)-right"))
+            prewarmList.append(superTileTexture(named: "floor\(i)-left"))
+            prewarmList.append(superTileTexture(named: "floor\(i)-middle"))
+            prewarmList.append(superTileTexture(named: "floor\(i)-right"))
+            prewarmList.append(superTileTexture(named: "roof\(i)-left"))
+            prewarmList.append(superTileTexture(named: "roof\(i)-middle"))
+            prewarmList.append(superTileTexture(named: "roof\(i)-right"))
             prewarmList.append(texture(named: "roof\(i)-left-cracked"))
             prewarmList.append(texture(named: "roof\(i)-middle-cracked"))
             prewarmList.append(texture(named: "roof\(i)-right-cracked"))
         }
+        prewarmList.append(superTileTexture(named: "hall1"))
+        prewarmList.append(superTileTexture(named: "hall2"))
         SKTexture.preload(prewarmList) {}
     }
 

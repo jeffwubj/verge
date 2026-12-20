@@ -39,7 +39,9 @@ private enum PropPalette {
         theme: ThemePalette? = nil,
         tintCollector: inout [SKSpriteNode]
     ) -> SKNode {
-        let baseTex = AssetManifest.shared.texture(named: name)
+        // Use a pre-baked ~128×128 super-tile (exact multiple of base tile size) so
+        // 16×16 wall/floor sheets cut child node count by ~56× with zero per-size allocs.
+        let baseTex = AssetManifest.shared.superTileTexture(named: name)
         baseTex.filteringMode = .nearest
         let tileSize = baseTex.size()
         let tileW = max(1, tileSize.width)
@@ -1424,20 +1426,36 @@ public enum ShardBurstEmitter {
         angularVelocity: CGFloat,
         lifetime: TimeInterval
     ) {
-        let startPos = node.position
-        let motion = SKAction.customAction(withDuration: lifetime) { target, elapsed in
-            let t = CGFloat(elapsed)
-            target.position = CGPoint(
-                x: startPos.x + vx * t,
-                y: startPos.y + vy * t + 0.5 * gravity * t * t
-            )
-            target.zRotation = angularVelocity * t
-            let progress = elapsed / CGFloat(lifetime)
-            if progress > 0.65 {
-                target.alpha = max(0, 1.0 - (progress - 0.65) / 0.35)
-            }
+        // Use pure native SpriteKit actions (zero per-frame Swift customAction closures).
+        let t = CGFloat(lifetime)
+        let dx = vx * t
+        let totalDy = vy * t + 0.5 * gravity * t * t
+        let rotate = SKAction.rotate(byAngle: angularVelocity * t, duration: lifetime)
+        let fadeDelay = lifetime * 0.65
+        let fade = SKAction.sequence([
+            SKAction.wait(forDuration: fadeDelay),
+            SKAction.fadeOut(withDuration: lifetime - fadeDelay)
+        ])
+
+        let move: SKAction
+        if vy > 0 && gravity < 0 {
+            let apexTime = min(lifetime * 0.8, TimeInterval(vy / -gravity))
+            let remTime = max(0.01, lifetime - apexTime)
+            let apexDx = vx * CGFloat(apexTime)
+            let apexDy = vy * CGFloat(apexTime) + 0.5 * gravity * CGFloat(apexTime * apexTime)
+            let up = SKAction.moveBy(x: apexDx, y: apexDy, duration: apexTime)
+            up.timingMode = .easeOut
+            let down = SKAction.moveBy(x: dx - apexDx, y: totalDy - apexDy, duration: remTime)
+            down.timingMode = .easeIn
+            move = SKAction.sequence([up, down])
+        } else {
+            let m = SKAction.moveBy(x: dx, y: totalDy, duration: lifetime)
+            m.timingMode = .easeIn
+            move = m
         }
-        node.run(SKAction.sequence([motion, SKAction.removeFromParent()]))
+
+        let group = SKAction.group([move, rotate, fade])
+        node.run(SKAction.sequence([group, SKAction.removeFromParent()]))
     }
 }
 

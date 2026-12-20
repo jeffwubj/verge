@@ -603,18 +603,18 @@ public final class LevelBuilder {
         let vx = max(GameConfig.initialVelocityX, min(referenceVelocityX, GameConfig.maxVelocityX))
 
         if curIndex == 0 {
-            // Classic Canabalt launch hallway (compact so runner smashes out into open sky quickly).
+            // Flat launch office corridor: push open the door, sprint level, jump over office clutter!
             seqType = .hallway
             originX = -4 * tile
-            topY = 240 // skY = 320 - 80
-            width = 38 * tile
-            hallHeight = 3 * tile
+            topY = 180
+            width = 56 * tile
+            hallHeight = 4 * tile
         } else if curIndex == 1, let prev {
-            // Iconic drop right after smashing out of the launch window.
+            // Flat continuation rooftop right outside the office doorway (no sudden cliff drop).
             seqType = .roof
-            originX = prev.frame.maxX + 10 * tile
-            topY = 80 // skY = 320 - 240
-            width = 42 * tile
+            originX = prev.frame.maxX + 5 * tile
+            topY = 180
+            width = 48 * tile
         } else if let prev {
             if seqType == .hallway {
                 if vx > 640 {
@@ -771,13 +771,24 @@ public final class LevelBuilder {
 
         // Obstacles: classic low obstacles + modded overhead slide bars!
         if curIndex == 0 {
-            // Launch hallway: 1 classic low obstacle spaced cleanly before the exit window.
-            let o1 = ObstacleNodeBuilder.makeLowObstacle(originX: 19 * tile, roofY: topY, useAltSheet: false)
-            rootNode.addChild(o1.node)
-            obstacles.append(o1)
+            // Launch office corridor: flat runway with 3 well-spaced office items to hop over.
+            let spots: [(CGFloat, Bool)] = [
+                (16 * tile, false),
+                (29 * tile, true),
+                (42 * tile, false)
+            ]
+            for (sx, alt) in spots {
+                let obs = ObstacleNodeBuilder.makeLowObstacle(originX: sx, roofY: topY, useAltSheet: alt)
+                rootNode.addChild(obs.node)
+                obstacles.append(obs)
+            }
         } else if curIndex == 1 {
-            // First rooftop after launch: 1 forgiving overhead slide bar well past landing zone.
-            let barX = originX + min(width * 0.48, 250)
+            // First flat rooftop: 1 low office prop followed by 1 forgiving fluorescent light slide bar.
+            let low = ObstacleNodeBuilder.makeLowObstacle(originX: originX + 10 * tile, roofY: topY, useAltSheet: true)
+            rootNode.addChild(low.node)
+            obstacles.append(low)
+
+            let barX = originX + 26 * tile
             let overhead = ObstacleNodeBuilder.makeOverheadObstacle(
                 originX: barX,
                 roofY: topY,

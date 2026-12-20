@@ -22,6 +22,7 @@ targets:
       path: Info.plist
       properties:
         UILaunchStoryboardName: LaunchScreen
+        CADisableMinimumFrameDurationOnPhone: true
     sources:
       - path: Sources
         type: group

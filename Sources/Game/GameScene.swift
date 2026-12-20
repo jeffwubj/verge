@@ -683,7 +683,7 @@ public final class GameScene: SKScene {
         let playerMs = (tAfterPlayer - tAfterObs) * 1000.0
         let bgMs = (tAfterBG - tAfterPlayer) * 1000.0
         let totalCpuMs = (tAfterBG - tStart) * 1000.0
-        if rawGapMs > 14.0 || totalCpuMs > 6.0 {
+        if rawGapMs > 20.0 || totalCpuMs > 6.0 {
             let phases: [(String, Double)] = [
                 ("build", buildMs), ("bg", bgMs), ("player", playerMs),
                 ("phys", physMs), ("hud", hudMs), ("obs", obsMs)
@@ -693,12 +693,15 @@ public final class GameScene: SKScene {
             perfLastCause = wasHitstop ? "hitstop" : cause
             Self.perfLog.notice("[HITCH] gap=\(rawGapMs, format: .fixed(precision: 1)) cpu=\(totalCpuMs, format: .fixed(precision: 1)) build=\(buildMs, format: .fixed(precision: 1)) bg=\(bgMs, format: .fixed(precision: 1)) player=\(playerMs, format: .fixed(precision: 1)) phys=\(physMs, format: .fixed(precision: 1)) hud=\(hudMs, format: .fixed(precision: 1)) obs=\(obsMs, format: .fixed(precision: 1)) chunks=\(self.levelBuilder.chunks.count) dist=\(self.controller.distanceMeters)")
             let line = String(format: "gap=%.1f cpu=%.1f build=%.1f bg=%.1f player=%.1f phys=%.1f hud=%.1f obs=%.1f chunks=%d dist=%d hs=%d cause=%@\n", rawGapMs, totalCpuMs, buildMs, bgMs, playerMs, physMs, hudMs, obsMs, levelBuilder.chunks.count, controller.distanceMeters, wasHitstop ? 1 : 0, cause)
-            Self.appendHitchLog(line)
+            Self.hitchLogQueue.async {
+                Self.appendHitchLog(line)
+            }
         }
         #endif
     }
 
     #if DEBUG
+    private static let hitchLogQueue = DispatchQueue(label: "com.jeffwubj.verge.hitchlog", qos: .utility)
     private static func appendHitchLog(_ line: String) {
         guard let url = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask).first?
             .appendingPathComponent("hitch.log"),

@@ -15,7 +15,9 @@ public final class AudioManager {
 
     private static let muteStorageKey = "verge.isMuted"
 
-    private final class VoicePool {
+    private static let sfxQueue = DispatchQueue(label: "com.jeffwubj.verge.sfx", qos: .userInteractive)
+
+    private final class VoicePool: @unchecked Sendable {
         let players: [AVAudioPlayer]
         private var cursor = 0
 
@@ -34,18 +36,24 @@ public final class AudioManager {
 
         func play(volume: Float, rate: Float = 1.0) {
             guard !players.isEmpty else { return }
-            let player: AVAudioPlayer
-            if let idle = players.first(where: { !$0.isPlaying }) {
-                player = idle
-            } else {
-                player = players[cursor % players.count]
-                cursor &+= 1
-                player.stop()
+            let clampedRate = max(0.5, min(rate, 2.0))
+            // Run AVAudioPlayer IPC/lock calls off the main thread so footsteps,
+            // jumps, glass shatters, and explosions never stall the render loop.
+            AudioManager.sfxQueue.async { [weak self] in
+                guard let self else { return }
+                let player: AVAudioPlayer
+                if let idle = self.players.first(where: { !$0.isPlaying }) {
+                    player = idle
+                } else {
+                    player = self.players[self.cursor % self.players.count]
+                    self.cursor &+= 1
+                    player.stop()
+                }
+                player.currentTime = 0
+                player.volume = volume
+                player.rate = clampedRate
+                player.play()
             }
-            player.currentTime = 0
-            player.volume = volume
-            player.rate = max(0.5, min(rate, 2.0))
-            player.play()
         }
     }
 
@@ -54,6 +62,8 @@ public final class AudioManager {
     private var currentMusicKey: String?
     private var currentMusicTrack: MusicTrack?
     private var currentMusicIsTitle = true
+    private var musicStartedAt: TimeInterval = 0
+    private var musicElapsedBeforePause: TimeInterval = 0
     private var musicWasPaused = false
     private var didWarmUp = false
     private let musicVolume: Float = 0.58
@@ -321,16 +331,21 @@ public final class AudioManager {
         currentMusicKey = baseName
         currentMusicTrack = track
         currentMusicIsTitle = isTitle
+        musicElapsedBeforePause = 0
+        musicStartedAt = CACurrentMediaTime()
     }
 
     public func pauseMusic() {
+        guard !musicWasPaused else { return }
         musicWasPaused = true
+        musicElapsedBeforePause += max(0, CACurrentMediaTime() - musicStartedAt)
         musicPlayer?.pause()
         if isPlayingSynthMusic { synth.pauseMusic() }
     }
 
     public func resumeMusic() {
         musicWasPaused = false
+        musicStartedAt = CACurrentMediaTime()
         updateMusicVolume()
         musicPlayer?.play()
         if isPlayingSynthMusic { synth.resumeMusic() }
@@ -338,6 +353,8 @@ public final class AudioManager {
 
     public func stopMusic() {
         musicWasPaused = false
+        musicElapsedBeforePause = 0
+        musicStartedAt = 0
         musicPlayer?.stop()
         musicPlayer = nil
         currentMusicKey = nil
@@ -353,20 +370,21 @@ public final class AudioManager {
     }
 
     /// Beat clock of the active music track. Uses the sample-accurate synth clock
-    /// when synthesized music is playing, or derives phase from `AVAudioPlayer.currentTime`
-    /// and the track's nominal BPM when playing a bundled `.mp3`.
+    /// when synthesized music is playing, or pure monotonic time (`CACurrentMediaTime`)
+    /// so we never block the main thread on `AVAudioPlayer.currentTime` every frame.
     public var beatPhase: SynthAudioEngine.BeatPhase {
         if isPlayingSynthMusic {
             return synth.beatPhase
         }
-        guard let player = musicPlayer,
-              player.isPlaying,
+        guard musicPlayer != nil,
+              !musicWasPaused,
+              !isMuted,
               let track = currentMusicTrack else {
             return .idle
         }
         let bpm = SynthAudioEngine.tempo(for: track, isTitle: currentMusicIsTitle)
         let secondsPerBeat = 60.0 / bpm
-        let elapsed = max(0, player.currentTime)
+        let elapsed = max(0, musicElapsedBeforePause + (CACurrentMediaTime() - musicStartedAt))
         let beatFloat = elapsed / secondsPerBeat
         let beatIndex = Int(floor(beatFloat))
         let phase = beatFloat - floor(beatFloat)

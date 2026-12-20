@@ -39,9 +39,24 @@ public final class PlayerNode: SKNode {
     private static let slideSparkInterval: TimeInterval = 0.040
     private static let flipDuration: TimeInterval = 0.30
 
+    private static let prismColors: [UIColor] = [
+        UIColor(red: 0.00, green: 0.96, blue: 1.00, alpha: 1.0), // cyan
+        UIColor(red: 0.56, green: 0.27, blue: 1.00, alpha: 1.0), // violet
+        UIColor(red: 1.00, green: 0.18, blue: 0.65, alpha: 1.0), // magenta
+        UIColor(red: 1.00, green: 0.84, blue: 0.20, alpha: 1.0), // gold
+        UIColor(red: 0.45, green: 1.00, blue: 0.30, alpha: 1.0)  // lime
+    ]
+
+    private static let emberColors: [UIColor] = [
+        UIColor(red: 1.00, green: 0.72, blue: 0.18, alpha: 1.0),
+        UIColor(red: 1.00, green: 0.45, blue: 0.12, alpha: 1.0),
+        UIColor(red: 1.00, green: 0.28, blue: 0.08, alpha: 1.0)
+    ]
+
     // MARK: - Nodes & State
 
     public let sprite: SKSpriteNode
+    public var trailSkin: TrailSkin = TrailSkin.loadSaved()
     private let frames: [SKTexture]
 
     private var currentState: AnimState = .run(tier: 1)
@@ -49,6 +64,7 @@ public final class PlayerNode: SKNode {
     private var currentFrameIndex: Int = 0
     private var afterimageTimer: TimeInterval = 0
     private var afterimageToggle: Bool = false
+    private var afterimageStep: Int = 0
     private var slideSparkTimer: TimeInterval = 0
     private var flipRemaining: TimeInterval = 0
     private var lastDoubleJumpCounter: Int = 0
@@ -89,6 +105,7 @@ public final class PlayerNode: SKNode {
         currentFrameIndex = 0
         afterimageTimer = 0
         afterimageToggle = false
+        afterimageStep = 0
         slideSparkTimer = 0
         flipRemaining = 0
         lastDoubleJumpCounter = 0
@@ -219,8 +236,8 @@ public final class PlayerNode: SKNode {
             if afterimageTimer >= Self.afterimageInterval {
                 afterimageTimer = 0
                 afterimageToggle.toggle()
-                let ghostColor = afterimageToggle ? theme.accent : theme.secondaryAccent
-                spawnAfterimage(in: parent, color: ghostColor)
+                spawnTrailEffect(in: parent, theme: theme)
+                afterimageStep += 1
             }
         } else {
             afterimageTimer = 0
@@ -371,7 +388,42 @@ public final class PlayerNode: SKNode {
 
     // MARK: - Private VFX Spawners
 
-    private func spawnAfterimage(in parent: SKNode, color: UIColor) {
+    private func spawnTrailEffect(in parent: SKNode, theme: ThemePalette) {
+        let origin = parent.convert(sprite.position, from: self)
+
+        switch trailSkin {
+        case .classic:
+            let ghostColor = afterimageToggle ? theme.accent : theme.secondaryAccent
+            spawnAfterimage(in: parent, color: ghostColor)
+
+        case .prism:
+            let color = Self.prismColors[afterimageStep % Self.prismColors.count]
+            spawnAfterimage(in: parent, color: color, alpha: 0.68, driftX: -12, duration: 0.24)
+
+        case .neonDual:
+            spawnAfterimage(in: parent, color: theme.accent, alpha: 0.56, driftX: -10, duration: 0.20)
+            spawnNeonStreak(at: CGPoint(x: origin.x - 10, y: origin.y + 7), in: parent, color: theme.accent)
+            spawnNeonStreak(at: CGPoint(x: origin.x - 10, y: origin.y - 7), in: parent, color: theme.secondaryAccent)
+
+        case .ember:
+            let warmGhost = UIColor(red: 1.0, green: 0.54, blue: 0.14, alpha: 1.0)
+            spawnAfterimage(in: parent, color: warmGhost, alpha: 0.36, driftX: -8, duration: 0.18)
+            spawnEmberSparks(at: origin, in: parent)
+
+        case .arc:
+            let arcColor = UIColor(red: 0.56, green: 0.92, blue: 1.0, alpha: 1.0)
+            spawnAfterimage(in: parent, color: arcColor, alpha: 0.50, driftX: -10, duration: 0.18)
+            spawnLightningArc(at: origin, in: parent)
+        }
+    }
+
+    private func spawnAfterimage(
+        in parent: SKNode,
+        color: UIColor,
+        alpha: CGFloat = 0.62,
+        driftX: CGFloat = -10,
+        duration: TimeInterval = 0.20
+    ) {
         let ghost = SKSpriteNode(texture: sprite.texture, color: color, size: sprite.size)
         ghost.texture?.filteringMode = .nearest
         ghost.position = parent.convert(sprite.position, from: self)
@@ -380,15 +432,83 @@ public final class PlayerNode: SKNode {
         ghost.zRotation = sprite.zRotation
         ghost.color = color
         ghost.colorBlendFactor = 0.88
-        ghost.alpha = 0.62
+        ghost.alpha = alpha
         ghost.zPosition = zPosition - 1
         parent.addChild(ghost)
 
-        let duration: TimeInterval = 0.20
         let scale = SKAction.scaleX(to: sprite.xScale * 1.12, y: sprite.yScale * 1.06, duration: duration)
-        let drift = SKAction.moveBy(x: -10, y: 0, duration: duration)
+        let drift = SKAction.moveBy(x: driftX, y: 0, duration: duration)
         let fade = SKAction.fadeOut(withDuration: duration)
         ghost.run(.sequence([.group([scale, drift, fade]), .removeFromParent()]))
+    }
+
+    private func spawnNeonStreak(at origin: CGPoint, in parent: SKNode, color: UIColor) {
+        let streak = SKSpriteNode(color: color, size: CGSize(width: 24, height: 1.8))
+        streak.position = origin
+        streak.alpha = 0.92
+        streak.zPosition = zPosition - 0.5
+        parent.addChild(streak)
+
+        let duration: TimeInterval = 0.19
+        let move = SKAction.moveBy(x: -22, y: 0, duration: duration)
+        let stretch = SKAction.scaleX(to: 1.6, y: 0.5, duration: duration)
+        let fade = SKAction.fadeOut(withDuration: duration)
+        streak.run(.sequence([.group([move, stretch, fade]), .removeFromParent()]))
+    }
+
+    private func spawnEmberSparks(at origin: CGPoint, in parent: SKNode) {
+        let count = afterimageToggle ? 3 : 2
+        for _ in 0..<count {
+            let size = CGFloat.random(in: 2.0...3.6)
+            let color = Self.emberColors.randomElement() ?? .orange
+            let spark = SKSpriteNode(color: color, size: CGSize(width: size, height: size))
+            spark.position = CGPoint(
+                x: origin.x + CGFloat.random(in: -8...2),
+                y: origin.y + CGFloat.random(in: -10...10)
+            )
+            spark.alpha = CGFloat.random(in: 0.80...1.0)
+            spark.zPosition = zPosition - 0.5
+            parent.addChild(spark)
+
+            let duration = TimeInterval.random(in: 0.22...0.36)
+            let move = SKAction.moveBy(
+                x: CGFloat.random(in: -44 ... -22),
+                y: CGFloat.random(in: -8...12),
+                duration: duration
+            )
+            move.timingMode = .easeOut
+            let scale = SKAction.scale(to: 0.25, duration: duration)
+            let fade = SKAction.fadeOut(withDuration: duration)
+            spark.run(.sequence([.group([move, scale, fade]), .removeFromParent()]))
+        }
+    }
+
+    private func spawnLightningArc(at origin: CGPoint, in parent: SKNode) {
+        let path = CGMutablePath()
+        var currentX = origin.x - 2
+        let baseY = origin.y + CGFloat.random(in: -6...6)
+        path.move(to: CGPoint(x: currentX, y: baseY))
+
+        let segments = 4
+        for i in 1...segments {
+            currentX -= CGFloat.random(in: 6.5...9.5)
+            let jitterY = (i == segments) ? CGFloat.random(in: -4...4) : CGFloat.random(in: -8...8)
+            path.addLine(to: CGPoint(x: currentX, y: baseY + jitterY))
+        }
+
+        let bolt = SKShapeNode(path: path)
+        bolt.strokeColor = UIColor(red: 0.72, green: 0.96, blue: 1.0, alpha: 1.0)
+        bolt.fillColor = .clear
+        bolt.lineWidth = 1.8
+        bolt.glowWidth = 1.5
+        bolt.alpha = 0.95
+        bolt.zPosition = zPosition - 0.5
+        parent.addChild(bolt)
+
+        let duration: TimeInterval = 0.14
+        let drift = SKAction.moveBy(x: -10, y: 0, duration: duration)
+        let fade = SKAction.fadeOut(withDuration: duration)
+        bolt.run(.sequence([.group([drift, fade]), .removeFromParent()]))
     }
 
     private func spawnSlideSpark(at origin: CGPoint, in parent: SKNode, color: UIColor) {

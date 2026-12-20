@@ -79,10 +79,26 @@ public enum GameTheme: String, CaseIterable, Identifiable {
     case dusk
     case cyber
     case rain
+    case aurora
+    case crimson
+    case abyss
 
     private static let storageKey = "verge.selectedTheme"
 
     public var id: String { rawValue }
+
+    public var requiredLevel: Int {
+        switch self {
+        case .classic, .dusk, .cyber, .rain:
+            return 1
+        case .aurora:
+            return 2
+        case .crimson:
+            return 3
+        case .abyss:
+            return 4
+        }
+    }
 
     public static func loadSaved() -> GameTheme {
         guard let raw = UserDefaults.standard.string(forKey: storageKey),
@@ -169,6 +185,60 @@ public enum GameTheme: String, CaseIterable, Identifiable {
                 vignetteAlpha: 0.38,
                 scanlines: false,
                 hudBg: UIColor(hex: 0x0C1520, alpha: 0.70)
+            )
+        case .aurora:
+            return ThemePalette(
+                displayName: "极光白昼",
+                shortName: "AURORA",
+                skyTop: UIColor(hex: 0x6BAEC9),
+                skyBottom: UIColor(hex: 0xE2F7F5),
+                farFog: UIColor(hex: 0xB8E0DF),
+                midTint: UIColor(hex: 0x4E8394),
+                buildingTint: UIColor(hex: 0x24424F),
+                tintStrength: 0.28,
+                accent: UIColor(hex: 0x3DF2C8),
+                secondaryAccent: UIColor(hex: 0xB5F3FF),
+                calloutColor: UIColor(hex: 0x8CFCE3),
+                weatherKind: .ash,
+                vignetteAlpha: 0.20,
+                scanlines: false,
+                hudBg: UIColor(hex: 0x102731, alpha: 0.64)
+            )
+        case .crimson:
+            return ThemePalette(
+                displayName: "赤红警报",
+                shortName: "CRIMSON",
+                skyTop: UIColor(hex: 0x16070B),
+                skyBottom: UIColor(hex: 0x5B131E),
+                farFog: UIColor(hex: 0x7A1C26),
+                midTint: UIColor(hex: 0x381219),
+                buildingTint: UIColor(hex: 0x1B090C),
+                tintStrength: 0.54,
+                accent: UIColor(hex: 0xFF334B),
+                secondaryAccent: UIColor(hex: 0xFFA229),
+                calloutColor: UIColor(hex: 0xFF7B59),
+                weatherKind: .embers,
+                vignetteAlpha: 0.44,
+                scanlines: true,
+                hudBg: UIColor(hex: 0x1A0609, alpha: 0.72)
+            )
+        case .abyss:
+            return ThemePalette(
+                displayName: "深海微光",
+                shortName: "ABYSS",
+                skyTop: UIColor(hex: 0x040B1A),
+                skyBottom: UIColor(hex: 0x142C52),
+                farFog: UIColor(hex: 0x1D3B6B),
+                midTint: UIColor(hex: 0x102240),
+                buildingTint: UIColor(hex: 0x071022),
+                tintStrength: 0.50,
+                accent: UIColor(hex: 0x2AF5E5),
+                secondaryAccent: UIColor(hex: 0x9B6BFF),
+                calloutColor: UIColor(hex: 0x7DFCF0),
+                weatherKind: .rain,
+                vignetteAlpha: 0.40,
+                scanlines: false,
+                hudBg: UIColor(hex: 0x050E20, alpha: 0.72)
             )
         }
     }

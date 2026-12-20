@@ -348,6 +348,9 @@ private extension GameTheme {
         case .dusk: return "黄昏"
         case .cyber: return "赛博"
         case .rain: return "暴雨"
+        case .aurora: return "极光"
+        case .crimson: return "赤红"
+        case .abyss: return "深海"
         }
     }
 }

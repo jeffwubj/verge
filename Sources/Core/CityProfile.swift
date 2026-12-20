@@ -130,7 +130,7 @@ public enum GameCity: String, CaseIterable, Identifiable, Sendable {
     /// All 9 cities are unlocked for TestFlight preview.
     public var isUnlockedForPlay: Bool { true }
 
-    public var assetSubdirectory: String { "city/\(rawValue)" }
+    public var assetSubdirectory: String { "city/\(rawValue.lowercased())" }
 
     public static func loadSaved(defaults: UserDefaults = .standard) -> GameCity {
         guard let raw = defaults.string(forKey: storageKey),

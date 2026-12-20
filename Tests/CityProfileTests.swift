@@ -33,7 +33,7 @@ final class CityProfileTests: XCTestCase {
         for city in GameCity.allCases {
             XCTAssertTrue(city.isUnlockedForPlay, "\(city) should be unlocked for preview")
             XCTAssertTrue(GameTheme.allCases.contains(city.recommendedTheme))
-            XCTAssertEqual(city.assetSubdirectory, "city/\(city.rawValue)")
+            XCTAssertEqual(city.assetSubdirectory, "city/\(city.rawValue.lowercased())")
             XCTAssertEqual(city.id, city.rawValue)
             XCTAssertFalse(city.profile.shortCode.isEmpty)
             shortCodes.insert(city.profile.shortCode)

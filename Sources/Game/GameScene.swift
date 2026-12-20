@@ -27,6 +27,8 @@ public final class GameScene: SKScene {
     private var windCycleElapsed: TimeInterval = 0
     private var currentWindDirection: Int = 0
     private var currentWindFactor: CGFloat = 0
+    private var lastDistrictGlobalIndex: Int = 0
+    private var districtBannerTimer: TimeInterval = 0
 
     private var parallax: ParallaxBackground!
     private var weather: WeatherEffects!
@@ -591,6 +593,9 @@ public final class GameScene: SKScene {
         windCycleElapsed = 0
         currentWindDirection = 0
         currentWindFactor = 0
+        lastDistrictGlobalIndex = 0
+        districtBannerTimer = 0
+        hud.districtBanner = nil
         weather?.windFactor = 0
         spotlightOverlay.isHidden = !activeModifiers.isSpotlightNight
         spotlightOverlay.alpha = activeModifiers.isSpotlightNight ? 0.72 : 0.0
@@ -897,6 +902,22 @@ public final class GameScene: SKScene {
             if due > paidDistanceSalary {
                 score += due - paidDistanceSalary
                 paidDistanceSalary = due
+            }
+            let globalIdx = CityDistrictCatalog.districtIndex(for: lastDistanceMeters)
+            if globalIdx > lastDistrictGlobalIndex {
+                lastDistrictGlobalIndex = globalIdx
+                let district = CityDistrictCatalog.district(for: hud.selectedCity, distanceMeters: lastDistanceMeters)
+                let lap = CityDistrictCatalog.lap(for: lastDistanceMeters)
+                let baseTitle = L10n.districtTitle(key: district.nameKey)
+                hud.showDistrictBanner(lap >= 2 ? "\(baseTitle) · L\(lap)" : baseTitle)
+                districtBannerTimer = 2.8
+                audio.playPerfect()
+            }
+        }
+        if districtBannerTimer > 0 {
+            districtBannerTimer -= dt
+            if districtBannerTimer <= 0 {
+                hud.districtBanner = nil
             }
         }
         updateMilestones(dt: dt)

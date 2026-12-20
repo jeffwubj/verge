@@ -715,6 +715,9 @@ public final class LevelBuilder {
         var legState: LegState?
         var hallwayCeilingY: CGFloat?
         var crushableNodes: [SKNode] = []
+        var isTrafficChunk = false
+        let estimatedMeters = max(0, Int((originX / 10.0).rounded()))
+        let currentDistrict = CityDistrictCatalog.district(for: modifiers.city, distanceMeters: estimatedMeters)
 
         // Solid collision rects matching Sequence.m.
         switch seqType {
@@ -767,17 +770,39 @@ public final class LevelBuilder {
             hallwayCeilingY = hallRes.ceilingRect.minY
 
         case .roof, .collapse, .bomb, .leg:
-            let facadeRes = BuildingVisualBuilder.buildFacade(
-                frame: chunkFrame,
-                buildingType: seqType,
-                wallType: wallType,
-                windowType: windowType,
-                theme: theme,
-                includeDecorations: true
+            let style = chosenVisualStyle(
+                for: seqType,
+                district: currentDistrict,
+                chunkIndex: curIndex
             )
-            rootNode.addChild(facadeRes.node)
-            tintableSprites.append(contentsOf: facadeRes.tintableSprites)
-            crushableNodes.append(contentsOf: facadeRes.decorNodes)
+            if style == .classicOffice {
+                let facadeRes = BuildingVisualBuilder.buildFacade(
+                    frame: chunkFrame,
+                    buildingType: seqType,
+                    wallType: wallType,
+                    windowType: windowType,
+                    theme: theme,
+                    includeDecorations: true
+                )
+                rootNode.addChild(facadeRes.node)
+                tintableSprites.append(contentsOf: facadeRes.tintableSprites)
+                crushableNodes.append(contentsOf: facadeRes.decorNodes)
+            } else {
+                let built = buildCityVisuals(
+                    style: style,
+                    frame: chunkFrame,
+                    city: modifiers.city,
+                    theme: theme,
+                    seed: Int(truncatingIfNeeded: currentSeed &+ UInt64(curIndex) &* 7919)
+                )
+                rootNode.addChild(built.rootNode)
+                tintableSprites.append(contentsOf: built.tintableSprites)
+                crushableNodes.append(contentsOf: built.decorNodes)
+                if style == .trafficOverpass && !built.solidRects.isEmpty {
+                    isTrafficChunk = true
+                    solidRects = built.solidRects
+                }
+            }
         }
 
         // Set-piece interactive actors.
@@ -818,13 +843,27 @@ public final class LevelBuilder {
             )
             rootNode.addChild(overhead.node)
             obstacles.append(overhead)
+        } else if isTrafficChunk {
+            // Traffic-jam overpass vehicles ARE the jumpable streetscape — keep roofs uncluttered!
+            if curIndex >= 2 && rng.bool(chance: min(0.45, 0.25 * currentDistrict.overheadBonusScale)) {
+                let bx = originX + width * 0.55
+                let overhead = ObstacleNodeBuilder.makeOverheadObstacle(
+                    originX: bx,
+                    roofY: topY,
+                    width: 44,
+                    ceilingY: nil,
+                    theme: theme
+                )
+                rootNode.addChild(overhead.node)
+                obstacles.append(overhead)
+            }
         } else if seqType == .hallway {
             var usedXs: [CGFloat] = []
             // Guarantee an exciting hallway rhythm with occasional overhead slide beams.
             let slotStart = originX + max(72, width * 0.16)
             let slotEnd = originX + width - 96
             if slotEnd > slotStart {
-                let hallwayOverheadChance = min(0.85, max(0.0, 0.72 * modifiers.overheadRateScale))
+                let hallwayOverheadChance = min(0.85, max(0.0, 0.72 * modifiers.overheadRateScale * currentDistrict.overheadBonusScale))
                 if hallHeight >= 48 && rng.bool(chance: hallwayOverheadChance) {
                     let bx = rng.cgFloat(in: slotStart...slotEnd)
                     let overhead = ObstacleNodeBuilder.makeOverheadObstacle(
@@ -926,6 +965,57 @@ public final class LevelBuilder {
     }
 
     // MARK: - Reachability-Safe Gap Math
+
+    private func chosenVisualStyle(
+        for seqType: SequenceType,
+        district: CityDistrict,
+        chunkIndex: Int
+    ) -> ChunkVisualStyle {
+        if chunkIndex <= 0 {
+            return .classicOffice
+        }
+        if chunkIndex == 1 {
+            return district.primaryStyle
+        }
+        if seqType == .roof {
+            if rng.bool(chance: district.trafficChance) {
+                return .trafficOverpass
+            }
+            return rng.bool(chance: 0.70) ? district.primaryStyle : district.secondaryStyle
+        }
+        if seqType == .collapse || seqType == .bomb || seqType == .leg {
+            if district.primaryStyle == .trafficOverpass && seqType == .collapse {
+                return district.secondaryStyle
+            }
+            return district.primaryStyle
+        }
+        return .classicOffice
+    }
+
+    private func buildCityVisuals(
+        style: ChunkVisualStyle,
+        frame: CGRect,
+        city: GameCity,
+        theme: ThemePalette,
+        seed: Int
+    ) -> CitySceneBuilders.BuiltChunkVisuals {
+        switch style {
+        case .beijingHutong:
+            return CitySceneBuilders.buildBeijingHutong(frame: frame, theme: theme, seed: seed)
+        case .trafficOverpass:
+            return CitySceneBuilders.buildTrafficJamOverpass(frame: frame, city: city, theme: theme, seed: seed)
+        case .bangkokNightMarket:
+            return CitySceneBuilders.buildBangkokNightMarket(frame: frame, theme: theme, seed: seed)
+        case .bangkokBTS:
+            return CitySceneBuilders.buildBangkokBTSViaduct(frame: frame, theme: theme, seed: seed)
+        case .newYorkBrownstone:
+            return CitySceneBuilders.buildNewYorkBrownstone(frame: frame, theme: theme, seed: seed)
+        case .timesSquare:
+            return CitySceneBuilders.buildTimesSquareDeck(frame: frame, theme: theme, seed: seed)
+        case .cityAccent, .classicOffice:
+            return CitySceneBuilders.buildDistrictTintAccent(frame: frame, city: city, theme: theme, seed: seed)
+        }
+    }
 
     private func setPieceWeight(for type: SequenceType) -> Double {
         switch type {

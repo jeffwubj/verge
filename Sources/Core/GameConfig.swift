@@ -1,0 +1,52 @@
+import CoreGraphics
+import Foundation
+
+/// Central gameplay, physics, and coordinate-system constants for Verge.
+///
+/// SpriteKit uses a Y-up coordinate system. Logical viewport height is fixed at
+/// `worldHeight` (320 pt) with a base width of `baseWorldWidth` (480 pt); wider
+/// landscape screens dynamically expand the visible horizontal span.
+public enum GameConfig {
+    // MARK: - World & Tile Geometry
+
+    public static let worldHeight: CGFloat = 320
+    public static let baseWorldWidth: CGFloat = 480
+    public static let tileSize: CGFloat = 16
+    public static let decSize: CGFloat = 20
+    public static let abyssY: CGFloat = -164
+
+    // MARK: - Original Canabalt Player Physics (Y-up SpriteKit units)
+
+    public static let initialVelocityX: CGFloat = 125
+    public static let maxVelocityX: CGFloat = 1000
+    public static let gravity: CGFloat = 1200
+    public static let maxJumpSpeed: CGFloat = 360
+    public static let dragX: CGFloat = 640
+    public static let baseJumpHoldLimitMax: TimeInterval = 0.35
+    public static let playerWidth: CGFloat = 16
+    public static let playerHeight: CGFloat = 18
+    public static let slideHeight: CGFloat = 10
+    public static let stumbleFallDuration: TimeInterval = 0.16
+
+    // MARK: - Modded Movement & Game Feel
+
+    public static let coyoteTime: TimeInterval = 0.10
+    public static let jumpBufferTime: TimeInterval = 0.12
+    public static let doubleJumpVelocity: CGFloat = 340
+    public static let slideDuration: TimeInterval = 0.58
+    public static let slideCooldown: TimeInterval = 0.10
+    public static let fastFallVelocity: CGFloat = -560
+
+    // MARK: - Perfect Edge Jump, Dash/Surge & Combo
+
+    public static let perfectEdgeWindow: CGFloat = 32
+    public static let perfectBoostX: CGFloat = 38
+    public static let dashDuration: TimeInterval = 0.22
+    public static let dashSpeedBoost: CGFloat = 320
+    public static let dashMinEnergy: Double = 0.5
+    public static let dashEnergyCost: Double = 0.5
+    public static let perfectEnergyGain: Double = 0.28
+    public static let slideEnergyGain: Double = 0.18
+    public static let passiveEnergyRate: Double = 0.03
+    public static let comboDecayTime: TimeInterval = 4.5
+}

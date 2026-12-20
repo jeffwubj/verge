@@ -1,0 +1,908 @@
+import CoreGraphics
+import Foundation
+import SpriteKit
+import UIKit
+
+/// Main SpriteKit gameplay scene coordinating physics, procedural generation,
+/// camera feel, theme switching, audio, haptics, and throttled HUD updates.
+@MainActor
+public final class GameScene: SKScene {
+    // MARK: - Dependencies
+
+    public let hud: HUDState
+    private let audio = AudioManager.shared
+
+    // MARK: - Scene Graph
+
+    private let cameraNode = SKCameraNode()
+    private let worldLayer = SKNode()
+    private let foregroundLayer = SKNode()
+    private let playerNode = PlayerNode()
+    private let flashOverlay = SKSpriteNode(color: .white, size: CGSize(width: 1200, height: 600))
+
+    private var parallax: ParallaxBackground!
+    private var weather: WeatherEffects!
+    private var levelBuilder: LevelBuilder!
+    private let controller = PlayerController()
+
+    // MARK: - Viewport & Camera State
+
+    private var viewportSize = CGSize(width: GameConfig.baseWorldWidth, height: GameConfig.worldHeight)
+    private var safeLeftWorldInset: CGFloat = 0
+    private var currentCameraX: CGFloat = 240
+    private var currentCameraY: CGFloat = 208
+    private var currentZoom: CGFloat = 1.0
+    private var dashZoomPunch: CGFloat = 0
+    private var quakeIntensity: CGFloat = 0
+    private var flashAlpha: CGFloat = 0
+
+    // MARK: - Simulation & Timers
+
+    private var lastUpdateTime: TimeInterval = 0
+    private var hitstopTimer: TimeInterval = 0
+    private var deathDelayTimer: TimeInterval = -1
+    private var comboTimer: TimeInterval = 0
+    private var menuScrollX: CGFloat = 0
+    private var menuSmoothedY: CGFloat = 208
+
+    private var isFirstPhysicsTickAfterReset = false
+    private var hasCompletedInitialSetup = false
+
+    // MARK: - Input State
+
+    private var jumpHeld = false
+    private var jumpQueued = false
+    private var slideHeld = false
+    private var slideQueued = false
+    private var swipeSlideTimer: TimeInterval = 0
+    private var dashQueued = false
+
+    // MARK: - Run Scoring
+
+    private var score = 0
+    private var combo = 0
+    private var maxCombo = 0
+    private var perfectJumps = 0
+    private var slidesCount = 0
+    private var dashesCount = 0
+    private var lastDistanceMeters = 0
+
+    // MARK: - HUD Throttling
+
+    private var hudSyncTimer: TimeInterval = 0
+    private var lastPushedStats = RunStats()
+    private var lastPushedComboRatio: Double = 0
+
+    // MARK: - Haptics
+
+    private let lightHaptic = UIImpactFeedbackGenerator(style: .light)
+    private let mediumHaptic = UIImpactFeedbackGenerator(style: .medium)
+    private let rigidHaptic = UIImpactFeedbackGenerator(style: .rigid)
+
+    // MARK: - Init
+
+    public init(hud: HUDState) {
+        self.hud = hud
+        super.init(size: CGSize(width: GameConfig.baseWorldWidth, height: GameConfig.worldHeight))
+        self.scaleMode = .aspectFill
+        self.anchorPoint = CGPoint(x: 0.5, y: 0.5)
+        self.backgroundColor = hud.selectedTheme.palette.skyTop
+        setupSceneGraph()
+        applyLaunchArgumentsIfPresent()
+    }
+
+    @available(*, unavailable)
+    public required init?(coder aDecoder: NSCoder) {
+        fatalError("init(coder:) has not been implemented")
+    }
+
+    // MARK: - Setup
+
+    private func setupSceneGraph() {
+        let palette = hud.selectedTheme.palette
+
+        worldLayer.zPosition = 0
+        addChild(worldLayer)
+
+        playerNode.zPosition = 12
+        addChild(playerNode)
+
+        foregroundLayer.zPosition = 20
+        addChild(foregroundLayer)
+
+        cameraNode.zPosition = 0
+        addChild(cameraNode)
+        self.camera = cameraNode
+
+        parallax = ParallaxBackground(viewportSize: viewportSize, theme: palette)
+        parallax.zPosition = -100
+        parallax.onJetFlyby = { [weak self] in
+            self?.audio.playFlyby()
+        }
+        cameraNode.addChild(parallax)
+
+        weather = WeatherEffects(viewportSize: viewportSize, theme: palette)
+        weather.zPosition = 100
+        cameraNode.addChild(weather)
+
+        flashOverlay.zPosition = 120
+        flashOverlay.alpha = 0
+        flashOverlay.blendMode = .add
+        flashOverlay.size = CGSize(width: viewportSize.width * 1.4, height: viewportSize.height * 1.4)
+        cameraNode.addChild(flashOverlay)
+
+        levelBuilder = LevelBuilder(worldLayer: worldLayer, foregroundLayer: foregroundLayer, theme: palette)
+
+        audio.setMuted(hud.isMuted)
+        resetMenuBackdrop()
+        audio.playMusic(track: hud.selectedTrack, isTitle: true)
+
+        lightHaptic.prepare()
+        mediumHaptic.prepare()
+        hasCompletedInitialSetup = true
+    }
+
+    private func applyLaunchArgumentsIfPresent() {
+        let args = ProcessInfo.processInfo.arguments
+        if let themeFlagIdx = args.firstIndex(of: "--theme"),
+           themeFlagIdx + 1 < args.count,
+           let requestedTheme = GameTheme(rawValue: args[themeFlagIdx + 1].lowercased()) {
+            applyTheme(requestedTheme)
+        }
+        if args.contains("--autostart") {
+            startRun()
+        }
+    }
+
+    // MARK: - Viewport Sizing
+
+    public func resize(to viewSize: CGSize, safeAreaInsets: UIEdgeInsets = .zero) {
+        guard viewSize.width > 1, viewSize.height > 1 else { return }
+
+        let aspect = viewSize.width / viewSize.height
+        let logicalHeight = GameConfig.worldHeight
+        let logicalWidth = max(GameConfig.baseWorldWidth, (logicalHeight * aspect).rounded())
+        let newSize = CGSize(width: logicalWidth, height: logicalHeight)
+
+        let insetPoints = safeAreaInsets.left / viewSize.width * logicalWidth
+        safeLeftWorldInset = min(max(insetPoints, 0), 54)
+
+        let sizeChanged = abs(newSize.width - viewportSize.width) > 0.5 ||
+            abs(newSize.height - viewportSize.height) > 0.5
+
+        viewportSize = newSize
+        if sizeChanged {
+            self.size = newSize
+            parallax?.resize(to: newSize)
+            weather?.resize(to: newSize)
+            flashOverlay.size = CGSize(width: newSize.width * 1.4, height: newSize.height * 1.4)
+        }
+    }
+
+    // MARK: - Lifecycle & Transitions
+
+    public func startRun() {
+        guard hasCompletedInitialSetup else { return }
+        audio.playMusic(track: hud.selectedTrack, isTitle: false)
+        beginFreshRun()
+    }
+
+    public func restartRun() {
+        guard hasCompletedInitialSetup else { return }
+        audio.playMusic(track: hud.selectedTrack, isTitle: false)
+        beginFreshRun()
+    }
+
+    public func returnToMenu() {
+        clearInputs()
+        hud.phase = .menu
+        hud.clearCallout()
+        isPaused = false
+        deathDelayTimer = -1
+        hitstopTimer = 0
+        quakeIntensity = 0
+        flashAlpha = 0
+        flashOverlay.alpha = 0
+        dashZoomPunch = 0
+        currentZoom = 1.0
+        cameraNode.setScale(1.0)
+        resetMenuBackdrop()
+        audio.playMusic(track: hud.selectedTrack, isTitle: true)
+    }
+
+    public func togglePause() {
+        switch hud.phase {
+        case .playing:
+            pauseIfPlaying()
+        case .paused:
+            resumeGame()
+        default:
+            break
+        }
+    }
+
+    public func pauseIfPlaying() {
+        guard hud.phase == .playing else { return }
+        clearInputs()
+        hud.phase = .paused
+        audio.pauseMusic()
+    }
+
+    public func resumeGame() {
+        guard hud.phase == .paused else { return }
+        hud.phase = .playing
+        lastUpdateTime = 0
+        audio.resumeMusic()
+    }
+
+    public func applyTheme(_ theme: GameTheme) {
+        if hud.selectedTheme != theme {
+            hud.selectedTheme = theme
+        }
+        let palette = theme.palette
+        backgroundColor = palette.skyTop
+        parallax?.applyTheme(palette)
+        weather?.applyTheme(palette)
+        levelBuilder?.applyTheme(palette)
+    }
+
+    public func cycleTheme() {
+        let all = GameTheme.allCases
+        guard let idx = all.firstIndex(of: hud.selectedTheme) else { return }
+        let next = all[(idx + 1) % all.count]
+        applyTheme(next)
+    }
+
+    public func selectTrack(_ track: MusicTrack) {
+        hud.selectedTrack = track
+        let isTitle = (hud.phase == .menu)
+        audio.playMusic(track: track, isTitle: isTitle)
+    }
+
+    public func toggleMute() {
+        let next = !hud.isMuted
+        hud.isMuted = next
+        audio.setMuted(next)
+    }
+
+    // MARK: - Player Input API
+
+    public func setJumpPressed(_ pressed: Bool) {
+        guard hud.phase == .playing else {
+            jumpHeld = false
+            return
+        }
+        if pressed && !jumpHeld {
+            jumpQueued = true
+        }
+        jumpHeld = pressed
+    }
+
+    public func setSlidePressed(_ pressed: Bool) {
+        guard hud.phase == .playing else {
+            slideHeld = false
+            return
+        }
+        if pressed && !slideHeld {
+            slideQueued = true
+        }
+        slideHeld = pressed
+    }
+
+    public func triggerSwipeSlide() {
+        guard hud.phase == .playing else { return }
+        slideQueued = true
+        swipeSlideTimer = max(swipeSlideTimer, GameConfig.slideDuration)
+    }
+
+    public func triggerDash() {
+        guard hud.phase == .playing else { return }
+        dashQueued = true
+    }
+
+    private func clearInputs() {
+        jumpHeld = false
+        jumpQueued = false
+        slideHeld = false
+        slideQueued = false
+        swipeSlideTimer = 0
+        dashQueued = false
+    }
+
+    // MARK: - Run Reset Helpers
+
+    private func beginFreshRun() {
+        clearInputs()
+        hud.resetForNewRun()
+        hud.phase = .playing
+
+        foregroundLayer.removeAllChildren()
+        hitstopTimer = 0
+        deathDelayTimer = -1
+        comboTimer = 0
+        quakeIntensity = 0
+        flashAlpha = 0
+        flashOverlay.alpha = 0
+        dashZoomPunch = 0
+        currentZoom = 1.0
+        cameraNode.setScale(1.0)
+        lastUpdateTime = 0
+
+        score = 0
+        combo = 0
+        maxCombo = 0
+        perfectJumps = 0
+        slidesCount = 0
+        dashesCount = 0
+        lastDistanceMeters = 0
+        hudSyncTimer = 0
+        lastPushedStats = RunStats()
+        lastPushedComboRatio = 0
+
+        let palette = hud.selectedTheme.palette
+        levelBuilder.reset(theme: palette)
+        parallax.reset()
+        weather.setSpeedIntensity(0)
+
+        let startPos = levelBuilder.startingPlayerPosition
+        controller.reset(at: startPos)
+        playerNode.isHidden = false
+        playerNode.resetVisuals()
+        playerNode.sync(with: controller, theme: palette, dt: 0)
+
+        currentCameraX = computeTargetCameraX(for: controller.position.x)
+        currentCameraY = computeTargetCameraY(for: controller.position.y, isOnFloor: true)
+        cameraNode.position = CGPoint(x: currentCameraX, y: currentCameraY)
+        parallax.update(dt: 0, cameraX: currentCameraX, cameraY: currentCameraY, worldSpeedX: controller.velocity.x)
+
+        isFirstPhysicsTickAfterReset = true
+        pushHUDStats(force: true)
+    }
+
+    private func resetMenuBackdrop() {
+        foregroundLayer.removeAllChildren()
+        let palette = hud.selectedTheme.palette
+        levelBuilder.reset(theme: palette)
+        parallax.reset()
+        weather.setSpeedIntensity(0)
+
+        // Start menu attract camera past the launch hallway so the live skyline,
+        // sky gradient, walkers, doves, and rooftop silhouettes shine immediately.
+        let openStartX = (levelBuilder.chunks.first?.frame.maxX ?? 544) + viewportSize.width * 0.42
+        menuScrollX = openStartX
+        menuSmoothedY = 176
+
+        playerNode.isHidden = true
+
+        currentCameraX = menuScrollX
+        currentCameraY = menuSmoothedY
+        cameraNode.position = CGPoint(x: currentCameraX, y: currentCameraY)
+
+        _ = levelBuilder.update(
+            dt: 0,
+            playerPosition: CGPoint(x: currentCameraX - 60, y: 120),
+            playerVelocityX: 160,
+            isPlayerDashing: false,
+            cameraLeftX: currentCameraX - viewportSize.width * 0.5,
+            cameraRightX: currentCameraX + viewportSize.width * 0.5
+        )
+        parallax.update(dt: 0, cameraX: currentCameraX, cameraY: currentCameraY, worldSpeedX: 40)
+    }
+
+    // MARK: - Main Frame Loop
+
+    public override func update(_ currentTime: TimeInterval) {
+        let rawDt: TimeInterval
+        if lastUpdateTime == 0 {
+            rawDt = 1.0 / 60.0
+        } else {
+            rawDt = currentTime - lastUpdateTime
+        }
+        lastUpdateTime = currentTime
+
+        let dt = min(max(rawDt, 0), 1.0 / 30.0)
+
+        switch hud.phase {
+        case .menu:
+            updateMenuAttract(dt: dt)
+        case .playing:
+            updatePlaying(dt: dt)
+        case .paused:
+            // Freeze simulation cleanly while paused.
+            break
+        case .gameOver:
+            updateGameOverBackdrop(dt: dt)
+        }
+    }
+
+    // MARK: - Menu Live Attract Mode
+
+    private func updateMenuAttract(dt: TimeInterval) {
+        let scrollSpeed: CGFloat = 42
+        menuScrollX += scrollSpeed * CGFloat(dt)
+
+        let camX = menuScrollX
+        let camLeft = camX - viewportSize.width * 0.5
+        let camRight = camX + viewportSize.width * 0.5
+
+        // Track roofline height gently so buildings stay framed under the title overlay
+        // while keeping the upper skyline and sky gradient wide open.
+        let sampleChunk = levelBuilder.chunks.first(where: { camX >= $0.frame.minX && camX <= $0.frame.maxX })
+            ?? levelBuilder.chunks.first(where: { $0.frame.maxX >= camX })
+        let rawTargetY: CGFloat
+        if let chunk = sampleChunk {
+            if chunk.type == .hallway {
+                rawTargetY = min(200, max(150, chunk.frame.maxY - 40))
+            } else {
+                rawTargetY = min(210, max(145, chunk.frame.maxY + 66))
+            }
+        } else {
+            rawTargetY = 176
+        }
+        let blend = min(1.0, CGFloat(dt) * 1.4)
+        menuSmoothedY += (rawTargetY - menuSmoothedY) * blend
+
+        currentCameraX = camX
+        currentCameraY = menuSmoothedY
+        cameraNode.position = CGPoint(x: currentCameraX, y: currentCameraY)
+        cameraNode.setScale(1.0)
+
+        // Advance background chunks & flush doves softly far ahead so the city feels alive.
+        _ = levelBuilder.update(
+            dt: dt,
+            playerPosition: CGPoint(x: camX - 40, y: 120),
+            playerVelocityX: 160,
+            isPlayerDashing: false,
+            cameraLeftX: camLeft,
+            cameraRightX: camRight
+        )
+
+        playerNode.isHidden = true
+
+        parallax.update(dt: dt, cameraX: currentCameraX, cameraY: currentCameraY, worldSpeedX: scrollSpeed * 1.5)
+        weather.update(dt: dt, worldSpeedX: 90, isDashing: false)
+    }
+
+    // MARK: - Active Gameplay Update
+
+    private func updatePlaying(dt: TimeInterval) {
+        let palette = hud.selectedTheme.palette
+
+        // Decay screen flash & quake even during hitstop frames for crisp impact feel.
+        updateCameraEffects(dt: dt)
+
+        if hitstopTimer > 0 {
+            hitstopTimer = max(0, hitstopTimer - dt)
+            applyCameraTransform()
+            return
+        }
+
+        // Advance swipe-slide impulse timer.
+        if swipeSlideTimer > 0 {
+            swipeSlideTimer = max(0, swipeSlideTimer - dt)
+        }
+        let effectiveSlideHeld = slideHeld || (swipeSlideTimer > 0)
+
+        // Build single-frame input snapshot.
+        let frameInput = PlayerInput(
+            jumpHeld: jumpHeld,
+            jumpJustPressed: jumpQueued,
+            slideHeld: effectiveSlideHeld,
+            slideJustPressed: slideQueued,
+            dashJustPressed: dashQueued
+        )
+        jumpQueued = false
+        slideQueued = false
+        dashQueued = false
+
+        // Decay combo timer.
+        if combo > 0 && !controller.isDead {
+            comboTimer -= dt
+            if comboTimer <= 0 {
+                combo = 0
+                comboTimer = 0
+            }
+        }
+
+        // Check takeoff-edge proximity before physics step.
+        let nearEdge = levelBuilder.isPlayerNearTakeoffEdge(
+            playerX: controller.position.x,
+            playerBottomY: controller.hitbox.minY
+        )
+
+        let playerEvents = controller.advance(
+            dt: dt,
+            input: frameInput,
+            solidRects: levelBuilder.allSolidRects,
+            isNearTakeoffEdge: nearEdge
+        )
+        handlePlayerEvents(playerEvents)
+
+        // Update level set-pieces, windows, doves, recycling & lookahead.
+        let camLeft = currentCameraX - (viewportSize.width * currentZoom) * 0.5
+        let camRight = currentCameraX + (viewportSize.width * currentZoom) * 0.5
+        let levelEvents = levelBuilder.update(
+            dt: dt,
+            playerPosition: controller.position,
+            playerVelocityX: controller.velocity.x,
+            isPlayerDashing: controller.isDashing,
+            cameraLeftX: camLeft,
+            cameraRightX: camRight
+        )
+        handleLevelEvents(levelEvents)
+
+        // Obstacle collisions & clean overhead slide rewards.
+        if !controller.isDead {
+            evaluateObstacles()
+        }
+
+        // Award distance score.
+        if controller.distanceMeters > lastDistanceMeters {
+            let delta = controller.distanceMeters - lastDistanceMeters
+            lastDistanceMeters = controller.distanceMeters
+            score += delta
+        }
+
+        // Sync runner visuals & VFX.
+        playerNode.sync(with: controller, theme: palette, dt: dt)
+
+        // Update camera target smoothly.
+        updateCameraTracking(dt: dt)
+        applyCameraTransform()
+
+        // Update parallax & weather in camera space.
+        let worldSpeed = controller.isDead ? 0 : controller.velocity.x
+        parallax.update(dt: dt, cameraX: currentCameraX, cameraY: currentCameraY, worldSpeedX: worldSpeed)
+        weather.update(dt: dt, worldSpeedX: worldSpeed, isDashing: controller.isDashing)
+
+        // Delayed transition into gameOver card so fall/impact reads dramatically.
+        if controller.isDead {
+            if deathDelayTimer < 0 {
+                deathDelayTimer = (controller.deathReason == .fall) ? 0.35 : 0.62
+            } else {
+                deathDelayTimer -= dt
+                if deathDelayTimer <= 0 {
+                    finalizeRunAndShowGameOver()
+                    return
+                }
+            }
+        }
+
+        isFirstPhysicsTickAfterReset = false
+
+        hudSyncTimer += dt
+        if hudSyncTimer >= 0.05 {
+            hudSyncTimer = 0
+            pushHUDStats(force: false)
+        }
+    }
+
+    private func updateGameOverBackdrop(dt: TimeInterval) {
+        updateCameraEffects(dt: dt)
+        if controller.isDead {
+            controller.advance(
+                dt: dt,
+                input: PlayerInput(),
+                solidRects: levelBuilder.allSolidRects,
+                isNearTakeoffEdge: false
+            )
+            playerNode.sync(with: controller, theme: hud.selectedTheme.palette, dt: dt)
+        }
+        applyCameraTransform()
+        parallax.update(dt: dt, cameraX: currentCameraX, cameraY: currentCameraY, worldSpeedX: 18)
+        weather.update(dt: dt, worldSpeedX: 40, isDashing: false)
+    }
+
+    // MARK: - Event Handlers
+
+    private func handlePlayerEvents(_ events: [PlayerEvent]) {
+        let palette = hud.selectedTheme.palette
+
+        for event in events {
+            switch event {
+            case .jumped(let isDouble, let isPerfect):
+                if isDouble {
+                    audio.playJump(isDouble: true)
+                    score += 15 * max(1, combo)
+                    hud.triggerCallout("DOUBLE!", kind: .doubleJump)
+                    lightHaptic.impactOccurred()
+                } else if isPerfect {
+                    audio.playJump(isDouble: false)
+                    audio.playPerfect()
+                    perfectJumps += 1
+                    incrementCombo()
+                    score += 50 * combo
+                    quake(0.014)
+                    hud.triggerCallout("PERFECT!", kind: .perfect)
+                    let feet = CGPoint(x: controller.position.x, y: controller.hitbox.minY)
+                    playerNode.spawnJumpRing(at: feet, in: self, color: palette.accent)
+                    playerNode.spawnDustPuff(at: feet, count: 6, in: self, color: palette.accent)
+                    mediumHaptic.impactOccurred()
+                } else {
+                    audio.playJump(isDouble: false)
+                    let feet = CGPoint(x: controller.position.x, y: controller.hitbox.minY)
+                    playerNode.spawnDustPuff(at: feet, count: 3, in: self, color: UIColor(white: 0.92, alpha: 0.8))
+                }
+
+            case .landed(let hard, _):
+                if isFirstPhysicsTickAfterReset { break }
+                audio.playFootstep(onCrane: controller.onCrane)
+                if hard {
+                    quake(0.018)
+                    mediumHaptic.impactOccurred()
+                }
+
+            case .footstep(let onCrane):
+                audio.playFootstep(onCrane: onCrane)
+
+            case .stumbled:
+                audio.playStumble()
+                quake(0.015)
+
+            case .slideStarted:
+                audio.playSlide()
+                lightHaptic.impactOccurred()
+
+            case .slideEnded:
+                break
+
+            case .dashStarted:
+                audio.playDash()
+                dashesCount += 1
+                incrementCombo()
+                score += 80 * combo
+                dashZoomPunch = -0.028
+                flashAlpha = max(flashAlpha, 0.22)
+                quake(0.028)
+                weather.setSpeedIntensity(1.0)
+                hud.triggerCallout("SURGE!", kind: .surge)
+                rigidHaptic.impactOccurred()
+                pushHUDStats(force: true)
+
+            case .smashedObstacle:
+                hitstopTimer = 0.035
+                quake(0.024)
+                incrementCombo()
+                score += 40 * combo
+                audio.playObstacleHit()
+                mediumHaptic.impactOccurred()
+
+            case .died(let reason):
+                clearInputs()
+                if reason == .wall {
+                    audio.playWallHit()
+                    quake(0.065)
+                } else if reason == .bomb {
+                    audio.playBombHit()
+                    quake(0.085)
+                    flashAlpha = max(flashAlpha, 0.72)
+                } else {
+                    quake(0.03)
+                }
+                rigidHaptic.impactOccurred()
+                pushHUDStats(force: true)
+            }
+        }
+    }
+
+    private func handleLevelEvents(_ events: [LevelBuilder.LevelEvent]) {
+        for event in events {
+            switch event {
+            case .windowShattered:
+                audio.playWindowShatter()
+                hitstopTimer = max(hitstopTimer, 0.032)
+                quake(0.018)
+                lightHaptic.impactOccurred()
+
+            case .buildingCollapsed:
+                audio.playCrumble()
+                quake(0.045)
+
+            case .bombLaunched:
+                audio.playBombLaunch()
+
+            case .bombExploded:
+                audio.playBombExplode()
+                quake(0.075)
+                flashAlpha = max(flashAlpha, 0.62)
+                hitstopTimer = max(hitstopTimer, 0.032)
+                rigidHaptic.impactOccurred()
+
+            case .bombKilledPlayer:
+                let events = controller.kill(reason: .bomb)
+                handlePlayerEvents(events)
+
+            case .giantLegStomp:
+                audio.playGiantLeg()
+                quake(0.065)
+                mediumHaptic.impactOccurred()
+
+            case .dovesFlushed:
+                audio.playFlap()
+
+            case .enteredCrane(let onCrane):
+                controller.onCrane = onCrane
+
+            case .edgePassed:
+                break
+            }
+        }
+    }
+
+    // MARK: - Obstacles Evaluation
+
+    private func evaluateObstacles() {
+        let playerRect = controller.hitbox
+
+        for chunk in levelBuilder.chunks {
+            for obstacle in chunk.obstacles {
+                if !obstacle.triggered && playerRect.intersects(obstacle.rect) {
+                    let clipEvents = controller.applyObstacleClip(kind: obstacle.kind)
+                    if clipEvents.contains(.smashedObstacle) {
+                        levelBuilder.triggerObstacle(
+                            id: obstacle.id,
+                            playerVelocityX: controller.velocity.x,
+                            smashed: true
+                        )
+                        handlePlayerEvents(clipEvents)
+                    } else if clipEvents.contains(.stumbled) {
+                        levelBuilder.triggerObstacle(
+                            id: obstacle.id,
+                            playerVelocityX: controller.velocity.x,
+                            smashed: false
+                        )
+                        audio.playObstacleHit()
+                        handlePlayerEvents(clipEvents)
+                    } else if obstacle.kind == .overhead && controller.isSliding {
+                        // Clean slide while underneath the beam — handled below when cleared.
+                    }
+                    continue
+                }
+
+                // Reward clean slide underneath an overhead hazard beam.
+                if obstacle.kind == .overhead && !obstacle.triggered && !obstacle.clearedRewarded {
+                    let passedRight = playerRect.minX > obstacle.rect.maxX
+                    let stayedBelow = playerRect.maxY <= obstacle.rect.minY + 2
+                    let onSameRoof = playerRect.minY >= obstacle.rect.minY - ObstacleNodeBuilder.overheadClearance - 10
+                    if passedRight && stayedBelow && onSameRoof {
+                        levelBuilder.markObstacleCleared(id: obstacle.id)
+                        slidesCount += 1
+                        incrementCombo()
+                        score += 60 * combo
+                        controller.addEnergy(GameConfig.slideEnergyGain)
+                        hud.triggerCallout("SLIDE!", kind: .slide)
+                        lightHaptic.impactOccurred()
+                        pushHUDStats(force: true)
+                    }
+                }
+            }
+        }
+    }
+
+    // MARK: - Combo & Game Over
+
+    private func incrementCombo() {
+        combo += 1
+        maxCombo = max(maxCombo, combo)
+        comboTimer = GameConfig.comboDecayTime
+    }
+
+    private func finalizeRunAndShowGameOver() {
+        let reasonKey = controller.epitaphKey
+        let epitaph = levelBuilder.epitaph(
+            for: reasonKey,
+            distanceMeters: controller.distanceMeters,
+            nearX: controller.position.x
+        )
+
+        var finalStats = currentStatsSnapshot()
+        finalStats.epitaph = epitaph.title
+        finalStats.epitaphSub = epitaph.subtitle
+        hud.stats = finalStats
+        hud.comboTimeRemaining = 0
+
+        let isNew = hud.recordRunCompletion()
+        if isNew {
+            hud.triggerCallout("NEW RECORD!", kind: .newRecord)
+        }
+        hud.phase = .gameOver
+    }
+
+    // MARK: - Camera & Effects
+
+    private func computeTargetCameraX(for playerX: CGFloat) -> CGFloat {
+        let leftMargin = safeLeftWorldInset + 64
+        let runnerOffsetFromCenter = -viewportSize.width * 0.5 + leftMargin
+        return playerX - runnerOffsetFromCenter
+    }
+
+    private func computeTargetCameraY(for playerY: CGFloat, isOnFloor: Bool) -> CGFloat {
+        let speedLook = min(14, max(0, (controller.velocity.x - 160) * 0.02))
+        let desired = playerY + (isOnFloor ? 12 : 6) - speedLook
+        return min(262, max(56, desired))
+    }
+
+    private func updateCameraTracking(dt: TimeInterval) {
+        let targetX = computeTargetCameraX(for: controller.position.x)
+        let targetY = computeTargetCameraY(for: controller.position.y, isOnFloor: controller.isOnFloor)
+
+        if controller.isDead && controller.deathReason == .fall {
+            // Stop diving below the abyss so the skyline stays visible on death.
+            currentCameraX += (targetX - currentCameraX) * min(1, CGFloat(dt) * 2.0)
+            return
+        }
+
+        currentCameraX = targetX
+        let yBlend = min(1.0, CGFloat(dt) * (controller.isOnFloor ? 7.5 : 5.2))
+        currentCameraY += (targetY - currentCameraY) * yBlend
+
+        // Subtle speed-based zoom out (1.00 -> 1.06) + crisp dash zoom punch.
+        let speedNorm = max(0, min(1, (controller.velocity.x - 160) / (GameConfig.maxVelocityX - 160)))
+        let targetZoom: CGFloat = 1.0 + speedNorm * 0.06 + dashZoomPunch
+        let zoomBlend = min(1.0, CGFloat(dt) * 6.5)
+        currentZoom += (targetZoom - currentZoom) * zoomBlend
+    }
+
+    private func updateCameraEffects(dt: TimeInterval) {
+        if quakeIntensity > 0 {
+            quakeIntensity = max(0, quakeIntensity - CGFloat(dt) * 0.14)
+        }
+        if dashZoomPunch < 0 {
+            dashZoomPunch = min(0, dashZoomPunch + CGFloat(dt) * 0.12)
+        }
+        if flashAlpha > 0 {
+            flashAlpha = max(0, flashAlpha - CGFloat(dt) * 2.2)
+            flashOverlay.alpha = flashAlpha
+        }
+    }
+
+    private func applyCameraTransform() {
+        var shakeX: CGFloat = 0
+        var shakeY: CGFloat = 0
+        if quakeIntensity > 0.001 {
+            let amp = quakeIntensity * 110
+            shakeX = CGFloat.random(in: -amp...amp)
+            shakeY = CGFloat.random(in: -amp...amp)
+        }
+        cameraNode.position = CGPoint(x: currentCameraX + shakeX, y: currentCameraY + shakeY)
+        cameraNode.setScale(currentZoom)
+    }
+
+    private func quake(_ intensity: CGFloat) {
+        quakeIntensity = max(quakeIntensity, intensity)
+    }
+
+    // MARK: - HUD Sync
+
+    private func currentStatsSnapshot() -> RunStats {
+        let kmh = max(0, Int((controller.velocity.x / 10.0 * 3.6).rounded()))
+        return RunStats(
+            distanceMeters: controller.distanceMeters,
+            score: score,
+            combo: combo,
+            maxCombo: maxCombo,
+            speedKMH: kmh,
+            perfectJumps: perfectJumps,
+            slides: slidesCount,
+            dashes: dashesCount,
+            energy: controller.energy,
+            isNewRecord: hud.stats.isNewRecord,
+            epitaph: hud.stats.epitaph,
+            epitaphSub: hud.stats.epitaphSub
+        )
+    }
+
+    private func pushHUDStats(force: Bool) {
+        let snapshot = currentStatsSnapshot()
+        let comboRatio = combo > 0 ? min(max(comboTimer / GameConfig.comboDecayTime, 0), 1) : 0
+
+        if force || snapshot != lastPushedStats {
+            lastPushedStats = snapshot
+            hud.stats = snapshot
+        }
+        if force || abs(comboRatio - lastPushedComboRatio) > 0.015 {
+            lastPushedComboRatio = comboRatio
+            hud.comboTimeRemaining = comboRatio
+        }
+    }
+}

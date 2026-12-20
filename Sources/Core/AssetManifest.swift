@@ -1,0 +1,275 @@
+import CoreGraphics
+import Foundation
+import SpriteKit
+import UIKit
+
+/// Centralized texture loader, sprite-sheet slicer, and tiling generator for Verge.
+///
+/// All textures are loaded from `Bundle.main/images/<name>.png` with `.nearest` filtering
+/// to preserve crisp pixel art. Missing assets safely fall back to a solid placeholder
+/// texture so rendering never crashes.
+@MainActor
+public final class AssetManifest {
+    public static let shared = AssetManifest()
+
+    private var textureCache: [String: SKTexture] = [:]
+    private var uiImageCache: [String: UIImage] = [:]
+    private var tiledCache: [String: SKTexture] = [:]
+    private var sliceCache: [String: [SKTexture]] = [:]
+
+    private init() {}
+
+    // MARK: - Typed Sprite Sheet Accessors
+
+    /// 38 frames from `player.png` (1140×30, each 30×30).
+    /// Indices: `0...15` run, `16...19` jump, `20...26` fall, `27...37` stumble.
+    public var playerFrames: [SKTexture] {
+        sliceHorizontalSheet(named: "player", frameWidth: 30, frameHeight: 30)
+    }
+
+    /// 4 frames from `obstacles.png` (72×18, each 18×18).
+    public var obstacles1: [SKTexture] {
+        sliceHorizontalSheet(named: "obstacles", frameWidth: 18, frameHeight: 18)
+    }
+
+    /// 2 frames from `obstacles2.png` (36×18, each 18×18).
+    public var obstacles2: [SKTexture] {
+        sliceHorizontalSheet(named: "obstacles2", frameWidth: 18, frameHeight: 18)
+    }
+
+    /// 4 frames from `dove.png` (40×10, each 10×10). Indices `0...2` fly, `3` idle.
+    public var doveFrames: [SKTexture] {
+        sliceHorizontalSheet(named: "dove", frameWidth: 10, frameHeight: 10)
+    }
+
+    /// 4 frames from `doors.png` (60×24, each 15×24).
+    public var doorFrames: [SKTexture] {
+        sliceHorizontalSheet(named: "doors", frameWidth: 15, frameHeight: 24)
+    }
+
+    /// 48 frames from `glass.png` (384×8, each 8×8).
+    public var glassShards: [SKTexture] {
+        sliceHorizontalSheet(named: "glass", frameWidth: 8, frameHeight: 8)
+    }
+
+    /// 4 frames from `smoke.png` (128×32, each 32×32).
+    public var smokeFrames: [SKTexture] {
+        sliceHorizontalSheet(named: "smoke", frameWidth: 32, frameHeight: 32)
+    }
+
+    /// 2 frames from `bomb.png` (40×80, vertical 1×2 grid of 40×40).
+    public var bombFrames: [SKTexture] {
+        sliceGridSheet(named: "bomb", columns: 1, rows: 2)
+    }
+
+    /// 12 frames from `walker.png` (1440×80, each 120×80).
+    /// Indices: `0...5` walk, `6...11` fire.
+    public var walkerFrames: [SKTexture] {
+        sliceHorizontalSheet(named: "walker", frameWidth: 120, frameHeight: 80)
+    }
+
+    // MARK: - Single Texture Loading
+
+    /// Loads and caches a single PNG texture from `BundleAssets/images`.
+    /// Accepts either `"player"` or `"player.png"`.
+    public func texture(named name: String) -> SKTexture {
+        let key = normalizedName(name)
+        if let cached = textureCache[key] {
+            return cached
+        }
+
+        let texture: SKTexture
+        if let image = loadUIImage(named: key) {
+            texture = SKTexture(image: image)
+        } else {
+            texture = makePlaceholderTexture(size: CGSize(width: 16, height: 16))
+        }
+        texture.filteringMode = .nearest
+        textureCache[key] = texture
+        return texture
+    }
+
+    /// Checks whether an image file exists in the bundled `images/` folder.
+    public func hasImage(named name: String) -> Bool {
+        let key = normalizedName(name)
+        return Bundle.main.url(forResource: key, withExtension: "png", subdirectory: "images") != nil
+    }
+
+    // MARK: - Sprite Sheet Slicing
+
+    /// Slices a horizontal sprite sheet left-to-right into crisp `.nearest` `SKTexture` frames.
+    ///
+    /// SpriteKit's `SKTexture(rect:in:)` uses normalized bottom-left origin coordinates.
+    public func sliceHorizontalSheet(
+        named name: String,
+        frameWidth: CGFloat,
+        frameHeight: CGFloat
+    ) -> [SKTexture] {
+        let key = normalizedName(name)
+        let cacheKey = "h:\(key):\(Int(frameWidth))x\(Int(frameHeight))"
+        if let cached = sliceCache[cacheKey] {
+            return cached
+        }
+
+        let sheet = texture(named: key)
+        let sheetSize = sheet.size()
+        guard sheetSize.width > 0, sheetSize.height > 0, frameWidth > 0, frameHeight > 0 else {
+            return [sheet]
+        }
+
+        let count = Int(floor(sheetSize.width / frameWidth))
+        guard count > 0 else {
+            return [sheet]
+        }
+
+        let normW = frameWidth / sheetSize.width
+        let normH = min(frameHeight / sheetSize.height, 1.0)
+        // Anchor to top row in image space (top-left origin -> high Y in bottom-left origin).
+        let normY = max(0, (sheetSize.height - frameHeight) / sheetSize.height)
+
+        var frames: [SKTexture] = []
+        frames.reserveCapacity(count)
+        for index in 0..<count {
+            let normX = (CGFloat(index) * frameWidth) / sheetSize.width
+            let rect = CGRect(x: normX, y: normY, width: normW, height: normH)
+            let frame = SKTexture(rect: rect, in: sheet)
+            frame.filteringMode = .nearest
+            frames.append(frame)
+        }
+
+        sliceCache[cacheKey] = frames
+        return frames
+    }
+
+    /// Slices a grid sprite sheet in reading order (top-to-bottom rows, left-to-right columns).
+    ///
+    /// Correctly maps top-down rows into SpriteKit's bottom-left normalized texture coordinates.
+    public func sliceGridSheet(
+        named name: String,
+        columns: Int,
+        rows: Int
+    ) -> [SKTexture] {
+        let key = normalizedName(name)
+        let cacheKey = "g:\(key):\(columns)x\(rows)"
+        if let cached = sliceCache[cacheKey] {
+            return cached
+        }
+
+        let sheet = texture(named: key)
+        guard columns > 0, rows > 0 else {
+            return [sheet]
+        }
+
+        let cellW = 1.0 / CGFloat(columns)
+        let cellH = 1.0 / CGFloat(rows)
+
+        var frames: [SKTexture] = []
+        frames.reserveCapacity(columns * rows)
+        for row in 0..<rows {
+            let normY = CGFloat(rows - 1 - row) * cellH
+            for col in 0..<columns {
+                let normX = CGFloat(col) * cellW
+                let rect = CGRect(x: normX, y: normY, width: cellW, height: cellH)
+                let frame = SKTexture(rect: rect, in: sheet)
+                frame.filteringMode = .nearest
+                frames.append(frame)
+            }
+        }
+
+        sliceCache[cacheKey] = frames
+        return frames
+    }
+
+    // MARK: - Tiling Helper
+
+    /// Returns a crisp, non-stretched texture created by repeating `named` across `width × height` pixels.
+    public func tiledTexture(named name: String, width: CGFloat, height: CGFloat) -> SKTexture {
+        let key = normalizedName(name)
+        let w = max(1, Int(ceil(width)))
+        let h = max(1, Int(ceil(height)))
+        let cacheKey = "t:\(key):\(w)x\(h)"
+
+        if let cached = tiledCache[cacheKey] {
+            return cached
+        }
+
+        guard let sourceImage = loadUIImage(named: key),
+              let cgSource = sourceImage.cgImage,
+              cgSource.width > 0,
+              cgSource.height > 0 else {
+            return texture(named: key)
+        }
+
+        let tileW = cgSource.width
+        let tileH = cgSource.height
+
+        let format = UIGraphicsImageRendererFormat.default()
+        format.scale = 1.0
+        format.opaque = false
+
+        let renderer = UIGraphicsImageRenderer(size: CGSize(width: w, height: h), format: format)
+        let tiledImage = renderer.image { rendererContext in
+            let ctx = rendererContext.cgContext
+            ctx.interpolationQuality = .none
+            ctx.setShouldAntialias(false)
+
+            // Draw with standard UIKit top-left origin so repeating rows align cleanly.
+            var y = 0
+            while y < h {
+                var x = 0
+                while x < w {
+                    sourceImage.draw(in: CGRect(x: x, y: y, width: tileW, height: tileH))
+                    x += tileW
+                }
+                y += tileH
+            }
+        }
+
+        let skTexture = SKTexture(image: tiledImage)
+        skTexture.filteringMode = .nearest
+        tiledCache[cacheKey] = skTexture
+        return skTexture
+    }
+
+    /// Clears cached generated textures (e.g., on memory warning).
+    public func clearTiledCache() {
+        tiledCache.removeAll()
+    }
+
+    // MARK: - Private Helpers
+
+    private func normalizedName(_ name: String) -> String {
+        if name.lowercased().hasSuffix(".png") {
+            return String(name.dropLast(4))
+        }
+        return name
+    }
+
+    private func loadUIImage(named key: String) -> UIImage? {
+        if let cached = uiImageCache[key] {
+            return cached
+        }
+        guard let url = Bundle.main.url(forResource: key, withExtension: "png", subdirectory: "images"),
+              let image = UIImage(contentsOfFile: url.path) else {
+            return nil
+        }
+        uiImageCache[key] = image
+        return image
+    }
+
+    private func makePlaceholderTexture(size: CGSize) -> SKTexture {
+        let format = UIGraphicsImageRendererFormat.default()
+        format.scale = 1.0
+        format.opaque = false
+        let renderer = UIGraphicsImageRenderer(size: size, format: format)
+        let image = renderer.image { ctx in
+            UIColor.magenta.withAlphaComponent(0.7).setFill()
+            ctx.fill(CGRect(origin: .zero, size: size))
+            UIColor.black.withAlphaComponent(0.5).setStroke()
+            ctx.stroke(CGRect(origin: .zero, size: size).insetBy(dx: 0.5, dy: 0.5))
+        }
+        let tex = SKTexture(image: image)
+        tex.filteringMode = .nearest
+        return tex
+    }
+}

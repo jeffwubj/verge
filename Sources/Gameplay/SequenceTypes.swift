@@ -1,0 +1,290 @@
+import CoreGraphics
+import Foundation
+import SpriteKit
+
+// MARK: - Interactive Prop Records
+
+/// An obstacle placed on a rooftop or inside a hallway.
+///
+/// Coordinates are in SpriteKit world space (Y-up).
+public struct ObstacleInstance: Identifiable {
+    public let id: UUID
+    public let kind: ObstacleKind
+    public var rect: CGRect
+    public let node: SKNode
+    public var triggered: Bool
+    public var clearedRewarded: Bool
+    public let isBreakable: Bool
+
+    /// World-space offset of `rect` relative to its owning chunk's `rootNode.position`.
+    /// Used to keep hitboxes aligned if the chunk collapses vertically.
+    public var localRect: CGRect
+
+    /// Optional child nodes whose color tracks the active `ThemePalette.accent` (overhead hazard beam).
+    public weak var accentNode: SKShapeNode?
+    public weak var coreAccentNode: SKShapeNode?
+    public weak var glowNode: SKShapeNode?
+    public var chevronNodes: [SKShapeNode]
+
+    public init(
+        id: UUID = UUID(),
+        kind: ObstacleKind,
+        rect: CGRect,
+        node: SKNode,
+        triggered: Bool = false,
+        clearedRewarded: Bool = false,
+        isBreakable: Bool = true,
+        localRect: CGRect? = nil,
+        accentNode: SKShapeNode? = nil,
+        coreAccentNode: SKShapeNode? = nil,
+        glowNode: SKShapeNode? = nil,
+        chevronNodes: [SKShapeNode] = []
+    ) {
+        self.id = id
+        self.kind = kind
+        self.rect = rect
+        self.node = node
+        self.triggered = triggered
+        self.clearedRewarded = clearedRewarded
+        self.isBreakable = isBreakable
+        self.localRect = localRect ?? rect
+        self.accentNode = accentNode
+        self.coreAccentNode = coreAccentNode
+        self.glowNode = glowNode
+        self.chevronNodes = chevronNodes
+    }
+}
+
+/// A shatterable hallway entrance or exit glass pane.
+public struct WindowPane {
+    public var rect: CGRect
+    public let node: SKNode
+    public var shattered: Bool
+
+    public init(rect: CGRect, node: SKNode, shattered: Bool = false) {
+        self.rect = rect
+        self.node = node
+        self.shattered = shattered
+    }
+}
+
+/// Marks the right-hand lip of a building roof for the "perfect edge jump" mechanic.
+public struct TakeoffEdge {
+    public var x: CGFloat
+    public var y: CGFloat
+    public var rewarded: Bool
+
+    public init(x: CGFloat, y: CGFloat, rewarded: Bool = false) {
+        self.x = x
+        self.y = y
+        self.rewarded = rewarded
+    }
+}
+
+// MARK: - Set-Piece State Machines
+
+/// Runtime state for a crumbling/collapsing building sequence.
+public struct CollapseState {
+    public var triggered: Bool
+    public var fallVelocityY: CGFloat
+    public var accelerationY: CGFloat
+    public var maxFallSpeed: CGFloat
+    public var offsetY: CGFloat
+    public var debrisTimer: TimeInterval
+    public var finished: Bool
+
+    public init(
+        triggered: Bool = false,
+        fallVelocityY: CGFloat = -60,
+        accelerationY: CGFloat = -40,
+        maxFallSpeed: CGFloat = -300,
+        offsetY: CGFloat = 0,
+        debrisTimer: TimeInterval = 0,
+        finished: Bool = false
+    ) {
+        self.triggered = triggered
+        self.fallVelocityY = fallVelocityY
+        self.accelerationY = accelerationY
+        self.maxFallSpeed = maxFallSpeed
+        self.offsetY = offsetY
+        self.debrisTimer = debrisTimer
+        self.finished = finished
+    }
+}
+
+/// Runtime state for an orbital bomb impact set-piece.
+public struct BombState {
+    public enum Phase: Equatable {
+        case waiting
+        case falling
+        case embedded
+        case detonated
+    }
+
+    public var phase: Phase
+    public let bombNode: SKSpriteNode
+    public let targetCenterY: CGFloat
+    public let centerX: CGFloat
+    public var velocityY: CGFloat
+    public var angularVelocity: CGFloat
+    public var angularDrag: CGFloat
+    public var hitRect: CGRect
+    public var rubbleNodes: [SKSpriteNode]
+    public var preSoundPlayed: Bool
+
+    public init(
+        phase: Phase = .waiting,
+        bombNode: SKSpriteNode,
+        targetCenterY: CGFloat,
+        centerX: CGFloat,
+        velocityY: CGFloat = -1200,
+        angularVelocity: CGFloat = 0,
+        angularDrag: CGFloat = 0,
+        hitRect: CGRect,
+        rubbleNodes: [SKSpriteNode] = [],
+        preSoundPlayed: Bool = false
+    ) {
+        self.phase = phase
+        self.bombNode = bombNode
+        self.targetCenterY = targetCenterY
+        self.centerX = centerX
+        self.velocityY = velocityY
+        self.angularVelocity = angularVelocity
+        self.angularDrag = angularDrag
+        self.hitRect = hitRect
+        self.rubbleNodes = rubbleNodes
+        self.preSoundPlayed = preSoundPlayed
+    }
+}
+
+/// Runtime state for the giant mech leg stomp set-piece.
+public struct LegState {
+    public enum Phase: Equatable {
+        case waiting
+        case falling
+        case stomped
+    }
+
+    public var phase: Phase
+    public let legBottomNode: SKSpriteNode
+    public let legTopNode: SKSpriteNode
+    public let anchorX: CGFloat
+    public let targetBottomY: CGFloat
+    public var velocityY: CGFloat
+    public var preSoundPlayed: Bool
+    /// Nodes hidden/crushed when the leg stomps the roof facade.
+    public var crushableNodes: [SKNode]
+
+    public init(
+        phase: Phase = .waiting,
+        legBottomNode: SKSpriteNode,
+        legTopNode: SKSpriteNode,
+        anchorX: CGFloat,
+        targetBottomY: CGFloat,
+        velocityY: CGFloat = -1600,
+        preSoundPlayed: Bool = false,
+        crushableNodes: [SKNode] = []
+    ) {
+        self.phase = phase
+        self.legBottomNode = legBottomNode
+        self.legTopNode = legTopNode
+        self.anchorX = anchorX
+        self.targetBottomY = targetBottomY
+        self.velocityY = velocityY
+        self.preSoundPlayed = preSoundPlayed
+        self.crushableNodes = crushableNodes
+    }
+}
+
+// MARK: - Sequence Chunk
+
+/// Represents one procedurally generated building, hallway, crane, billboard, or set-piece chunk.
+///
+/// `frame.maxY` is the primary walkable roof/floor top surface in SpriteKit Y-up coordinates.
+public final class SequenceChunk {
+    public let type: SequenceType
+    public let index: Int
+    public var frame: CGRect
+    public let rootNode: SKNode
+    public var solidRects: [CGRect]
+    public let isCrane: Bool
+    public var obstacles: [ObstacleInstance]
+    public var windows: [WindowPane]
+    public var takeoffEdge: TakeoffEdge
+    public var doves: [DoveActor]
+    public var collapseState: CollapseState?
+    public var bombState: BombState?
+    public var legState: LegState?
+    public var passed: Bool
+    public var craneTriggered: Bool
+
+    // Internal bookkeeping for dynamic theme tinting and collapsing geometry.
+    let baseFrame: CGRect
+    let baseSolidRects: [CGRect]
+    let baseTakeoffEdge: TakeoffEdge
+    let hallwayCeilingY: CGFloat?
+    var tintableSprites: [SKSpriteNode]
+    var edgeMarkerNodes: [SKShapeNode]
+    var edgeGlowNode: SKShapeNode?
+    var detachedNodes: [SKNode]
+    var dovesFlushed: Bool
+
+    public init(
+        type: SequenceType,
+        index: Int,
+        frame: CGRect,
+        rootNode: SKNode,
+        solidRects: [CGRect],
+        isCrane: Bool = false,
+        obstacles: [ObstacleInstance] = [],
+        windows: [WindowPane] = [],
+        takeoffEdge: TakeoffEdge,
+        doves: [DoveActor] = [],
+        collapseState: CollapseState? = nil,
+        bombState: BombState? = nil,
+        legState: LegState? = nil,
+        passed: Bool = false,
+        craneTriggered: Bool = false,
+        hallwayCeilingY: CGFloat? = nil,
+        tintableSprites: [SKSpriteNode] = [],
+        edgeMarkerNodes: [SKShapeNode] = [],
+        edgeGlowNode: SKShapeNode? = nil
+    ) {
+        self.type = type
+        self.index = index
+        self.frame = frame
+        self.baseFrame = frame
+        self.rootNode = rootNode
+        self.solidRects = solidRects
+        self.baseSolidRects = solidRects
+        self.isCrane = isCrane
+        self.obstacles = obstacles
+        self.windows = windows
+        self.takeoffEdge = takeoffEdge
+        self.baseTakeoffEdge = takeoffEdge
+        self.doves = doves
+        self.collapseState = collapseState
+        self.bombState = bombState
+        self.legState = legState
+        self.passed = passed
+        self.craneTriggered = craneTriggered
+        self.hallwayCeilingY = hallwayCeilingY
+        self.tintableSprites = tintableSprites
+        self.edgeMarkerNodes = edgeMarkerNodes
+        self.edgeGlowNode = edgeGlowNode
+        self.detachedNodes = []
+        self.dovesFlushed = false
+    }
+
+    /// Applies a vertical translation offset (used when a collapsing building drops downward).
+    func applyCollapseOffset(_ offsetY: CGFloat) {
+        rootNode.position.y = offsetY
+        frame = baseFrame.offsetBy(dx: 0, dy: offsetY)
+        solidRects = baseSolidRects.map { $0.offsetBy(dx: 0, dy: offsetY) }
+        takeoffEdge.x = baseTakeoffEdge.x
+        takeoffEdge.y = baseTakeoffEdge.y + offsetY
+        for i in obstacles.indices where !obstacles[i].triggered {
+            obstacles[i].rect = obstacles[i].localRect.offsetBy(dx: 0, dy: offsetY)
+        }
+    }
+}

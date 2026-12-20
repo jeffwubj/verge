@@ -1,0 +1,244 @@
+import SwiftUI
+import UIKit
+
+/// Translucent end-of-run summary card with contextual epitaph and zero-latency retry.
+public struct GameOverView: View {
+    public let hud: HUDState
+    public let onRestart: () -> Void
+    public let onReturnToMenu: () -> Void
+
+    @State private var appeared = false
+
+    public init(
+        hud: HUDState,
+        onRestart: @escaping () -> Void,
+        onReturnToMenu: @escaping () -> Void
+    ) {
+        self.hud = hud
+        self.onRestart = onRestart
+        self.onReturnToMenu = onReturnToMenu
+    }
+
+    private var palette: ThemePalette {
+        hud.selectedTheme.palette
+    }
+
+    private var accentForeground: Color {
+        palette.accent.isLight ? Color(red: 0.08, green: 0.09, blue: 0.12) : .white
+    }
+
+    private var stats: RunStats {
+        hud.stats
+    }
+
+    public var body: some View {
+        ZStack {
+            Color.black.opacity(0.48)
+                .ignoresSafeArea()
+
+            VStack(spacing: 12) {
+                headerBlock
+                statGrid
+                actionRow
+            }
+            .padding(.horizontal, 22)
+            .padding(.vertical, 16)
+            .frame(maxWidth: 500)
+            .background(
+                RoundedRectangle(cornerRadius: 22, style: .continuous)
+                    .fill(.ultraThinMaterial)
+                    .overlay(
+                        RoundedRectangle(cornerRadius: 22, style: .continuous)
+                            .fill(palette.hudBgColor.opacity(0.88))
+                    )
+            )
+            .overlay(
+                RoundedRectangle(cornerRadius: 22, style: .continuous)
+                    .stroke(
+                        stats.isNewRecord ? palette.accentColor.opacity(0.65) : .white.opacity(0.22),
+                        lineWidth: stats.isNewRecord ? 1.4 : 1.0
+                    )
+            )
+            .shadow(
+                color: stats.isNewRecord ? palette.accentColor.opacity(0.24) : .black.opacity(0.48),
+                radius: 26,
+                x: 0,
+                y: 12
+            )
+            .scaleEffect(appeared ? 1.0 : 0.92)
+            .opacity(appeared ? 1.0 : 0.0)
+            .padding(.horizontal, 20)
+            .padding(.vertical, 10)
+        }
+        .onAppear {
+            withAnimation(.spring(response: 0.30, dampingFraction: 0.78)) {
+                appeared = true
+            }
+        }
+    }
+
+    // MARK: - Header & Epitaph
+
+    private var headerBlock: some View {
+        VStack(spacing: 6) {
+            if stats.isNewRecord {
+                HStack(spacing: 5) {
+                    Image(systemName: "crown.fill")
+                        .font(.system(size: 10, weight: .black))
+                    Text("NEW RECORD")
+                        .font(.system(size: 10, weight: .black, design: .rounded))
+                        .tracking(1.8)
+                }
+                .foregroundStyle(accentForeground)
+                .padding(.horizontal, 12)
+                .padding(.vertical, 4)
+                .background(
+                    Capsule()
+                        .fill(palette.accentColor)
+                        .shadow(color: palette.accentColor.opacity(0.55), radius: 8, x: 0, y: 2)
+                )
+            }
+
+            if !stats.epitaph.isEmpty {
+                Text(stats.epitaph)
+                    .font(.system(size: 19, weight: .black, design: .rounded))
+                    .foregroundStyle(.white)
+                    .multilineTextAlignment(.center)
+                    .lineLimit(2)
+                    .minimumScaleFactor(0.78)
+            } else {
+                Text("奔跑终止")
+                    .font(.system(size: 20, weight: .black, design: .rounded))
+                    .foregroundStyle(.white)
+            }
+
+            if !stats.epitaphSub.isEmpty {
+                Text(stats.epitaphSub)
+                    .font(.system(size: 11, weight: .medium, design: .rounded))
+                    .foregroundStyle(.white.opacity(0.7))
+                    .multilineTextAlignment(.center)
+                    .lineLimit(2)
+                    .minimumScaleFactor(0.8)
+            }
+        }
+    }
+
+    // MARK: - 3×2 Stat Grid
+
+    private var statGrid: some View {
+        let columns = [
+            GridItem(.flexible(), spacing: 8),
+            GridItem(.flexible(), spacing: 8),
+            GridItem(.flexible(), spacing: 8)
+        ]
+
+        return LazyVGrid(columns: columns, spacing: 8) {
+            statTile(label: "距离", value: "\(stats.distanceMeters)", unit: "m", highlight: true)
+            statTile(label: "分数", value: "\(stats.score)", unit: nil, highlight: true)
+            statTile(label: "最高连击", value: "×\(max(1, stats.maxCombo))", unit: nil, highlight: false)
+            statTile(label: "完美起跳", value: "\(stats.perfectJumps)", unit: nil, highlight: false)
+            statTile(label: "滑铲", value: "\(stats.slides)", unit: nil, highlight: false)
+            statTile(label: "冲刺", value: "\(stats.dashes)", unit: nil, highlight: false)
+        }
+    }
+
+    private func statTile(label: String, value: String, unit: String?, highlight: Bool) -> some View {
+        VStack(spacing: 2) {
+            Text(label)
+                .font(.system(size: 10, weight: .semibold, design: .rounded))
+                .foregroundStyle(.white.opacity(0.62))
+
+            HStack(alignment: .firstTextBaseline, spacing: 2) {
+                Text(value)
+                    .font(.system(size: highlight ? 19 : 16, weight: .black, design: .rounded))
+                    .monospacedDigit()
+                    .foregroundStyle(highlight ? palette.accentColor : .white)
+                if let unit {
+                    Text(unit)
+                        .font(.system(size: 10, weight: .bold, design: .rounded))
+                        .foregroundStyle(.white.opacity(0.68))
+                }
+            }
+        }
+        .frame(maxWidth: .infinity)
+        .padding(.vertical, 8)
+        .background(
+            RoundedRectangle(cornerRadius: 12, style: .continuous)
+                .fill(.white.opacity(highlight ? 0.10 : 0.06))
+        )
+        .overlay(
+            RoundedRectangle(cornerRadius: 12, style: .continuous)
+                .stroke(
+                    highlight ? palette.accentColor.opacity(0.32) : .white.opacity(0.12),
+                    lineWidth: 0.8
+                )
+        )
+    }
+
+    // MARK: - Actions
+
+    private var actionRow: some View {
+        HStack(spacing: 10) {
+            Button(action: onRestart) {
+                HStack(spacing: 8) {
+                    Image(systemName: "arrow.counterclockwise")
+                        .font(.system(size: 14, weight: .black))
+                    Text("再来一局")
+                        .font(.system(size: 15, weight: .heavy, design: .rounded))
+                }
+                .foregroundStyle(accentForeground)
+                .frame(maxWidth: .infinity)
+                .padding(.vertical, 11)
+                .background(
+                    Capsule()
+                        .fill(
+                            LinearGradient(
+                                colors: [palette.accentColor, palette.accentColor.opacity(0.86)],
+                                startPoint: .topLeading,
+                                endPoint: .bottomTrailing
+                            )
+                        )
+                )
+                .overlay(Capsule().stroke(.white.opacity(0.32), lineWidth: 0.9))
+                .shadow(color: palette.accentColor.opacity(0.38), radius: 10, x: 0, y: 4)
+            }
+            .buttonStyle(GameOverPressStyle())
+
+            Button(action: onReturnToMenu) {
+                HStack(spacing: 6) {
+                    Image(systemName: "house.fill")
+                        .font(.system(size: 12, weight: .bold))
+                    Text("返回标题")
+                        .font(.system(size: 14, weight: .bold, design: .rounded))
+                }
+                .foregroundStyle(.white.opacity(0.9))
+                .padding(.horizontal, 18)
+                .padding(.vertical, 11)
+                .background(Capsule().fill(.white.opacity(0.12)))
+                .overlay(Capsule().stroke(.white.opacity(0.24), lineWidth: 0.9))
+            }
+            .buttonStyle(GameOverPressStyle())
+        }
+    }
+}
+
+private struct GameOverPressStyle: ButtonStyle {
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label
+            .scaleEffect(configuration.isPressed ? 0.94 : 1.0)
+            .brightness(configuration.isPressed ? 0.06 : 0)
+            .animation(.spring(response: 0.14, dampingFraction: 0.72), value: configuration.isPressed)
+    }
+}
+
+private extension UIColor {
+    var isLight: Bool {
+        var r: CGFloat = 0
+        var g: CGFloat = 0
+        var b: CGFloat = 0
+        var a: CGFloat = 0
+        getRed(&r, green: &g, blue: &b, alpha: &a)
+        let luminance = 0.299 * r + 0.587 * g + 0.114 * b
+        return luminance > 0.62
+    }
+}

@@ -28,6 +28,7 @@ public final class LevelBuilder {
 
     public private(set) var chunks: [SequenceChunk] = []
     public private(set) var theme: ThemePalette
+    public private(set) var currentSeed: UInt64
 
     /// Flat list of all solid collision rects (building roofs/floors + hallway ceilings).
     public var allSolidRects: [CGRect] {
@@ -52,6 +53,7 @@ public final class LevelBuilder {
     private unowned let worldLayer: SKNode
     private unowned let foregroundLayer: SKNode
 
+    private var rng: SeededRNG
     private var curIndex: Int = 0
     private var nextIndex: Int = 0
     private var nextTypeIndex: Int = 0
@@ -74,21 +76,31 @@ public final class LevelBuilder {
         self.worldLayer = worldLayer
         self.foregroundLayer = foregroundLayer
         self.theme = theme
+        let initialSeed = RunMode.endless.makeSeed()
+        self.currentSeed = initialSeed
+        self.rng = SeededRNG(seed: initialSeed)
     }
 
     // MARK: - Lifecycle
 
     /// Clears existing chunks and builds a fresh launch hallway, drop building, and lookahead buffer.
     public func reset(theme: ThemePalette) {
+        reset(theme: theme, seed: RunMode.endless.makeSeed())
+    }
+
+    /// Clears existing chunks and deterministically rebuilds the level from `seed`.
+    public func reset(theme: ThemePalette, seed: UInt64) {
         self.theme = theme
+        self.currentSeed = seed
+        self.rng = SeededRNG(seed: seed)
         for chunk in chunks {
             removeChunkNodes(chunk)
         }
         chunks.removeAll()
 
         curIndex = 0
-        nextIndex = Int.random(in: 2...4)
-        nextTypeIndex = Int.random(in: 0..<setPiecePool.count)
+        nextIndex = rng.int(in: 2...4)
+        nextTypeIndex = rng.int(in: 0..<setPiecePool.count)
         lastPassedType = .hallway
         currentType = .hallway
         playerWasOnCrane = false
@@ -256,7 +268,7 @@ public final class LevelBuilder {
                         bomb.bombNode.position.y = bomb.targetCenterY
                         bomb.velocityY = 0
                         bomb.phase = .embedded
-                        bomb.angularVelocity = CGFloat.random(in: -1.1...1.1)
+                        bomb.angularVelocity = rng.cgFloat(in: -1.1...1.1)
                         bomb.angularDrag = abs(bomb.angularVelocity)
 
                         let frames = AssetManifest.shared.bombFrames
@@ -269,7 +281,7 @@ public final class LevelBuilder {
                             rubble.isHidden = false
                             rubble.position = CGPoint(
                                 x: bomb.centerX - 24 + CGFloat(i) * 9,
-                                y: chunk.frame.maxY + CGFloat.random(in: 2...8)
+                                y: chunk.frame.maxY + rng.cgFloat(in: 2...8)
                             )
                         }
 
@@ -443,9 +455,9 @@ public final class LevelBuilder {
                 foregroundLayer.addChild(node)
                 chunk.detachedNodes.append(node)
 
-                let vx = max(140, playerVelocityX) + CGFloat.random(in: -50...90)
+                let vx = max(140, playerVelocityX) + rng.cgFloat(in: -50...90)
                 let vy: CGFloat = smashed ? 210 : 140
-                let spin = CGFloat.random(in: -12...12)
+                let spin = rng.cgFloat(in: -12...12)
                 let duration: TimeInterval = 0.85
                 let motion = SKAction.customAction(withDuration: duration) { target, elapsed in
                     let t = CGFloat(elapsed)
@@ -570,15 +582,15 @@ public final class LevelBuilder {
 
     private func spawnNextChunk(referenceVelocityX: CGFloat) {
         let tile = GameConfig.tileSize
-        let wallType = Int.random(in: 0..<4)
-        let windowType = Int.random(in: 0..<4)
+        let wallType = rng.int(in: 0..<4)
+        let windowType = rng.int(in: 0..<4)
         let prev = chunks.last
 
         var seqType: SequenceType = .roof
         if curIndex == nextIndex {
             seqType = setPiecePool[nextTypeIndex]
-            nextIndex += Int.random(in: 3...6)
-            nextTypeIndex = Int.random(in: 0..<setPiecePool.count)
+            nextIndex += rng.int(in: 3...6)
+            nextTypeIndex = rng.int(in: 0..<setPiecePool.count)
         }
 
         var originX: CGFloat = -4 * tile
@@ -619,7 +631,7 @@ public final class LevelBuilder {
             let maxCeilingTopY: CGFloat = 228 - hallHeight
             let minFloorTopY: CGFloat = 38
 
-            var desiredTopY = prev.frame.maxY + CGFloat(Int.random(in: -8...Int(maxSafeRiseTiles))) * tile
+            var desiredTopY = prev.frame.maxY + CGFloat(rng.int(in: -8...Int(maxSafeRiseTiles))) * tile
             // Avoid completely flat monotonous roofs back-to-back.
             if abs(desiredTopY - prev.frame.maxY) < 4 {
                 desiredTopY += tile
@@ -635,7 +647,7 @@ public final class LevelBuilder {
             // Size width generously for modern wide landscape screens.
             let minWidthTiles: CGFloat = vx < 760 ? 18 : 12
             let maxWidthTiles: CGFloat = max(minWidthTiles + 12, vx < 480 ? 38 : 48)
-            width = floor(CGFloat.random(in: minWidthTiles...maxWidthTiles)) * tile
+            width = floor(rng.cgFloat(in: minWidthTiles...maxWidthTiles)) * tile
 
             // Safety constraints mirroring original Sequence.m.
             let approxHeight = max(80, topY - Self.buildingFloorBottomY)
@@ -653,7 +665,7 @@ public final class LevelBuilder {
         if seqType == .crane || seqType == .billboard {
             width = ceil(width / (tile * 2)) * tile * 2
             if seqType == .billboard {
-                billboardPanelHeight = CGFloat(Int.random(in: 3...6)) * tile * 2
+                billboardPanelHeight = CGFloat(rng.int(in: 3...6)) * tile * 2
                 if width > billboardPanelHeight * 2 {
                     let diff = width - billboardPanelHeight * 2
                     originX += min(diff, 4 * tile)
@@ -778,8 +790,8 @@ public final class LevelBuilder {
             let slotStart = originX + max(72, width * 0.16)
             let slotEnd = originX + width - 96
             if slotEnd > slotStart {
-                if hallHeight >= 48 && CGFloat.random(in: 0...1) < 0.72 {
-                    let bx = CGFloat.random(in: slotStart...slotEnd)
+                if hallHeight >= 48 && rng.bool(chance: 0.72) {
+                    let bx = rng.cgFloat(in: slotStart...slotEnd)
                     let overhead = ObstacleNodeBuilder.makeOverheadObstacle(
                         originX: bx,
                         roofY: topY,
@@ -791,8 +803,8 @@ public final class LevelBuilder {
                     obstacles.append(overhead)
                     usedXs.append(bx)
                 }
-                for _ in 0..<2 where CGFloat.random(in: 0...1) < 0.65 {
-                    let ox = CGFloat.random(in: slotStart...slotEnd)
+                for _ in 0..<2 where rng.bool(chance: 0.65) {
+                    let ox = rng.cgFloat(in: slotStart...slotEnd)
                     if usedXs.allSatisfy({ abs($0 - ox) > 108 }) {
                         let low = ObstacleNodeBuilder.makeLowObstacle(originX: ox, roofY: topY, useAltSheet: false)
                         rootNode.addChild(low.node)
@@ -807,8 +819,8 @@ public final class LevelBuilder {
             let slotEnd = originX + width - 110
             if slotEnd > slotStart {
                 // Modded overhead slide beam on wide rooftops!
-                if width >= 260 && CGFloat.random(in: 0...1) < 0.55 {
-                    let bx = CGFloat.random(in: slotStart...slotEnd)
+                if width >= 260 && rng.bool(chance: 0.55) {
+                    let bx = rng.cgFloat(in: slotStart...slotEnd)
                     let overhead = ObstacleNodeBuilder.makeOverheadObstacle(
                         originX: bx,
                         roofY: topY,
@@ -820,8 +832,8 @@ public final class LevelBuilder {
                     obstacles.append(overhead)
                     usedXs.append(bx)
                 }
-                for _ in 0..<3 where CGFloat.random(in: 0...1) < 0.25 {
-                    let ox = CGFloat.random(in: slotStart...slotEnd)
+                for _ in 0..<3 where rng.bool(chance: 0.25) {
+                    let ox = rng.cgFloat(in: slotStart...slotEnd)
                     if usedXs.allSatisfy({ abs($0 - ox) > 104 }) {
                         let low = ObstacleNodeBuilder.makeLowObstacle(originX: ox, roofY: topY, useAltSheet: true)
                         rootNode.addChild(low.node)
@@ -833,11 +845,11 @@ public final class LevelBuilder {
         }
 
         // Flocks of pixel doves perched along rooftops & billboard tops.
-        if seqType != .hallway && CGFloat.random(in: 0...1) < 0.42 {
+        if seqType != .hallway && rng.bool(chance: 0.42) {
             let doveY = (seqType == .billboard) ? (topY + billboardPanelHeight) : topY
-            let count = max(3, min(22, Int((width / 120.0) * CGFloat.random(in: 2.0...4.5))))
+            let count = max(3, min(22, Int((width / 120.0) * rng.cgFloat(in: 2.0...4.5))))
             for _ in 0..<count {
-                let dx = originX + CGFloat.random(in: 12...max(14, width - 14))
+                let dx = originX + rng.cgFloat(in: 12...max(14, width - 14))
                 let dove = DoveActor(position: CGPoint(x: dx, y: doveY), roofStartX: originX)
                 rootNode.addChild(dove.node)
                 doves.append(dove)
@@ -893,7 +905,7 @@ public final class LevelBuilder {
         // Keep horizontal gaps strictly below theoretical single-jump reach.
         let maxSafe = max(68, velocityX * airTime * (isHallway ? 0.58 : 0.66))
         let minGap = max(64, min(maxSafe * 0.45, maxSafe - 24))
-        let rawGap = CGFloat.random(in: minGap...max(minGap, maxSafe))
+        let rawGap = rng.cgFloat(in: minGap...max(minGap, maxSafe))
 
         // Snap cleanly to tile grid.
         return floor(rawGap / GameConfig.tileSize) * GameConfig.tileSize
@@ -919,7 +931,7 @@ public final class LevelBuilder {
         var rubbleNodes: [SKSpriteNode] = []
         for _ in 0..<6 {
             let rubble: SKSpriteNode
-            if let rTex = gibs.randomElement() {
+            if let rTex = rng.element(from: gibs) {
                 rubble = SKSpriteNode(texture: rTex, size: CGSize(width: 14, height: 14))
             } else {
                 rubble = SKSpriteNode(color: .darkGray, size: CGSize(width: 12, height: 10))

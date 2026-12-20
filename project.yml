@@ -70,7 +70,7 @@ targets:
         INFOPLIST_KEY_UISupportedInterfaceOrientations: "UIInterfaceOrientationLandscapeLeft UIInterfaceOrientationLandscapeRight"
         INFOPLIST_KEY_UISupportedInterfaceOrientations_iPad: "UIInterfaceOrientationLandscapeLeft UIInterfaceOrientationLandscapeRight"
         # Fallback home-screen name; Sources/Localization/*.lproj/InfoPlist.strings override it per language.
-        INFOPLIST_KEY_CFBundleDisplayName: "Off The Clock"
+        INFOPLIST_KEY_CFBundleDisplayName: "Off The Clock: Escape"
         INFOPLIST_KEY_LSApplicationCategoryType: "public.app-category.action-games"
         # Verge uses no non-exempt encryption; declaring it skips the App Store Connect
         # compliance prompt so each TestFlight upload is installable right after processing.

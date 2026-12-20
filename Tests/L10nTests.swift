@@ -30,12 +30,12 @@ final class L10nTests: XCTestCase {
 
     func testEveryShippedLanguageResolvesItsOwnTitle() {
         let expected: [AppLanguage: String] = [
-            .zh: "准点下班",
-            .ja: "定時退社",
-            .ko: "정시 퇴근",
-            .en: "OFF THE CLOCK",
-            .fr: "FIN DE SERVICE",
-            .es: "FIN DE JORNADA"
+            .zh: "准点下班：逃离",
+            .ja: "定時退社：脱出",
+            .ko: "정시 퇴근: 탈출",
+            .en: "OFF THE CLOCK: ESCAPE",
+            .fr: "FIN DE SERVICE : ÉVASION",
+            .es: "FIN DE JORNADA: ESCAPE"
         ]
         for (language, title) in expected {
             L10n.preferredLanguage = language

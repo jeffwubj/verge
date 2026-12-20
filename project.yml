@@ -50,6 +50,7 @@ targets:
         INFOPLIST_KEY_UISupportedInterfaceOrientations_iPad: "UIInterfaceOrientationLandscapeLeft UIInterfaceOrientationLandscapeRight"
         INFOPLIST_KEY_CFBundleDisplayName: "Verge"
         INFOPLIST_KEY_LSApplicationCategoryType: "public.app-category.action-games"
+        ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
         SWIFT_EMIT_LOC_STRINGS: NO
     preBuildScripts:
       - name: Sync Local Assets
@@ -58,3 +59,32 @@ targets:
           if [ ! -f "${SRCROOT}/BundleAssets/images/player.png" ]; then
             "${SRCROOT}/scripts/sync_assets.sh" || true
           fi
+
+  VergeTests:
+    type: bundle.unit-test
+    platform: iOS
+    deploymentTarget: "17.0"
+    sources:
+      - path: Tests
+    dependencies:
+      - target: Verge
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.jeffwubj.verge.tests
+        TEST_HOST: "$(BUILT_PRODUCTS_DIR)/Verge.app/Verge"
+        BUNDLE_LOADER: "$(TEST_HOST)"
+        GENERATE_INFOPLIST_FILE: YES
+        SWIFT_EMIT_LOC_STRINGS: NO
+
+schemes:
+  Verge:
+    build:
+      targets:
+        Verge: all
+        VergeTests: [test]
+    run:
+      config: Debug
+    test:
+      config: Debug
+      targets:
+        - VergeTests

@@ -1,0 +1,59 @@
+name: CI
+
+on:
+  push:
+    branches:
+      - main
+  pull_request:
+    branches:
+      - main
+
+jobs:
+  test:
+    runs-on: macos-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Ensure XcodeGen is installed
+        run: |
+          if ! command -v xcodegen >/dev/null 2>&1; then
+            brew install xcodegen
+          fi
+          xcodegen --version
+
+      - name: Generate Xcode project
+        run: xcodegen generate
+
+      - name: Run unit tests
+        run: |
+          SIM_ID="$(python3 - <<'PY'
+          import json, subprocess, sys
+          data = json.loads(subprocess.check_output(["xcrun", "simctl", "list", "devices", "available", "-j"]))
+          candidates = []
+          for runtime, devices in data.get("devices", {}).items():
+              if "iOS" not in runtime:
+                  continue
+              for device in devices:
+                  name = device.get("name", "")
+                  if device.get("isAvailable") and "iPhone" in name:
+                      candidates.append((runtime, name, device["udid"]))
+          for _, name, udid in candidates:
+              if name == "iPhone 16 Pro":
+                  print(udid)
+                  sys.exit(0)
+          if candidates:
+              print(candidates[0][2])
+              sys.exit(0)
+          sys.exit(1)
+          PY
+          )"
+          DEST="platform=iOS Simulator,id=${SIM_ID}"
+          echo "Using destination: ${DEST}"
+          xcodebuild test \
+            -project Verge.xcodeproj \
+            -scheme Verge \
+            -configuration Debug \
+            -destination "${DEST}" \
+            CODE_SIGNING_ALLOWED=NO

@@ -177,7 +177,7 @@ public struct MenuOverlayView: View {
                     Text(hud.runMode.isDaily ? L10n.dailyBestLabel : L10n.bestLabel)
                         .font(.system(size: 9.5, weight: .medium))
                         .foregroundStyle(.white.opacity(0.68))
-                    Text("\(sc)")
+                    Text(L10n.salaryText(sc))
                         .font(.system(size: 12, weight: .bold, design: .rounded))
                         .monospacedDigit()
                         .foregroundStyle(.white)
@@ -243,23 +243,15 @@ public struct MenuOverlayView: View {
     private var heroCenter: some View {
         VStack(spacing: 14) {
             VStack(spacing: 6) {
-                HStack(alignment: .center, spacing: 10) {
-                    Text(L10n.appTitle)
-                        .font(.system(size: L10n.usesIdeographicTitle ? 48 : 34, weight: .black, design: .default))
-                        .tracking(L10n.usesIdeographicTitle ? 6 : 1.6)
-                        .foregroundStyle(.white)
-                        .minimumScaleFactor(0.55)
-                        .lineLimit(1)
-                        .shadow(color: .black.opacity(0.52), radius: 10, x: 0, y: 4)
-                }
+                MenuTitleView(accent: palette.accentColor)
 
                 Text(L10n.subtitle)
-                    .font(.system(size: 12, weight: .semibold, design: .rounded))
-                    .tracking(L10n.usesIdeographicTitle ? 3.2 : 1.4)
-                    .foregroundStyle(.white.opacity(0.84))
+                    .font(.system(size: 13.5, weight: .bold, design: .rounded))
+                    .tracking(L10n.usesIdeographicTitle ? 3.6 : 1.6)
+                    .foregroundStyle(.white.opacity(0.9))
                     .minimumScaleFactor(0.7)
                     .lineLimit(1)
-                    .shadow(color: .black.opacity(0.45), radius: 4, x: 0, y: 1)
+                    .shadow(color: .black.opacity(0.5), radius: 4, x: 0, y: 1)
             }
 
             Button(action: onStart) {
@@ -559,6 +551,84 @@ private extension MusicTrack {
         case .daringescape: return "Daring Escape"
         case .machrunner: return "Mach Runner"
         }
+    }
+}
+
+/// Big title with a slow sunset gradient, a soft glow, and a light streak that sweeps
+/// across the letters every few seconds. Sized per script: CJK glyphs read larger.
+private struct MenuTitleView: View {
+    let accent: Color
+
+    @State private var entered = false
+
+    private var size: CGFloat { L10n.usesIdeographicTitle ? 66 : 48 }
+    private var tracking: CGFloat { L10n.usesIdeographicTitle ? 8 : 1.2 }
+
+    private var titleFont: Font {
+        .system(size: size, weight: .black, design: L10n.usesIdeographicTitle ? .default : .rounded)
+    }
+
+    private var titleText: some View {
+        Text(L10n.appTitle)
+            .font(titleFont)
+            .tracking(tracking)
+            .lineLimit(1)
+            .minimumScaleFactor(0.5)
+    }
+
+    var body: some View {
+        TimelineView(.animation(minimumInterval: 1.0 / 30.0)) { context in
+            let t = context.date.timeIntervalSinceReferenceDate
+            // Sweep takes 1.1s, then rests until the next 3.6s cycle.
+            let cycle = t.truncatingRemainder(dividingBy: 3.6)
+            let sweep = CGFloat(min(max(cycle / 1.1, 0), 1))
+            let glow = 0.55 + 0.25 * sin(t * 1.8)
+
+            ZStack {
+                // Extruded shadow gives the letters weight against the sky.
+                titleText
+                    .foregroundStyle(Color.black.opacity(0.38))
+                    .offset(x: 0, y: 4)
+                    .blur(radius: 1.2)
+
+                titleText
+                    .foregroundStyle(
+                        LinearGradient(
+                            colors: [.white, Color(red: 1.0, green: 0.95, blue: 0.86), accent],
+                            startPoint: .top,
+                            endPoint: .bottom
+                        )
+                    )
+                    .shadow(color: accent.opacity(glow), radius: 18, x: 0, y: 0)
+                    .shadow(color: .black.opacity(0.45), radius: 6, x: 0, y: 3)
+
+                // Light streak clipped to the glyphs.
+                GeometryReader { geo in
+                    let band = geo.size.width * 0.28
+                    LinearGradient(
+                        colors: [.clear, .white.opacity(0.0), .white.opacity(0.95), .white.opacity(0.0), .clear],
+                        startPoint: .leading,
+                        endPoint: .trailing
+                    )
+                    .frame(width: band)
+                    .offset(x: -band + (geo.size.width + band * 2) * sweep)
+                    .blendMode(.screen)
+                    .opacity(cycle < 1.1 ? 1 : 0)
+                }
+                .mask(titleText)
+                .allowsHitTesting(false)
+            }
+            .fixedSize()
+        }
+        .frame(height: size * 1.25)
+        .scaleEffect(entered ? 1.0 : 0.82)
+        .opacity(entered ? 1.0 : 0.0)
+        .onAppear {
+            withAnimation(.spring(response: 0.5, dampingFraction: 0.62)) {
+                entered = true
+            }
+        }
+        .accessibilityAddTraits(.isHeader)
     }
 }
 

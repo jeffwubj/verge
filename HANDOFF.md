@@ -11,7 +11,7 @@
 - **本地路径**：`/Users/jeffwu/go/src/github.com/jeffwubj/verge`
 - **Orca 绑定**：Repo ID `c0a145ca-271b-4edb-a2d5-56eced14461c`（`github:jeffwubj/verge`），主工作区 `main`
 - **技术栈**：Swift 5（严格并发友好）+ SpriteKit + SwiftUI，iOS 17.0+，横屏专属，XcodeGen 管理工程（`project.yml`）
-- **Bundle ID**：`net.hyperpurity.verge`（公司团队 `VXR6S6V9Q8`，TestFlight / App Store 用），Display Name：`Verge`。旧 ID `com.jeffwubj.verge` 被免费个人团队占用，公司团队无法注册。
+- **Bundle ID**：`net.hyperpurity.offtheclock`（公司团队 `VXR6S6V9Q8`，TestFlight / App Store 用），Display Name：`Off The Clock`。旧 ID `com.jeffwubj.verge` 被免费个人团队占用，公司团队无法注册；`net.hyperpurity.verge` 是改名前的开发 ID，未发布。
 - **构建状态**：已在 **iPhone 17 Pro（iOS 26.2）** 模拟器上零错误编译通过并实机启动验证（`BUILD SUCCEEDED`）
 - **已实现功能**：
   - 核心跑酷物理：可变跳高、**土狼时间（0.10s）**、**跳跃缓冲（0.12s）**、**二段跳**、**下滑/俯冲翻滚**（低碰撞箱钻障 + 空中俯冲衔接滑铲）、**边缘完美起跳加速**、**能量冲刺（Surge Dash + 残影破障）**、踉跄恢复、墙面/坠落/轰炸死亡判定。

@@ -2,7 +2,7 @@
 
 > **今天坚决不加班。** 推开会议室大门，踩着办公室杂物，甩开丢笔记本的暴怒老板——哪怕跑丢公文包、跑掉皮鞋、脱到只剩白背心，也要准点逃离这栋写字楼！
 
-一款基于 **Swift + SpriteKit + SwiftUI** 的 iOS 17+ 横屏单手像素风跑酷游戏（仓库名 `Verge`，Bundle ID `net.hyperpurity.verge`）。
+一款基于 **Swift + SpriteKit + SwiftUI** 的 iOS 17+ 横屏单手像素风跑酷游戏（仓库名 `Verge`，Bundle ID `net.hyperpurity.offtheclock`）。
 
 桌面名称和游戏内文字跟随系统语言：简体中文「准点下班」、日本語「定時退社」、한국어「정시 퇴근」、English「Off The Clock」、Français「Fin de service」、Español「Fin de jornada」。其他语言显示英文名。繁体中文设备使用简体中文文案。
 

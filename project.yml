@@ -1,6 +1,6 @@
 name: Verge
 options:
-  bundleIdPrefix: com.jeffwubj
+  bundleIdPrefix: net.hyperpurity
   deploymentTarget:
     iOS: "17.0"
   createIntermediateGroups: true
@@ -22,6 +22,9 @@ targets:
       path: Info.plist
       properties:
         UILaunchStoryboardName: LaunchScreen
+        # Lets the payslip's "Share on X" button detect the X app and open its composer.
+        LSApplicationQueriesSchemes:
+          - twitter
         # Declares the shipped languages so iOS picks the matching InfoPlist.strings for the home-screen name.
         CFBundleLocalizations:
           - en
@@ -55,10 +58,7 @@ targets:
         optional: true
     settings:
       base:
-        # com.jeffwubj.verge is held by the free Personal Team, and Apple will not
-        # register an App ID to a second team, so distribution builds use the
-        # company domain instead: hyperpurity.net -> net.hyperpurity.verge.
-        PRODUCT_BUNDLE_IDENTIFIER: net.hyperpurity.verge
+        PRODUCT_BUNDLE_IDENTIFIER: net.hyperpurity.offtheclock
         MARKETING_VERSION: "1.0"
         CURRENT_PROJECT_VERSION: "1"
         GENERATE_INFOPLIST_FILE: YES
@@ -88,7 +88,7 @@ targets:
       - target: Verge
     settings:
       base:
-        PRODUCT_BUNDLE_IDENTIFIER: net.hyperpurity.verge.tests
+        PRODUCT_BUNDLE_IDENTIFIER: net.hyperpurity.offtheclock.tests
         TEST_HOST: "$(BUILT_PRODUCTS_DIR)/Verge.app/Verge"
         BUNDLE_LOADER: "$(TEST_HOST)"
         GENERATE_INFOPLIST_FILE: YES

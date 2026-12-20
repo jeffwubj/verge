@@ -1,13 +1,15 @@
 import SwiftUI
 import UIKit
 
-/// Translucent end-of-run summary card with contextual epitaph and zero-latency retry.
+/// End-of-run payslip: the headline is how far you escaped and the salary you earned,
+/// everything else is small print, and the run can be shared to X or any other app.
 public struct GameOverView: View {
     public let hud: HUDState
     public let onRestart: () -> Void
     public let onReturnToMenu: () -> Void
 
     @State private var appeared = false
+    @State private var systemShare: SystemShareItem?
 
     public init(
         hud: HUDState,
@@ -31,31 +33,51 @@ public struct GameOverView: View {
         hud.stats
     }
 
+    private static let billGreen = Color(red: 0.52, green: 0.90, blue: 0.58)
+    private static let xBlack = Color(red: 0.04, green: 0.04, blue: 0.05)
+
+    private var shareText: String {
+        L10n.shareMessage(
+            meters: stats.distanceMeters,
+            salary: stats.score,
+            outfitStage: stats.outfitStage,
+            isDaily: hud.runMode.isDaily
+        )
+    }
+
+    /// Best salary for this mode. Records are saved before the card appears, so a record run
+    /// already reads as the best.
+    private var bestSalary: Int {
+        max(hud.runMode.isDaily ? hud.dailyBestScore : hud.bestScore, stats.isNewRecord ? stats.score : 0)
+    }
+
     public var body: some View {
         ZStack {
-            Color.black.opacity(0.48)
+            Color.black.opacity(0.52)
                 .ignoresSafeArea()
 
-            VStack(spacing: 12) {
-                headerBlock
-                outfitRankRecap
-                statGrid
+            VStack(spacing: 9) {
+                statusRow
+                resultRow
+                if !stats.epitaph.isEmpty {
+                    causeLine
+                }
+                minorStatsStrip
                 if hud.showSlideTipOnGameOver {
                     slideTipLine
                 }
-                controlsRecap
-                missionsStrip
+                footerRow
                 actionRow
             }
-            .padding(.horizontal, 22)
-            .padding(.vertical, 14)
-            .frame(maxWidth: 560)
+            .padding(.horizontal, 20)
+            .padding(.vertical, 12)
+            .frame(maxWidth: 600)
             .background(
                 RoundedRectangle(cornerRadius: 22, style: .continuous)
                     .fill(.ultraThinMaterial)
                     .overlay(
                         RoundedRectangle(cornerRadius: 22, style: .continuous)
-                            .fill(palette.hudBgColor.opacity(0.88))
+                            .fill(palette.hudBgColor.opacity(0.9))
                     )
             )
             .overlay(
@@ -74,7 +96,11 @@ public struct GameOverView: View {
             .scaleEffect(appeared ? 1.0 : 0.92)
             .opacity(appeared ? 1.0 : 0.0)
             .padding(.horizontal, 20)
-            .padding(.vertical, 10)
+            .padding(.vertical, 8)
+        }
+        .sheet(item: $systemShare) { item in
+            ActivityShareSheet(items: [item.text])
+                .presentationDetents([.medium, .large])
         }
         .onAppear {
             withAnimation(.spring(response: 0.30, dampingFraction: 0.78)) {
@@ -83,168 +109,185 @@ public struct GameOverView: View {
         }
     }
 
-    // MARK: - Header & Epitaph
+    // MARK: - Status (record / daily / outfit)
 
-    private var headerBlock: some View {
-        VStack(spacing: 6) {
-            if stats.isNewRecord || hud.runMode.isDaily {
-                HStack(spacing: 6) {
-                    if hud.runMode.isDaily {
-                        Text(L10n.dailyBadge)
-                            .font(.system(size: 10, weight: .black, design: .rounded))
-                            .tracking(1.4)
-                            .foregroundStyle(.white)
-                            .padding(.horizontal, 9)
-                            .padding(.vertical, 4)
-                            .background(Capsule().fill(.white.opacity(0.18)))
-                            .overlay(Capsule().stroke(.white.opacity(0.28), lineWidth: 0.8))
-                    }
-                    if stats.isNewRecord {
-                        HStack(spacing: 5) {
-                            Image(systemName: "crown.fill")
-                                .font(.system(size: 10, weight: .black))
-                            Text(hud.runMode.isDaily ? L10n.dailyBest : L10n.newRecord)
-                                .font(.system(size: 10, weight: .black, design: .rounded))
-                                .tracking(1.6)
-                        }
-                        .foregroundStyle(accentForeground)
-                        .padding(.horizontal, 12)
-                        .padding(.vertical, 4)
-                        .background(
-                            Capsule()
-                                .fill(palette.accentColor)
-                                .shadow(color: palette.accentColor.opacity(0.55), radius: 8, x: 0, y: 2)
-                        )
-                    }
-                }
-            }
-
-            if !stats.epitaph.isEmpty {
-                Text(stats.epitaph)
-                    .font(.system(size: 19, weight: .black, design: .rounded))
-                    .foregroundStyle(.white)
-                    .multilineTextAlignment(.center)
-                    .lineLimit(2)
-                    .minimumScaleFactor(0.78)
-            } else {
-                Text(L10n.runEnded)
-                    .font(.system(size: 20, weight: .black, design: .rounded))
-                    .foregroundStyle(.white)
-            }
-
-            if !stats.epitaphSub.isEmpty {
-                Text(stats.epitaphSub)
-                    .font(.system(size: 11, weight: .medium, design: .rounded))
-                    .foregroundStyle(.white.opacity(0.7))
-                    .multilineTextAlignment(.center)
-                    .lineLimit(2)
-                    .minimumScaleFactor(0.8)
-            }
-        }
-    }
-
-    // MARK: - 3×2 Stat Grid
-
-    private var statGrid: some View {
-        let columns = [
-            GridItem(.flexible(), spacing: 8),
-            GridItem(.flexible(), spacing: 8),
-            GridItem(.flexible(), spacing: 8)
-        ]
-
-        return LazyVGrid(columns: columns, spacing: 8) {
-            statTile(label: L10n.distance, value: "\(stats.distanceMeters)", unit: "m", highlight: true)
-            statTile(label: L10n.score, value: "\(stats.score)", unit: nil, highlight: true)
-            statTile(label: L10n.maxCombo, value: "×\(max(1, stats.maxCombo))", unit: nil, highlight: false)
-            statTile(label: L10n.perfectJumps, value: "\(stats.perfectJumps)", unit: nil, highlight: false)
-            statTile(label: L10n.slides, value: "\(stats.slides)", unit: nil, highlight: false)
-            statTile(label: L10n.dashes, value: "\(stats.dashes)", unit: nil, highlight: false)
-        }
-    }
-
-    private var outfitRankRecap: some View {
+    private var statusRow: some View {
         let sharp = stats.outfitStage <= 1
-        return HStack(spacing: 8) {
-            HStack(spacing: 6) {
+        return HStack(spacing: 6) {
+            if hud.runMode.isDaily {
+                Text(L10n.dailyBadge)
+                    .font(.system(size: 10, weight: .black, design: .rounded))
+                    .tracking(1.4)
+                    .foregroundStyle(.white)
+                    .padding(.horizontal, 9)
+                    .padding(.vertical, 4)
+                    .background(Capsule().fill(.white.opacity(0.18)))
+                    .overlay(Capsule().stroke(.white.opacity(0.28), lineWidth: 0.8))
+            }
+            if stats.isNewRecord {
+                HStack(spacing: 5) {
+                    Image(systemName: "crown.fill")
+                        .font(.system(size: 10, weight: .black))
+                    Text(hud.runMode.isDaily ? L10n.dailyBest : L10n.newRecord)
+                        .font(.system(size: 10, weight: .black, design: .rounded))
+                        .tracking(1.6)
+                }
+                .foregroundStyle(accentForeground)
+                .padding(.horizontal, 12)
+                .padding(.vertical, 4)
+                .background(
+                    Capsule()
+                        .fill(palette.accentColor)
+                        .shadow(color: palette.accentColor.opacity(0.55), radius: 8, x: 0, y: 2)
+                )
+            }
+
+            Spacer(minLength: 4)
+
+            HStack(spacing: 5) {
                 Image(systemName: sharp ? "sparkles" : "person.fill")
-                    .font(.system(size: 10, weight: .black))
+                    .font(.system(size: 9, weight: .black))
                 Text(L10n.outfitRank(forStage: stats.outfitStage))
-                    .font(.system(size: 11, weight: .black, design: .rounded))
+                    .font(.system(size: 10.5, weight: .black, design: .rounded))
+                    .lineLimit(1)
+            }
+            .foregroundStyle(sharp ? accentForeground : .white.opacity(0.86))
+            .padding(.horizontal, 10)
+            .padding(.vertical, 4)
+            .background(Capsule().fill(sharp ? palette.accentColor : .white.opacity(0.10)))
+            .overlay(Capsule().stroke(sharp ? palette.accentColor.opacity(0.7) : .white.opacity(0.18), lineWidth: 0.9))
+        }
+        .frame(minHeight: 22)
+    }
+
+    // MARK: - Headline: distance escaped + salary earned
+
+    private var resultRow: some View {
+        HStack(alignment: .center, spacing: 14) {
+            VStack(spacing: 1) {
+                Text(L10n.escapeHeadline)
+                    .font(.system(size: 12, weight: .heavy, design: .rounded))
+                    .tracking(L10n.usesIdeographicTitle ? 2.0 : 0.6)
+                    .foregroundStyle(.white.opacity(0.78))
                     .lineLimit(1)
                     .minimumScaleFactor(0.75)
+
+                HStack(alignment: .firstTextBaseline, spacing: 4) {
+                    Text(L10n.groupedNumber(stats.distanceMeters))
+                        .font(.system(size: 50, weight: .black, design: .rounded))
+                        .monospacedDigit()
+                        .foregroundStyle(.white)
+                        .contentTransition(.numericText(value: Double(stats.distanceMeters)))
+                    Text(L10n.metersUnit)
+                        .font(.system(size: 18, weight: .black, design: .rounded))
+                        .foregroundStyle(palette.accentColor)
+                }
+                .lineLimit(1)
+                .minimumScaleFactor(0.6)
             }
-            .foregroundStyle(sharp ? accentForeground : .white.opacity(0.88))
-            .padding(.horizontal, 11)
-            .padding(.vertical, 5)
+            .frame(maxWidth: .infinity)
+
+            // Salary stub, styled like the tear-off half of a payslip.
+            VStack(alignment: .leading, spacing: 1) {
+                HStack(spacing: 4) {
+                    Image(systemName: "banknote.fill")
+                        .font(.system(size: 9, weight: .black))
+                    Text(L10n.payEarnedLabel)
+                        .font(.system(size: 10, weight: .black, design: .rounded))
+                        .tracking(0.8)
+                }
+                .foregroundStyle(Self.billGreen.opacity(0.9))
+
+                Text(L10n.salaryText(stats.score))
+                    .font(.system(size: 32, weight: .black, design: .rounded))
+                    .monospacedDigit()
+                    .foregroundStyle(Self.billGreen)
+                    .shadow(color: Self.billGreen.opacity(0.35), radius: 8)
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.6)
+                    .contentTransition(.numericText(value: Double(stats.score)))
+
+                Text(L10n.payRemark(forSalary: stats.score))
+                    .font(.system(size: 10, weight: .semibold, design: .rounded))
+                    .foregroundStyle(.white.opacity(0.72))
+                    .lineLimit(2)
+                    .minimumScaleFactor(0.8)
+                    .fixedSize(horizontal: false, vertical: true)
+
+                if bestSalary > 0 {
+                    Text(L10n.bestSalaryLine(bestSalary, isRecord: stats.isNewRecord, isDaily: hud.runMode.isDaily))
+                        .font(.system(size: 9.5, weight: .bold, design: .rounded))
+                        .monospacedDigit()
+                        .foregroundStyle(stats.isNewRecord ? palette.accentColor : .white.opacity(0.55))
+                        .lineLimit(1)
+                }
+            }
+            .padding(.horizontal, 14)
+            .padding(.vertical, 9)
+            .frame(maxWidth: 250, alignment: .leading)
             .background(
-                Capsule()
-                    .fill(sharp ? palette.accentColor : .white.opacity(0.10))
+                RoundedRectangle(cornerRadius: 14, style: .continuous)
+                    .fill(Self.billGreen.opacity(0.09))
             )
             .overlay(
-                Capsule()
-                    .stroke(sharp ? palette.accentColor.opacity(0.7) : .white.opacity(0.18), lineWidth: 0.9)
+                RoundedRectangle(cornerRadius: 14, style: .continuous)
+                    .strokeBorder(style: StrokeStyle(lineWidth: 1, dash: [4, 3]))
+                    .foregroundStyle(Self.billGreen.opacity(0.45))
             )
-            .shadow(color: sharp ? palette.accentColor.opacity(0.35) : .clear, radius: 6, x: 0, y: 2)
+        }
+    }
 
-            if sharp {
-                Text(L10n.dignityBonus)
-                    .font(.system(size: 10, weight: .bold, design: .rounded))
-                    .foregroundStyle(palette.accentColor)
-                    .lineLimit(1)
+    private var causeLine: some View {
+        HStack(spacing: 6) {
+            Text(stats.epitaph)
+                .font(.system(size: 11.5, weight: .heavy, design: .rounded))
+                .foregroundStyle(.white.opacity(0.9))
+            if !stats.epitaphSub.isEmpty {
+                Text("·")
+                    .foregroundStyle(.white.opacity(0.4))
+                Text(stats.epitaphSub)
+                    .font(.system(size: 10.5, weight: .medium, design: .rounded))
+                    .foregroundStyle(.white.opacity(0.62))
             }
+        }
+        .lineLimit(1)
+        .minimumScaleFactor(0.75)
+    }
 
+    // MARK: - Small print
+
+    private var minorStatsStrip: some View {
+        HStack(spacing: 6) {
+            minorStat(icon: "flame.fill", label: L10n.maxComboShort, value: "×\(max(1, stats.maxCombo))")
+            minorStat(icon: "scope", label: L10n.perfectJumpsShort, value: "\(stats.perfectJumps)")
+            minorStat(icon: "arrow.down", label: L10n.slides, value: "\(stats.slides)")
+            minorStat(icon: "bolt.fill", label: L10n.dashes, value: "\(stats.dashes)")
             if stats.flights > 0 {
-                HStack(spacing: 4) {
-                    Image(systemName: "paperplane.fill")
-                        .font(.system(size: 9, weight: .black))
-                    Text("\(L10n.statFlights) \(stats.flights)")
-                        .font(.system(size: 10, weight: .black, design: .rounded))
-                        .monospacedDigit()
-                }
-                .foregroundStyle(Color(red: 1.0, green: 0.85, blue: 0.25))
-                .padding(.horizontal, 9)
-                .padding(.vertical, 4)
-                .background(Capsule().fill(Color(red: 1.0, green: 0.85, blue: 0.25).opacity(0.16)))
-                .overlay(Capsule().stroke(Color(red: 1.0, green: 0.85, blue: 0.25).opacity(0.55), lineWidth: 0.8))
+                minorStat(icon: "paperplane.fill", label: L10n.statFlights, value: "\(stats.flights)", tint: Color(red: 1.0, green: 0.85, blue: 0.25))
             }
         }
-        .allowsHitTesting(false)
     }
 
-    private func statTile(label: String, value: String, unit: String?, highlight: Bool) -> some View {
-        VStack(spacing: 2) {
+    private func minorStat(icon: String, label: String, value: String, tint: Color = .white) -> some View {
+        HStack(spacing: 4) {
+            Image(systemName: icon)
+                .font(.system(size: 8.5, weight: .black))
+                .foregroundStyle(tint.opacity(0.7))
             Text(label)
-                .font(.system(size: 10, weight: .semibold, design: .rounded))
-                .foregroundStyle(.white.opacity(0.62))
-
-            HStack(alignment: .firstTextBaseline, spacing: 2) {
-                Text(value)
-                    .font(.system(size: highlight ? 19 : 16, weight: .black, design: .rounded))
-                    .monospacedDigit()
-                    .foregroundStyle(highlight ? palette.accentColor : .white)
-                if let unit {
-                    Text(unit)
-                        .font(.system(size: 10, weight: .bold, design: .rounded))
-                        .foregroundStyle(.white.opacity(0.68))
-                }
-            }
+                .font(.system(size: 9.5, weight: .semibold, design: .rounded))
+                .foregroundStyle(.white.opacity(0.58))
+                .lineLimit(1)
+            Text(value)
+                .font(.system(size: 11.5, weight: .black, design: .rounded))
+                .monospacedDigit()
+                .foregroundStyle(tint.opacity(0.95))
         }
+        .padding(.horizontal, 9)
+        .padding(.vertical, 5)
         .frame(maxWidth: .infinity)
-        .padding(.vertical, 8)
-        .background(
-            RoundedRectangle(cornerRadius: 12, style: .continuous)
-                .fill(.white.opacity(highlight ? 0.10 : 0.06))
-        )
-        .overlay(
-            RoundedRectangle(cornerRadius: 12, style: .continuous)
-                .stroke(
-                    highlight ? palette.accentColor.opacity(0.32) : .white.opacity(0.12),
-                    lineWidth: 0.8
-                )
-        )
+        .background(RoundedRectangle(cornerRadius: 9, style: .continuous).fill(.white.opacity(0.06)))
+        .accessibilityElement(children: .combine)
     }
-
-    // MARK: - Gesture Tip & Controls Recap
 
     private var slideTipLine: some View {
         HStack(spacing: 6) {
@@ -256,83 +299,48 @@ public struct GameOverView: View {
                 .minimumScaleFactor(0.8)
         }
         .padding(.horizontal, 12)
-        .padding(.vertical, 5)
+        .padding(.vertical, 4)
         .background(Capsule().fill(palette.accentColor.opacity(0.18)))
         .overlay(Capsule().stroke(palette.accentColor.opacity(0.5), lineWidth: 0.9))
         .allowsHitTesting(false)
     }
 
-    private var controlsRecap: some View {
-        HStack(spacing: 10) {
-            Text(L10n.controlsRecapTitle)
-                .font(.system(size: 8.5, weight: .black, design: .rounded))
-                .tracking(1.2)
-                .foregroundStyle(.white.opacity(0.55))
-            GestureLegendRow(tint: palette.accentColor, compact: true)
+    /// Level progress and the three active missions on one quiet line.
+    private var footerRow: some View {
+        let store = hud.missions
+        return HStack(spacing: 8) {
+            Text("LV.\(store.level)")
+                .font(.system(size: 9.5, weight: .black, design: .rounded))
+                .foregroundStyle(palette.accentColor)
+            Text(L10n.jobTitle(forLevel: store.level))
+                .font(.system(size: 9, weight: .semibold, design: .rounded))
+                .foregroundStyle(.white.opacity(0.6))
+                .lineLimit(1)
+
+            ForEach(store.activeMissions.prefix(3)) { mission in
+                HStack(spacing: 4) {
+                    Image(systemName: mission.isCompleted ? "checkmark.circle.fill" : "circle.dashed")
+                        .font(.system(size: 8.5, weight: .bold))
+                        .foregroundStyle(mission.isCompleted ? Color.green : .white.opacity(0.45))
+                    Text(mission.shortTitle)
+                        .font(.system(size: 9, weight: .semibold, design: .rounded))
+                        .foregroundStyle(.white.opacity(0.7))
+                        .lineLimit(1)
+                        .minimumScaleFactor(0.8)
+                    Text("\(min(mission.current, mission.target))/\(mission.target)")
+                        .font(.system(size: 9, weight: .bold, design: .rounded))
+                        .monospacedDigit()
+                        .foregroundStyle(.white.opacity(0.5))
+                        .fixedSize()
+                }
+                .layoutPriority(1)
+            }
+
+            Spacer(minLength: 4)
         }
         .padding(.horizontal, 10)
-        .padding(.vertical, 3)
-        .frame(maxWidth: .infinity)
+        .padding(.vertical, 4)
         .background(RoundedRectangle(cornerRadius: 10, style: .continuous).fill(.white.opacity(0.05)))
-        .allowsHitTesting(false)
-    }
-
-    // MARK: - Missions Strip
-
-    private var missionsStrip: some View {
-        let store = hud.missions
-        return VStack(spacing: 5) {
-            HStack {
-                Text("LV.\(store.level)")
-                    .font(.system(size: 10, weight: .black, design: .rounded))
-                    .foregroundStyle(palette.accentColor)
-                Text(L10n.jobTitle(forLevel: store.level))
-                    .font(.system(size: 9.5, weight: .semibold, design: .rounded))
-                    .foregroundStyle(.white.opacity(0.62))
-                    .lineLimit(1)
-                GeometryReader { geo in
-                    ZStack(alignment: .leading) {
-                        Capsule().fill(.white.opacity(0.14))
-                        Capsule()
-                            .fill(palette.accentColor)
-                            .frame(width: max(4, geo.size.width * store.levelProgressFraction))
-                    }
-                }
-                .frame(height: 5)
-                Text("\(store.totalXP % 100)/100 XP")
-                    .font(.system(size: 9, weight: .semibold, design: .rounded))
-                    .monospacedDigit()
-                    .foregroundStyle(.white.opacity(0.68))
-            }
-
-            HStack(spacing: 6) {
-                ForEach(store.activeMissions.prefix(3)) { mission in
-                    VStack(alignment: .leading, spacing: 3) {
-                        Text(mission.shortTitle)
-                            .font(.system(size: 9, weight: .bold, design: .rounded))
-                            .foregroundStyle(.white.opacity(0.88))
-                            .lineLimit(1)
-                        GeometryReader { geo in
-                            ZStack(alignment: .leading) {
-                                Capsule().fill(.white.opacity(0.14))
-                                Capsule()
-                                    .fill(mission.isCompleted ? Color.green : palette.accentColor)
-                                    .frame(width: geo.size.width * mission.progressFraction)
-                            }
-                        }
-                        .frame(height: 3.5)
-                        Text("\(min(mission.current, mission.target))/\(mission.target)")
-                            .font(.system(size: 8.5, weight: .semibold, design: .rounded))
-                            .monospacedDigit()
-                            .foregroundStyle(.white.opacity(0.58))
-                    }
-                    .padding(.horizontal, 8)
-                    .padding(.vertical, 5)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                    .background(RoundedRectangle(cornerRadius: 8, style: .continuous).fill(.white.opacity(0.06)))
-                }
-            }
-        }
     }
 
     // MARK: - Actions
@@ -364,22 +372,85 @@ public struct GameOverView: View {
             }
             .buttonStyle(GameOverPressStyle())
 
-            Button(action: onReturnToMenu) {
+            Button(action: shareToX) {
                 HStack(spacing: 6) {
-                    Image(systemName: "house.fill")
-                        .font(.system(size: 12, weight: .bold))
-                    Text(L10n.backToTitle)
-                        .font(.system(size: 14, weight: .bold, design: .rounded))
+                    Text("𝕏")
+                        .font(.system(size: 15, weight: .black))
+                    Text(L10n.shareToX)
+                        .font(.system(size: 14, weight: .heavy, design: .rounded))
+                        .lineLimit(1)
                 }
-                .foregroundStyle(.white.opacity(0.9))
-                .padding(.horizontal, 18)
+                .foregroundStyle(.white)
+                .padding(.horizontal, 16)
                 .padding(.vertical, 11)
-                .background(Capsule().fill(.white.opacity(0.12)))
-                .overlay(Capsule().stroke(.white.opacity(0.24), lineWidth: 0.9))
+                .background(Capsule().fill(Self.xBlack))
+                .overlay(Capsule().stroke(.white.opacity(0.42), lineWidth: 0.9))
             }
             .buttonStyle(GameOverPressStyle())
+
+            Button(action: openSystemShare) {
+                Image(systemName: "square.and.arrow.up")
+                    .font(.system(size: 14, weight: .bold))
+                    .foregroundStyle(.white.opacity(0.9))
+                    .frame(width: 42, height: 42)
+                    .background(Circle().fill(.white.opacity(0.12)))
+                    .overlay(Circle().stroke(.white.opacity(0.24), lineWidth: 0.9))
+            }
+            .buttonStyle(GameOverPressStyle())
+            .accessibilityLabel(L10n.shareOther)
+
+            Button(action: onReturnToMenu) {
+                Image(systemName: "house.fill")
+                    .font(.system(size: 14, weight: .bold))
+                    .foregroundStyle(.white.opacity(0.9))
+                    .frame(width: 42, height: 42)
+                    .background(Circle().fill(.white.opacity(0.12)))
+                    .overlay(Circle().stroke(.white.opacity(0.24), lineWidth: 0.9))
+            }
+            .buttonStyle(GameOverPressStyle())
+            .accessibilityLabel(L10n.backToTitle)
         }
     }
+
+    /// Opens the X app composer when installed, otherwise the X web composer in the browser.
+    private func shareToX() {
+        let allowed = CharacterSet.urlQueryAllowed.subtracting(CharacterSet(charactersIn: "&=?+#"))
+        guard let encoded = shareText.addingPercentEncoding(withAllowedCharacters: allowed) else {
+            openSystemShare()
+            return
+        }
+        if let appURL = URL(string: "twitter://post?message=\(encoded)"), UIApplication.shared.canOpenURL(appURL) {
+            UIApplication.shared.open(appURL)
+            return
+        }
+        if let webURL = URL(string: "https://x.com/intent/post?text=\(encoded)") {
+            UIApplication.shared.open(webURL) { opened in
+                if !opened {
+                    Task { @MainActor in openSystemShare() }
+                }
+            }
+        }
+    }
+
+    private func openSystemShare() {
+        systemShare = SystemShareItem(text: shareText)
+    }
+}
+
+private struct SystemShareItem: Identifiable {
+    let id = UUID()
+    let text: String
+}
+
+/// System share sheet, so the result can also go to Messages, WeChat, or anywhere else.
+private struct ActivityShareSheet: UIViewControllerRepresentable {
+    let items: [Any]
+
+    func makeUIViewController(context: Context) -> UIActivityViewController {
+        UIActivityViewController(activityItems: items, applicationActivities: nil)
+    }
+
+    func updateUIViewController(_ controller: UIActivityViewController, context: Context) {}
 }
 
 private struct GameOverPressStyle: ButtonStyle {

@@ -411,10 +411,11 @@ public final class PlayerController {
                 flightTimer -= dt
                 flightElapsed += dt
 
-                // Vertical steering: during the initial takeoff swoop (unless steering), arc cleanly
-                // up toward `flightCruiseY`. Afterwards: hold screen to climb, release to glide down.
-                let targetVy: CGFloat
-                if flightElapsed < GameConfig.flightRiseDuration && !input.jumpHeld {
+                // Vertical steering: the initial takeoff swoop arcs up toward `flightCruiseY`.
+                // Afterwards: hold screen to climb, release to glide down. Steering answers quickly
+                // so a tap-and-hold visibly lifts the runner.
+                var targetVy: CGFloat
+                if flightElapsed < GameConfig.flightRiseDuration {
                     let targetY = GameConfig.flightCruiseY
                     targetVy = (targetY - position.y) * 9.0
                 } else if input.jumpHeld {
@@ -422,7 +423,11 @@ public final class PlayerController {
                 } else {
                     targetVy = -GameConfig.flightDescendSpeed
                 }
-                let vyBlend = min(1, CGFloat(dt) * 14.0)
+                if input.jumpHeld && flightElapsed < GameConfig.flightRiseDuration {
+                    // Holding during the takeoff swoop climbs straight away.
+                    targetVy = max(targetVy, GameConfig.flightClimbSpeed)
+                }
+                let vyBlend = min(1, CGFloat(dt) * GameConfig.flightSteerResponse)
                 velocity.y += (targetVy - velocity.y) * vyBlend
 
                 // Horizontal step + wall bump / vault resolution (never tunnel or die mid-flight).

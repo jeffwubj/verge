@@ -16,7 +16,7 @@ struct ScorePopupView: View {
 
     var body: some View {
         HStack(alignment: .firstTextBaseline, spacing: 5) {
-            Text("+\(popup.amount)")
+            Text(L10n.salaryGainText(popup.amount))
                 .font(.system(size: 24, weight: .black, design: .rounded))
                 .monospacedDigit()
                 .foregroundStyle(.white)

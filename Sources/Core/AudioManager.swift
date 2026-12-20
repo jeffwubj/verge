@@ -15,7 +15,7 @@ public final class AudioManager {
 
     private static let muteStorageKey = "verge.isMuted"
 
-    private static let sfxQueue = DispatchQueue(label: "com.jeffwubj.verge.sfx", qos: .userInteractive)
+    private static let sfxQueue = DispatchQueue(label: "net.hyperpurity.offtheclock.sfx", qos: .userInteractive)
 
     private final class VoicePool: @unchecked Sendable {
         let players: [AVAudioPlayer]

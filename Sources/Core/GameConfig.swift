@@ -64,8 +64,10 @@ public enum GameConfig {
     public static let flightCruiseY: CGFloat = 242
     public static let flightMinY: CGFloat = 68
     public static let flightMaxY: CGFloat = 276
-    public static let flightClimbSpeed: CGFloat = 260
-    public static let flightDescendSpeed: CGFloat = 195
+    public static let flightClimbSpeed: CGFloat = 360
+    public static let flightDescendSpeed: CGFloat = 290
+    /// How fast vertical speed follows the climb/descend target (per second). Higher = snappier.
+    public static let flightSteerResponse: CGFloat = 26
     public static let flightWallPenalty: TimeInterval = 0.55
     public static let flightWallVaultTolerance: CGFloat = 26
     public static let flightRiseDuration: TimeInterval = 0.35

@@ -13,7 +13,7 @@ set -euo pipefail
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 PROJECT_DIR="$(cd "${SCRIPT_DIR}/.." && pwd)"
 SIM_NAME="${SIM_NAME:-iPhone 17 Pro}"
-BUNDLE_ID="net.hyperpurity.verge"
+BUNDLE_ID="net.hyperpurity.offtheclock"
 OUT_DIR="${OUT_DIR:-/tmp/verge-verify}"
 SHOTS=1
 BUILD_ONLY=0

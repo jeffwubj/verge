@@ -54,6 +54,43 @@ final class L10nTests: XCTestCase {
         }
     }
 
+    func testSalaryReadsAsDollarsInEveryLanguage() {
+        for language in AppLanguage.allCases where language != .system {
+            L10n.preferredLanguage = language
+            XCTAssertEqual(L10n.salaryText(12345), "$12,345", "\(language)")
+            XCTAssertEqual(L10n.salaryText(0), "$0", "\(language)")
+            XCTAssertEqual(L10n.salaryGainText(240), "+$240", "\(language)")
+            XCTAssertEqual(L10n.milestoneScoreTitle(10000), "$10,000", "\(language)")
+        }
+    }
+
+    func testPayslipCopyKeepsDistanceAndSalaryInEveryLanguage() {
+        for language in AppLanguage.allCases where language != .system {
+            L10n.preferredLanguage = language
+            let message = L10n.shareMessage(meters: 1284, salary: 12196, outfitStage: 2, isDaily: false)
+            XCTAssertTrue(message.contains(L10n.groupedNumber(1284)), "\(language)")
+            XCTAssertTrue(message.contains("$12,196"), "\(language)")
+            XCTAssertTrue(message.contains("#OffTheClock"), "\(language)")
+            XCTAssertTrue(L10n.shareMessage(meters: 10, salary: 20, outfitStage: 0, isDaily: true).contains("$20"), "\(language)")
+            XCTAssertTrue(L10n.bestSalaryLine(5000, isRecord: true, isDaily: false).contains("$5,000"), "\(language)")
+            XCTAssertFalse(L10n.payRemark(forSalary: 300).isEmpty, "\(language)")
+            XCTAssertNotEqual(L10n.payRemark(forSalary: 300), L10n.payRemark(forSalary: 60000), "\(language)")
+        }
+    }
+
+    func testTrickCalloutsAreLocalizedInEveryLanguage() {
+        L10n.preferredLanguage = .zh
+        XCTAssertEqual(L10n.calloutDoubleJump, "二段跳!")
+        XCTAssertEqual(L10n.calloutPerfect, "完美起跳!")
+        for language in [AppLanguage.zh, .ja, .ko] {
+            L10n.preferredLanguage = language
+            for callout in [L10n.calloutDoubleJump, L10n.calloutPerfect, L10n.calloutBeatPerfect, L10n.calloutSurge, L10n.calloutBeatSurge, L10n.calloutSlide] {
+                XCTAssertFalse(callout.isEmpty, "\(language)")
+                XCTAssertNil(callout.range(of: "[A-Z]{3,}", options: .regularExpression), "\(language): \(callout)")
+            }
+        }
+    }
+
     func testIdeographicTitleLayoutCoversChineseJapaneseAndKorean() {
         for language in [AppLanguage.zh, .ja, .ko] {
             L10n.preferredLanguage = language

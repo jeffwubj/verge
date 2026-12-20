@@ -8,7 +8,7 @@ final class MissionStoreTests: XCTestCase {
 
     override func setUp() {
         super.setUp()
-        suiteName = "com.jeffwubj.verge.tests.missions.\(UUID().uuidString)"
+        suiteName = "net.hyperpurity.offtheclock.tests.missions.\(UUID().uuidString)"
         defaults = UserDefaults(suiteName: suiteName)!
         defaults.removePersistentDomain(forName: suiteName)
     }

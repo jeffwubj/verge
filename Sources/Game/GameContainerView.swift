@@ -42,7 +42,6 @@ public struct GameContainerView: View {
                         onRestart: { holder.scene.restartRun() },
                         onReturnToMenu: { holder.scene.returnToMenu() },
                         onToggleMute: { holder.scene.toggleMute() },
-                        onCycleTheme: { holder.scene.cycleTheme() },
                         onSelectTheme: { holder.scene.applyTheme($0) }
                     )
                     .transition(.opacity)

@@ -12,7 +12,6 @@ public struct GameHUDView: View {
     public let onRestart: () -> Void
     public let onReturnToMenu: () -> Void
     public let onToggleMute: () -> Void
-    public let onCycleTheme: () -> Void
     public let onSelectTheme: (GameTheme) -> Void
 
     @State private var calloutVisible = false
@@ -33,7 +32,6 @@ public struct GameHUDView: View {
         onRestart: @escaping () -> Void,
         onReturnToMenu: @escaping () -> Void,
         onToggleMute: @escaping () -> Void,
-        onCycleTheme: @escaping () -> Void,
         onSelectTheme: @escaping (GameTheme) -> Void
     ) {
         self.hud = hud
@@ -42,7 +40,6 @@ public struct GameHUDView: View {
         self.onRestart = onRestart
         self.onReturnToMenu = onReturnToMenu
         self.onToggleMute = onToggleMute
-        self.onCycleTheme = onCycleTheme
         self.onSelectTheme = onSelectTheme
     }
 
@@ -79,9 +76,11 @@ public struct GameHUDView: View {
                 }
                 Spacer(minLength: 0)
                     .allowsHitTesting(false)
-                // Lower-middle gesture cue (slide / dash lesson, fumble hint). Never hit-testable.
+                // Gesture cue (slide / dash lesson, fumble hint) sits just above the surge gauge.
+                // Neither is hit-testable, so taps still reach the scene.
                 coachCueOverlay
-                    .padding(.bottom, 18)
+                    .padding(.bottom, 8)
+                bottomSurgeBar
             }
             .animation(.spring(response: 0.28, dampingFraction: 0.8), value: hud.missionToast)
             .padding(.horizontal, 16)
@@ -308,12 +307,6 @@ public struct GameHUDView: View {
                     isDimmed: hud.isMuted,
                     action: onToggleMute
                 )
-                hudIconButton(
-                    systemName: "paintpalette.fill",
-                    accessibilityLabel: L10n.switchThemeAction,
-                    tint: palette.accentColor,
-                    action: onCycleTheme
-                )
             }
 
             Spacer(minLength: 4)
@@ -388,13 +381,6 @@ public struct GameHUDView: View {
     private var telemetryCluster: some View {
         VStack(alignment: .trailing, spacing: 5) {
             HStack(spacing: 8) {
-                // Surge energy meter (dash is gesture-only, so the readout lives here).
-                surgeMeter
-
-                Rectangle()
-                    .fill(.white.opacity(0.2))
-                    .frame(width: 1, height: 28)
-
                 // Distance
                 HStack(alignment: .firstTextBaseline, spacing: 2) {
                     Text("\(hud.stats.distanceMeters)")
@@ -410,31 +396,17 @@ public struct GameHUDView: View {
                     .fill(.white.opacity(0.2))
                     .frame(width: 1, height: 28)
 
-                // Score
+                // Salary (the score, paid out in dollars)
                 VStack(alignment: .trailing, spacing: 0) {
-                    Text(L10n.score.uppercased())
+                    Text(L10n.salaryLabel.uppercased())
                         .font(.system(size: 8, weight: .bold, design: .rounded))
                         .tracking(1.0)
                         .foregroundStyle(.white.opacity(0.6))
-                    Text("\(hud.stats.score)")
+                    Text(L10n.salaryText(hud.stats.score))
                         .font(.system(size: 14, weight: .heavy, design: .rounded))
                         .monospacedDigit()
                         .foregroundStyle(.white)
-                }
-
-                Rectangle()
-                    .fill(.white.opacity(0.2))
-                    .frame(width: 1, height: 28)
-
-                // Speed
-                VStack(alignment: .trailing, spacing: 0) {
-                    Text("\(hud.stats.speedKMH)")
-                        .font(.system(size: 14, weight: .heavy, design: .rounded))
-                        .monospacedDigit()
-                        .foregroundStyle(palette.accentColor)
-                    Text("km/h")
-                        .font(.system(size: 8, weight: .bold, design: .rounded))
-                        .foregroundStyle(.white.opacity(0.64))
+                        .contentTransition(.numericText(value: Double(hud.stats.score)))
                 }
             }
             .padding(.horizontal, 12)
@@ -542,6 +514,34 @@ public struct GameHUDView: View {
         .accessibilityValue(L10n.outfitRank(forStage: hud.outfitStage))
     }
 
+    private static let surgeCool = Color(red: 0.44, green: 0.78, blue: 0.96)
+    private static let surgeBarWidth: CGFloat = 150
+
+    /// Always-on surge gauge pinned to the bottom center, where the thumb can glance at it.
+    /// Under half charge it stays a calm cool blue; past 50% it warms to the dash color,
+    /// and at full charge it turns gold for the swipe-up flight.
+    private var bottomSurgeBar: some View {
+        surgeMeter
+            .padding(.horizontal, 12)
+            .padding(.vertical, 5)
+            .background(
+                Capsule()
+                    .fill(.ultraThinMaterial)
+                    .overlay(Capsule().fill(palette.hudBgColor.opacity(0.72)))
+            )
+            .overlay(
+                Capsule()
+                    .stroke(
+                        hud.flightReady
+                            ? Self.flightGold.opacity(0.7)
+                            : (hud.energyReady ? palette.secondaryAccentColor.opacity(0.55) : .white.opacity(0.16)),
+                        lineWidth: 0.9
+                    )
+            )
+            .frame(maxWidth: .infinity)
+            .allowsHitTesting(false)
+    }
+
     /// Non-interactive surge charge gauge. Three readable tiers: charging, dash-ready, flight-ready.
     /// Fixed-size layout with no GeometryReader so the percent text never clips.
     private var surgeMeter: some View {
@@ -557,16 +557,18 @@ public struct GameHUDView: View {
         }
         .scaleEffect(surgeBlockedScale)
         .offset(x: surgeBlockedOffset)
-        .overlay(alignment: .bottom) {
+        // The gauge sits at the bottom edge, so the "full to fly" hint pops up above it.
+        .overlay(alignment: .top) {
             if showSurgeNeedFullHint {
                 Text(L10n.surgeNeedFullHint)
-                    .font(.system(size: 8.5, weight: .black, design: .rounded))
+                    .font(.system(size: 9.5, weight: .black, design: .rounded))
                     .foregroundStyle(Self.flightGold)
-                    .padding(.horizontal, 6)
-                    .padding(.vertical, 2)
+                    .padding(.horizontal, 7)
+                    .padding(.vertical, 3)
                     .background(Capsule().fill(palette.hudBgColor.opacity(0.92)))
                     .overlay(Capsule().stroke(Self.flightGold.opacity(0.8), lineWidth: 0.8))
-                    .offset(y: 16)
+                    .fixedSize()
+                    .offset(y: -24)
                     .transition(.opacity.combined(with: .scale(scale: 0.86)))
             }
         }
@@ -581,8 +583,9 @@ public struct GameHUDView: View {
         let flightReady = hud.flightReady
         let beatPulse = hud.beatPulse > 0.5
         let flightPulse = flightReady ? (0.5 + 0.5 * sin(now * 5.4)) : 0
+        let barWidth = Self.surgeBarWidth
         let shimmerX = dashReady || flightReady
-            ? CGFloat((now.truncatingRemainder(dividingBy: 1.15) / 1.15) * 88 - 12)
+            ? CGFloat((now.truncatingRemainder(dividingBy: 1.15) / 1.15) * Double(barWidth + 20) - 12)
             : 0
         let ringScale: CGFloat = {
             if flightReady { return 1.0 + CGFloat(0.06 + 0.05 * flightPulse) }
@@ -592,7 +595,7 @@ public struct GameHUDView: View {
         let percentColor: Color = {
             if flightReady { return Self.flightGold }
             if dashReady { return palette.secondaryAccentColor }
-            return .white.opacity(0.94)
+            return Self.surgeCool
         }()
 
         return HStack(spacing: 7) {
@@ -633,7 +636,7 @@ public struct GameHUDView: View {
                                     colors: [palette.accentColor, palette.secondaryAccentColor, palette.accentColor],
                                     center: .center
                                 )
-                                : AngularGradient(colors: [.white.opacity(0.45), .white.opacity(0.62)], center: .center)),
+                                : AngularGradient(colors: [Self.surgeCool.opacity(0.7), Self.surgeCool], center: .center)),
                         style: StrokeStyle(lineWidth: 3.2, lineCap: .round)
                     )
                     .rotationEffect(.degrees(-90))
@@ -644,7 +647,7 @@ public struct GameHUDView: View {
                     .foregroundStyle(
                         flightReady
                             ? Self.flightGold
-                            : (dashReady ? palette.secondaryAccentColor : .white.opacity(0.48))
+                            : (dashReady ? palette.secondaryAccentColor : Self.surgeCool.opacity(0.8))
                     )
                     .shadow(color: flightReady ? Self.flightGold.opacity(0.7) : .clear, radius: 4)
             }
@@ -685,16 +688,17 @@ public struct GameHUDView: View {
                 ZStack(alignment: .leading) {
                     Capsule()
                         .fill(.white.opacity(0.18))
-                        .frame(width: 68, height: 7)
+                        .frame(width: barWidth, height: 7)
                     Capsule()
                         .fill(
                             flightReady
                                 ? LinearGradient(colors: [Self.flightGold, Self.flightAmber], startPoint: .leading, endPoint: .trailing)
                                 : (dashReady
                                     ? LinearGradient(colors: [palette.secondaryAccentColor, palette.accentColor], startPoint: .leading, endPoint: .trailing)
-                                    : LinearGradient(colors: [.white.opacity(0.55), .white.opacity(0.72)], startPoint: .leading, endPoint: .trailing))
+                                    : LinearGradient(colors: [Self.surgeCool.opacity(0.75), Self.surgeCool], startPoint: .leading, endPoint: .trailing))
                         )
-                        .frame(width: max(3, 68 * energy), height: 7)
+                        .frame(width: max(3, barWidth * energy), height: 7)
+                        .animation(.easeOut(duration: 0.18), value: dashReady)
                     if dashReady || flightReady {
                         Capsule()
                             .fill(
@@ -708,23 +712,23 @@ public struct GameHUDView: View {
                             .offset(x: shimmerX)
                             .mask(
                                 Capsule()
-                                    .frame(width: max(3, 68 * energy), height: 7)
-                                    .frame(width: 68, alignment: .leading)
+                                    .frame(width: max(3, barWidth * energy), height: 7)
+                                    .frame(width: barWidth, alignment: .leading)
                             )
                     }
                     Rectangle()
                         .fill(.white.opacity(0.9))
                         .frame(width: 1.2, height: 9)
-                        .offset(x: 33.5)
+                        .offset(x: barWidth * 0.5 - 0.6)
                     if flightReady {
                         Circle()
                             .fill(Self.flightGold)
                             .frame(width: 7, height: 7)
-                            .offset(x: 61)
+                            .offset(x: barWidth - 7)
                             .shadow(color: Self.flightGold.opacity(0.8), radius: 3)
                     }
                 }
-                .frame(width: 68, height: 9)
+                .frame(width: barWidth, height: 9)
             }
             .fixedSize()
         }

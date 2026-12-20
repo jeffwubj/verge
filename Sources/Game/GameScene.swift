@@ -141,7 +141,7 @@ public final class GameScene: SKScene {
     private var lastMissionUpdateCombo: Int = 0
 
     #if DEBUG
-    private static let perfLog = Logger(subsystem: "com.jeffwubj.verge", category: "perf")
+    private static let perfLog = Logger(subsystem: "net.hyperpurity.offtheclock", category: "perf")
     private let perfLabel = SKLabelNode(fontNamed: "Menlo-Bold")
     private var perfFrames: Int = 0
     private var perfWindowStart: TimeInterval = 0
@@ -270,6 +270,11 @@ public final class GameScene: SKScene {
         if let flag = args.first(where: { $0.hasPrefix("--outfit-stage=") }),
            let stage = Int(flag.dropFirst("--outfit-stage=".count)) {
             debugForcedOutfitStage = max(0, min(4, stage))
+        }
+        // `--game-over-demo[=meters]` shows the payslip card with a sample run, e.g. for screenshots.
+        if let flag = args.first(where: { $0.hasPrefix("--game-over-demo") }) {
+            let meters = Int(flag.dropFirst("--game-over-demo".count).drop(while: { $0 == "=" })) ?? 1284
+            showDebugGameOver(distanceMeters: meters)
         }
         // `--surge=75` pins surge energy so the charge meter and right-swipe cue can be captured.
         if let flag = args.first(where: { $0.hasPrefix("--surge=") }),
@@ -874,7 +879,7 @@ public final class GameScene: SKScene {
     }
 
     #if DEBUG
-    private static let hitchLogQueue = DispatchQueue(label: "com.jeffwubj.verge.hitchlog", qos: .utility)
+    private static let hitchLogQueue = DispatchQueue(label: "net.hyperpurity.offtheclock.hitchlog", qos: .utility)
     private static func appendHitchLog(_ line: String) {
         guard let url = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask).first?
             .appendingPathComponent("hitch.log"),
@@ -918,7 +923,7 @@ public final class GameScene: SKScene {
                 if isDouble {
                     audio.playJump(isDouble: true)
                     awardBonus(15 * max(1, combo))
-                    hud.triggerCallout("DOUBLE!", kind: .doubleJump)
+                    hud.triggerCallout(L10n.calloutDoubleJump, kind: .doubleJump)
                     lightHaptic.impactOccurred()
                 } else if isPerfect {
                     audio.playJump(isDouble: false)
@@ -930,7 +935,7 @@ public final class GameScene: SKScene {
                     if onBeat { incrementCombo() }
                     awardBonus(50 * combo)
                     quake(0.014)
-                    hud.triggerCallout(onBeat ? "BEAT PERFECT!" : "PERFECT!", kind: .perfect)
+                    hud.triggerCallout(onBeat ? L10n.calloutBeatPerfect : L10n.calloutPerfect, kind: .perfect)
                     let feet = CGPoint(x: controller.position.x, y: controller.hitbox.minY)
                     playerNode.spawnJumpRing(at: feet, in: self, color: palette.accent)
                     playerNode.spawnDustPuff(at: feet, count: 6, in: self, color: palette.accent)
@@ -982,7 +987,7 @@ public final class GameScene: SKScene {
                 flashAlpha = max(flashAlpha, 0.22)
                 quake(0.028)
                 weather.setSpeedIntensity(1.0)
-                hud.triggerCallout(onBeat ? "BEAT SURGE!" : "SURGE!", kind: .surge)
+                hud.triggerCallout(onBeat ? L10n.calloutBeatSurge : L10n.calloutSurge, kind: .surge)
                 rigidHaptic.impactOccurred()
                 if hud.isDashing != true {
                     hud.isDashing = true
@@ -1167,7 +1172,7 @@ public final class GameScene: SKScene {
                         incrementCombo()
                         awardBonus(60 * combo)
                         controller.addEnergy(GameConfig.slideEnergyGain)
-                        hud.triggerCallout("SLIDE!", kind: .slide)
+                        hud.triggerCallout(L10n.calloutSlide, kind: .slide)
                         lightHaptic.impactOccurred()
                         pushHUDStats(force: true)
                         if !coachSlideDone {
@@ -1532,7 +1537,7 @@ public final class GameScene: SKScene {
         if milestone.kind == .distance && controller.outfitStage <= 1 {
             let bonus = controller.outfitStage == 0 ? 150 : 80
             awardBonus(bonus)
-            hud.triggerCallout("\(L10n.dignityBonus) +\(bonus)", kind: .perfect)
+            hud.triggerCallout("\(L10n.dignityBonus) \(L10n.salaryGainText(bonus))", kind: .perfect)
         }
         audio.playPerfect()
         if milestone.isMajor {
@@ -1545,6 +1550,31 @@ public final class GameScene: SKScene {
     }
 
     // MARK: - Combo & Game Over
+
+    #if DEBUG
+    /// Fills the HUD with a plausible finished run and shows the payslip card, without saving records.
+    private func showDebugGameOver(distanceMeters: Int) {
+        let epitaph = levelBuilder.epitaph(for: controller.epitaphKey, distanceMeters: distanceMeters, nearX: controller.position.x)
+        hud.stats = RunStats(
+            distanceMeters: distanceMeters,
+            score: distanceMeters * 9 + 640,
+            combo: 6,
+            maxCombo: 9,
+            speedKMH: 0,
+            perfectJumps: 7,
+            slides: 5,
+            dashes: 3,
+            energy: 0.3,
+            isNewRecord: distanceMeters >= 1000,
+            epitaph: epitaph.title,
+            epitaphSub: epitaph.subtitle,
+            flights: 1,
+            outfitStage: 2
+        )
+        hud.outfitStage = 2
+        hud.phase = .gameOver
+    }
+    #endif
 
     private func incrementCombo() {
         combo += 1
@@ -1584,7 +1614,7 @@ public final class GameScene: SKScene {
         )
         let isNew = hud.recordRunCompletion()
         if isNew {
-            hud.triggerCallout("NEW RECORD!", kind: .newRecord)
+            hud.triggerCallout(L10n.milestoneNewRecord, kind: .newRecord)
         }
         hud.phase = .gameOver
     }

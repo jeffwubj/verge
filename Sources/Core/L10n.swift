@@ -293,7 +293,7 @@ public enum L10n {
     }
 
     public static func milestoneScoreTitle(_ points: Int) -> String {
-        groupedNumber(points)
+        salaryText(points)
     }
 
     public static var milestoneDistanceCaption: String {
@@ -320,7 +320,7 @@ public enum L10n {
     }
 
     public static var milestoneScoreCaption: String {
-        pick(zh: "分数突破", ja: "スコア突破", ko: "점수 돌파", en: "SCORE", fr: "SCORE", es: "PUNTOS")
+        pick(zh: "薪水突破", ja: "給料突破", ko: "급여 돌파", en: "PAYDAY", fr: "PAIE", es: "SUELDO")
     }
 
     public static var milestoneNewRecord: String {
@@ -355,6 +355,25 @@ public enum L10n {
         return formatter.string(from: NSNumber(value: value)) ?? "\(value)"
     }
 
+    /// The score is the salary earned for escaping, so every score readout is a dollar amount.
+    /// Always `$` with comma grouping ("$12,345") so it reads as game money in every language.
+    public static func salaryText(_ points: Int) -> String {
+        "$" + salaryFormatter.string(from: NSNumber(value: max(0, points)))!
+    }
+
+    /// Score gained mid-run: "+$240".
+    public static func salaryGainText(_ points: Int) -> String {
+        "+" + salaryText(points)
+    }
+
+    private static let salaryFormatter: NumberFormatter = {
+        let formatter = NumberFormatter()
+        formatter.numberStyle = .decimal
+        formatter.locale = Locale(identifier: "en_US")
+        formatter.maximumFractionDigits = 0
+        return formatter
+    }()
+
     private static var numberLocaleIdentifier: String {
         switch language {
         case .zh: return "zh_CN"
@@ -364,6 +383,32 @@ public enum L10n {
         case .es: return "es_ES"
         case .en, .system: return "en_US"
         }
+    }
+
+    // MARK: - Trick Callouts
+
+    public static var calloutDoubleJump: String {
+        pick(zh: "二段跳!", ja: "二段ジャンプ!", ko: "이단 점프!", en: "DOUBLE JUMP!", fr: "DOUBLE SAUT !", es: "¡DOBLE SALTO!")
+    }
+
+    public static var calloutPerfect: String {
+        pick(zh: "完美起跳!", ja: "パーフェクト!", ko: "퍼펙트!", en: "PERFECT!", fr: "PARFAIT !", es: "¡PERFECTO!")
+    }
+
+    public static var calloutBeatPerfect: String {
+        pick(zh: "卡点完美!", ja: "ビートパーフェクト!", ko: "비트 퍼펙트!", en: "BEAT PERFECT!", fr: "PARFAIT EN RYTHME !", es: "¡PERFECTO AL RITMO!")
+    }
+
+    public static var calloutSurge: String {
+        pick(zh: "冲刺!", ja: "ダッシュ!", ko: "대시!", en: "DASH!", fr: "SPRINT !", es: "¡IMPULSO!")
+    }
+
+    public static var calloutBeatSurge: String {
+        pick(zh: "卡点冲刺!", ja: "ビートダッシュ!", ko: "비트 대시!", en: "BEAT DASH!", fr: "SPRINT EN RYTHME !", es: "¡IMPULSO AL RITMO!")
+    }
+
+    public static var calloutSlide: String {
+        pick(zh: "滑铲!", ja: "スライディング!", ko: "슬라이딩!", en: "SLIDE!", fr: "GLISSADE !", es: "¡DESLIZADO!")
     }
 
     // MARK: - Outfit Shed Callouts
@@ -448,8 +493,13 @@ public enum L10n {
         pick(zh: "连击", ja: "コンボ", ko: "콤보", en: "COMBO", fr: "COMBO", es: "COMBO")
     }
 
+    /// The score, relabeled: it is paid out as salary.
     public static var score: String {
-        pick(zh: "分数", ja: "スコア", ko: "점수", en: "Score", fr: "Score", es: "Puntos")
+        salaryLabel
+    }
+
+    public static var salaryLabel: String {
+        pick(zh: "薪水", ja: "給料", ko: "급여", en: "Salary", fr: "Salaire", es: "Sueldo")
     }
 
     // MARK: - Accessibility
@@ -539,6 +589,99 @@ public enum L10n {
 
     public static var backToTitle: String {
         returnToMenu
+    }
+
+    // MARK: - Game Over Payslip
+
+    /// Headline over the distance: "You escaped the office".
+    public static var escapeHeadline: String {
+        pick(zh: "成功逃离办公室", ja: "オフィスから脱出", ko: "회사 탈출 성공", en: "You escaped the office", fr: "Évasion du bureau réussie", es: "Escapaste de la oficina")
+    }
+
+    public static var metersUnit: String {
+        pick(zh: "米", ja: "m", ko: "m", en: "m", fr: "m", es: "m")
+    }
+
+    public static var payEarnedLabel: String {
+        pick(zh: "本局薪水", ja: "今回の給料", ko: "이번 판 급여", en: "Pay earned", fr: "Paie gagnée", es: "Sueldo ganado")
+    }
+
+    /// Office-flavored verdict under the salary. Thresholds keep early runs encouraging.
+    public static func payRemark(forSalary salary: Int) -> String {
+        switch salary {
+        case ..<1_000:
+            return pick(zh: "够买一杯美式，今天先活下去", ja: "コーヒー1杯分。今日はまず生き延びよう", ko: "아메리카노 한 잔 값. 오늘은 이만", en: "Covers one coffee. You live to escape again.", fr: "De quoi payer un café. On retentera demain.", es: "Alcanza para un café. Mañana será otro día.")
+        case ..<5_000:
+            return pick(zh: "加班费没结，先把沙拉钱赚回来", ja: "残業代は出ない。まず昼ごはん代を", ko: "야근수당은 없지만 점심값은 벌었다", en: "No overtime pay, but lunch is covered.", fr: "Pas d'heures sup' payées, mais le déjeuner est assuré.", es: "Sin horas extra pagadas, pero la comida está cubierta.")
+        case ..<20_000:
+            return pick(zh: "今天的加班费，你自己跑回来了", ja: "今日の残業代、自分の脚で取り戻した", ko: "오늘의 야근수당, 내 두 다리로 받아냈다", en: "Today's overtime pay, earned on your own two feet.", fr: "Les heures sup' du jour, gagnées à la sueur de tes jambes.", es: "Las horas extra de hoy, ganadas a puro correr.")
+        case ..<50_000:
+            return pick(zh: "老板看到这张工资条会心疼", ja: "この給与明細を見たら部長が腹を痛める", ko: "이 급여명세서를 보면 부장이 배가 아플 것이다", en: "This payslip would give the boss chest pains.", fr: "Cette fiche de paie ferait mal au cœur du patron.", es: "Esta nómina le daría un infarto al jefe.")
+        default:
+            return pick(zh: "这薪水，够你辞职带薪休假一个月", ja: "この給料なら辞めて1ヶ月休める", ko: "이 급여라면 퇴사하고 한 달 쉰어도 된다", en: "Enough to quit and take a month off.", fr: "De quoi démissionner et prendre un mois de congé.", es: "Suficiente para renunciar y tomarte un mes libre.")
+        }
+    }
+
+    /// Best salary for the current mode. Records are saved only after the run, so they
+    /// already include this run; a record run is labeled as the new best.
+    public static func bestSalaryLine(_ salary: Int, isRecord: Bool, isDaily: Bool) -> String {
+        let pay = salaryText(salary)
+        if isRecord {
+            if isDaily {
+                return pick(zh: "今日最高薪水 \(pay)", ja: "今日の最高給料 \(pay)", ko: "오늘의 최고 급여 \(pay)", en: "Best pay today \(pay)", fr: "Meilleure paie du jour \(pay)", es: "Mejor sueldo de hoy \(pay)")
+            }
+            return pick(zh: "最高薪水 \(pay)", ja: "最高給料 \(pay)", ko: "최고 급여 \(pay)", en: "Best pay \(pay)", fr: "Meilleure paie \(pay)", es: "Mejor sueldo \(pay)")
+        }
+        if isDaily {
+            return pick(zh: "今日最高 \(pay)", ja: "今日の最高 \(pay)", ko: "오늘 최고 \(pay)", en: "Today's best \(pay)", fr: "Record du jour \(pay)", es: "Récord de hoy \(pay)")
+        }
+        return pick(zh: "最高 \(pay)", ja: "最高 \(pay)", ko: "최고 \(pay)", en: "Best \(pay)", fr: "Record \(pay)", es: "Récord \(pay)")
+    }
+
+    public static var shareToX: String {
+        pick(zh: "分享到 X", ja: "Xでシェア", ko: "X에 공유", en: "Share on X", fr: "Partager sur X", es: "Compartir en X")
+    }
+
+    // Short labels for the small stat chips on the payslip card.
+    public static var maxComboShort: String {
+        pick(zh: "连击", ja: "コンボ", ko: "콤보", en: "Combo", fr: "Combo", es: "Combo")
+    }
+
+    public static var perfectJumpsShort: String {
+        pick(zh: "完美", ja: "完璧", ko: "퍼펙트", en: "Perfect", fr: "Parfaits", es: "Perfectos")
+    }
+
+    public static var shareOther: String {
+        pick(zh: "分享到其他应用", ja: "他のアプリでシェア", ko: "다른 앱으로 공유", en: "Share elsewhere", fr: "Partager ailleurs", es: "Compartir en otra app")
+    }
+
+    /// Prefilled post for the share sheet and the X composer.
+    public static func shareMessage(meters: Int, salary: Int, outfitStage: Int, isDaily: Bool) -> String {
+        let distance = groupedNumber(meters)
+        let pay = salaryText(salary)
+        let rank = outfitRank(forStage: outfitStage)
+        let title = appTitle
+        let body: String
+        if isDaily {
+            body = pick(
+                zh: "今日挑战：逃离办公室 \(distance) 米，挣到 \(pay) 薪水（\(rank)）。你能跑多远？",
+                ja: "今日の挑戦：オフィスから\(distance)m脱出し、給料\(pay)を獲得（\(rank)）。あなたはどこまで逃げられる？",
+                ko: "오늘의 도전: 회사에서 \(distance)m 탈출, 급여 \(pay) 획득(\(rank)). 당신은 얼마나 멀리 도망갈 수 있나요?",
+                en: "Daily challenge: escaped the office by \(distance) m and earned \(pay) in pay (\(rank)). How far can you run?",
+                fr: "Défi du jour : \(distance) m de fuite hors du bureau et \(pay) de paie (\(rank)). Jusqu'où iras-tu ?",
+                es: "Reto diario: escapé de la oficina \(distance) m y gané \(pay) de sueldo (\(rank)). ¿Hasta dónde llegas tú?"
+            )
+        } else {
+            body = pick(
+                zh: "今天我逃离办公室 \(distance) 米，挣到 \(pay) 薪水（\(rank)）。你能跑多远？",
+                ja: "今日はオフィスから\(distance)m脱出し、給料\(pay)を獲得（\(rank)）。あなたはどこまで逃げられる？",
+                ko: "오늘 회사에서 \(distance)m 탈출하고 급여 \(pay)를 받았다(\(rank)). 당신은 얼마나 멀리 도망갈 수 있나요?",
+                en: "I escaped the office by \(distance) m today and earned \(pay) in pay (\(rank)). How far can you run?",
+                fr: "Aujourd'hui j'ai fui le bureau sur \(distance) m et gagné \(pay) (\(rank)). Jusqu'où iras-tu ?",
+                es: "Hoy escapé de la oficina \(distance) m y gané \(pay) de sueldo (\(rank)). ¿Hasta dónde llegas tú?"
+            )
+        }
+        return "\(body) — \(title) #OffTheClock"
     }
 
     // MARK: - Epitaphs

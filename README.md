@@ -6,16 +6,18 @@ A modern **Swift + SpriteKit + SwiftUI** momentum rooftop runner for iOS 17+ (la
 
 ## Assets & License Notice
 
-This repository contains **only** the newly written Swift/SpriteKit/SwiftUI source code and project configuration. No third-party proprietary game art, sound effects, or music files are included.
+All game images in `Assets/images/` are **100% original** Verge pixel art generated deterministically by `scripts/generate_art.py` (middle-aged salaryman escaping in 5 progressive outfit-shedding stages, office desks/computers/whiteboards/chairs/cabinets/water coolers, architecture tiles, props, and parallax skylines). No external image directory is required for Debug, Release, CI, or TestFlight builds.
 
-For personal local testing with an existing local asset pack, you can point `scripts/sync_assets.sh` at your local `data/` directory via `CANABALT_DATA_DIR`. `BundleAssets/` is gitignored and must **never** be committed or redistributed. Without local assets, `Verge` builds cleanly using fallback placeholder graphics.
+Audio falls back cleanly to `SynthAudioEngine` (built-in synthesized SFX & music) when optional local files in gitignored `BundleAssets/sound/` and `BundleAssets/music/` are absent. `BundleAssets/` is gitignored and must **never** be committed or redistributed.
 
 ## Architecture
 
 ```text
 Verge/
 ├── project.yml                  # XcodeGen specification (iOS 17+, landscape)
-├── scripts/sync_assets.sh       # Optional local asset sync into gitignored BundleAssets/
+├── Assets/images/               # Original self-contained pixel art (140 PNGs, bundled always)
+├── scripts/generate_art.py      # Deterministic generator for Assets/images/
+├── scripts/check_assets.sh      # Inventory, sheet size verification, and media guard
 └── Sources/
     ├── Core/                    # Config, state types, themes, asset loader, audio manager
     ├── Gameplay/                # PlayerController, PlayerNode, LevelBuilder, PropNodes, SequenceTypes
@@ -42,8 +44,7 @@ Verge/
 Requires Xcode 17+ and [XcodeGen](https://github.com/yonaskolb/XcodeGen).
 
 ```bash
-chmod +x scripts/sync_assets.sh
-./scripts/sync_assets.sh          # optional: CANABALT_DATA_DIR=/path/to/local/data ./scripts/sync_assets.sh
+python3 scripts/generate_art.py  # optional: regenerate Assets/images/
 xcodegen generate
 open Verge.xcodeproj
 ```

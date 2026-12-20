@@ -6,8 +6,9 @@ import UIKit
 /// Centralized texture loader, sprite-sheet slicer, and tiling generator for Verge.
 ///
 /// All textures are loaded from `Bundle.main/images/<name>.png` with `.nearest` filtering
-/// to preserve crisp pixel art. A local PNG always wins. When it is missing, Verge draws
-/// an original procedural texture; only an unknown name falls back to a solid placeholder.
+/// to preserve crisp pixel art. Verge ships its own original art pack in `Assets/images`,
+/// copied into `images/` in the app bundle; `ProceduralArtGenerator` remains only as a
+/// safety fallback.
 @MainActor
 public final class AssetManifest {
     public static let shared = AssetManifest()
@@ -23,9 +24,20 @@ public final class AssetManifest {
     // MARK: - Typed Sprite Sheet Accessors
 
     /// 38 frames from `player.png` (1140×30, each 30×30).
-    /// Indices: `0...15` run, `16...19` jump, `20...26` fall, `27...37` stumble.
+    /// Indices: `0...15` run, `16...19` jump, `20...26` fall, `27...37` stumble (`28` = slide).
     public var playerFrames: [SKTexture] {
-        sliceHorizontalSheet(named: "player", frameWidth: 30, frameHeight: 30)
+        playerFrames(stage: 0)
+    }
+
+    /// 38 frames for a progressive outfit-shedding stage (`0` full suit + briefcase,
+    /// `1` no briefcase, `2` barefoot, `3` shirt + loose tie, `4` undershirt).
+    public func playerFrames(stage: Int) -> [SKTexture] {
+        let clamped = max(0, min(4, stage))
+        let name = clamped == 0 ? "player" : "player-stage\(clamped)"
+        if clamped > 0 && !hasImage(named: name) {
+            return sliceHorizontalSheet(named: "player", frameWidth: 30, frameHeight: 30)
+        }
+        return sliceHorizontalSheet(named: name, frameWidth: 30, frameHeight: 30)
     }
 
     /// 4 frames from `obstacles.png` (72×18, each 18×18).
@@ -292,6 +304,9 @@ public final class AssetManifest {
     /// triggers synchronous image generation mid-run.
     public func prewarmGameplayTextures() {
         _ = playerFrames
+        for stage in 1...4 {
+            _ = playerFrames(stage: stage)
+        }
         _ = obstacles1
         _ = obstacles2
         _ = doveFrames
@@ -303,6 +318,7 @@ public final class AssetManifest {
 
         let names: [String] = [
             "demo_gibs",
+            "shed-briefcase", "shed-paper", "shed-shoe", "shed-jacket", "shed-shirt",
             "hall1", "hall2",
             "ac-trimmed", "access", "dishes-trimmed", "fence-trimmed",
             "reservoir-trimmed", "skylight", "escape-trimmed-filled",
@@ -327,9 +343,11 @@ public final class AssetManifest {
         for i in 1...4 {
             prewarmList.append(superTileTexture(named: "wall\(i)-left"))
             prewarmList.append(superTileTexture(named: "wall\(i)-right"))
-            prewarmList.append(superTileTexture(named: "floor\(i)-left"))
-            prewarmList.append(superTileTexture(named: "floor\(i)-middle"))
-            prewarmList.append(superTileTexture(named: "floor\(i)-right"))
+            if i <= 2 {
+                prewarmList.append(superTileTexture(named: "floor\(i)-left"))
+                prewarmList.append(superTileTexture(named: "floor\(i)-middle"))
+                prewarmList.append(superTileTexture(named: "floor\(i)-right"))
+            }
             prewarmList.append(superTileTexture(named: "roof\(i)-left"))
             prewarmList.append(superTileTexture(named: "roof\(i)-middle"))
             prewarmList.append(superTileTexture(named: "roof\(i)-right"))

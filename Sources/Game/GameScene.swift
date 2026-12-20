@@ -90,6 +90,8 @@ public final class GameScene: SKScene {
     private var debugForcedCoachCue: CoachCue?
     private var debugForcedMilestone: Milestone?
     private var debugForcedScorePopup: Int?
+    /// `--outfit-stage=0..4` pins the salaryman's shedding stage for screenshots.
+    private var debugForcedOutfitStage: Int?
     #endif
 
     // MARK: - Run Scoring
@@ -232,6 +234,11 @@ public final class GameScene: SKScene {
         if let flag = args.first(where: { $0.hasPrefix("--show-score-popup=") }),
            let amount = Int(flag.dropFirst("--show-score-popup=".count)) {
             debugForcedScorePopup = amount
+        }
+        // `--outfit-stage=0..4` pins the salaryman's shedding stage for screenshots.
+        if let flag = args.first(where: { $0.hasPrefix("--outfit-stage=") }),
+           let stage = Int(flag.dropFirst("--outfit-stage=".count)) {
+            debugForcedOutfitStage = max(0, min(4, stage))
         }
         #endif
         if let themeFlagIdx = args.firstIndex(of: "--theme"),
@@ -482,6 +489,14 @@ public final class GameScene: SKScene {
         pushHUDStats(force: true)
     }
 
+    private var debugForcedOutfitStageValue: Int? {
+        #if DEBUG
+        return debugForcedOutfitStage
+        #else
+        return nil
+        #endif
+    }
+
     private func resetMenuBackdrop() {
         foregroundLayer.removeAllChildren()
         let palette = hud.selectedTheme.palette
@@ -718,7 +733,7 @@ public final class GameScene: SKScene {
         updateMilestones(dt: dt)
 
         // Sync runner visuals & VFX.
-        playerNode.sync(with: controller, theme: palette, dt: dt)
+        playerNode.sync(with: controller, theme: palette, dt: dt, distanceMeters: lastDistanceMeters, forcedOutfitStage: debugForcedOutfitStageValue)
 
         // Update camera target smoothly.
         updateCameraTracking(dt: dt)
@@ -808,7 +823,7 @@ public final class GameScene: SKScene {
                 solidRects: levelBuilder.allSolidRects,
                 isNearTakeoffEdge: false
             )
-            playerNode.sync(with: controller, theme: hud.selectedTheme.palette, dt: dt)
+            playerNode.sync(with: controller, theme: hud.selectedTheme.palette, dt: dt, distanceMeters: lastDistanceMeters, forcedOutfitStage: debugForcedOutfitStageValue)
         }
         applyCameraTransform()
         parallax.update(dt: dt, cameraX: currentCameraX, cameraY: currentCameraY, worldSpeedX: 18)

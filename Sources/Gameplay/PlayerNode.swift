@@ -57,7 +57,9 @@ public final class PlayerNode: SKNode {
 
     public let sprite: SKSpriteNode
     public var trailSkin: TrailSkin = TrailSkin.loadSaved()
-    private let frames: [SKTexture]
+    public private(set) var outfitStage: Int = 0
+    private let stageFrames: [[SKTexture]]
+    private var frames: [SKTexture] { stageFrames[min(max(outfitStage, 0), stageFrames.count - 1)] }
 
     private var currentState: AnimState = .run(tier: 1)
     private var animTime: TimeInterval = 0
@@ -75,9 +77,9 @@ public final class PlayerNode: SKNode {
     // MARK: - Initialization
 
     public override init() {
-        let loaded = AssetManifest.shared.playerFrames
-        self.frames = loaded
-        let initialTexture = loaded.first
+        let allStages = (0...4).map { AssetManifest.shared.playerFrames(stage: $0) }
+        self.stageFrames = allStages
+        let initialTexture = allStages.first?.first
         self.sprite = SKSpriteNode(
             texture: initialTexture,
             color: .white,
@@ -112,6 +114,7 @@ public final class PlayerNode: SKNode {
         lastDashCounter = 0
         wasOnFloor = true
         hasSynced = false
+        outfitStage = 0
 
         sprite.xScale = 1.0
         sprite.yScale = 1.0
@@ -120,15 +123,57 @@ public final class PlayerNode: SKNode {
         sprite.color = .white
         sprite.colorBlendFactor = 0
         sprite.position = Self.standingSpriteOffset
-        applyFrame(index: 0)
+        applyFrame(index: 0, force: true)
+    }
+
+    /// Switches the salaryman's progressive outfit stage (`0`..`4`).
+    /// When `animated` is true and advancing forward, spawns tumbling lost items.
+    public func setOutfitStage(_ stage: Int, animated: Bool) {
+        let clamped = max(0, min(stageFrames.count - 1, stage))
+        guard clamped != outfitStage else { return }
+        let previous = outfitStage
+        outfitStage = clamped
+        applyFrame(index: currentFrameIndex, force: true)
+        if animated && clamped > previous, let parent {
+            for step in (previous + 1)...clamped {
+                spawnShedItem(forStage: step, in: parent)
+            }
+        }
     }
 
     // MARK: - Per-Frame Sync
 
-    /// Synchronizes transform, sprite animation, tints, and movement particles with `controller`.
-    public func sync(with controller: PlayerController, theme: ThemePalette, dt: TimeInterval) {
+    /// Synchronizes transform, sprite animation, outfit shedding, tints, and VFX with `controller`.
+    public func sync(
+        with controller: PlayerController,
+        theme: ThemePalette,
+        dt: TimeInterval,
+        distanceMeters: Int = 0,
+        forcedOutfitStage: Int? = nil
+    ) {
         let safeDt = max(0, dt)
         position = controller.position
+
+        if let forced = forcedOutfitStage {
+            setOutfitStage(forced, animated: false)
+        } else if !controller.isDead {
+            let activeMotion = !controller.isOnFloor || controller.isStumbling || controller.isDashing
+            let targetStage: Int
+            if outfitStage < 1 && (distanceMeters >= 80 || (distanceMeters >= 45 && activeMotion)) {
+                targetStage = 1
+            } else if outfitStage < 2 && (distanceMeters >= 220 || (distanceMeters >= 180 && activeMotion)) {
+                targetStage = 2
+            } else if outfitStage < 3 && (distanceMeters >= 400 || (distanceMeters >= 360 && activeMotion)) {
+                targetStage = 3
+            } else if outfitStage < 4 && (distanceMeters >= 620 || (distanceMeters >= 580 && activeMotion)) {
+                targetStage = 4
+            } else {
+                targetStage = outfitStage
+            }
+            if targetStage > outfitStage {
+                setOutfitStage(targetStage, animated: true)
+            }
+        }
 
         if !hasSynced {
             hasSynced = true
@@ -375,14 +420,74 @@ public final class PlayerNode: SKNode {
         }
     }
 
-    private func applyFrame(index: Int) {
+    private func applyFrame(index: Int, force: Bool = false) {
         guard !frames.isEmpty else { return }
         let safeIndex = min(max(index, 0), frames.count - 1)
-        if safeIndex != currentFrameIndex || sprite.texture == nil {
+        if force || safeIndex != currentFrameIndex || sprite.texture == nil {
             currentFrameIndex = safeIndex
             let texture = frames[safeIndex]
             texture.filteringMode = .nearest
             sprite.texture = texture
+        }
+    }
+
+    /// Spawns comedic tumbling office gear when the salaryman loses each piece.
+    private func spawnShedItem(forStage stage: Int, in parent: SKNode) {
+        let assets = AssetManifest.shared
+        let launch: (String, CGSize, CGPoint, CGVector, CGFloat, TimeInterval) -> Void = {
+            name, size, offset, impulse, spin, duration in
+            let tex = assets.texture(named: name)
+            tex.filteringMode = .nearest
+            let node = SKSpriteNode(texture: tex, size: size)
+            node.position = CGPoint(x: self.position.x + offset.x, y: self.position.y + offset.y)
+            node.zPosition = self.zPosition + 1
+            parent.addChild(node)
+
+            let gravity: CGFloat = name == "shed-paper" ? -65 : -290
+            let steps = 18
+            let stepDt = duration / Double(steps)
+            var vx = impulse.dx
+            var vy = impulse.dy
+            var actions: [SKAction] = []
+            for _ in 0..<steps {
+                vy += gravity * CGFloat(stepDt)
+                let move = SKAction.moveBy(x: vx * CGFloat(stepDt), y: vy * CGFloat(stepDt), duration: stepDt)
+                let rot = SKAction.rotate(byAngle: spin * CGFloat(stepDt), duration: stepDt)
+                actions.append(.group([move, rot]))
+                if name == "shed-paper" {
+                    vx *= 0.94
+                }
+            }
+            let fade = SKAction.fadeOut(withDuration: 0.25)
+            node.run(.sequence([.sequence(actions), fade, .removeFromParent()]))
+        }
+
+        switch stage {
+        case 1:
+            // Briefcase + fluttering white office papers!
+            launch("shed-briefcase", CGSize(width: 12, height: 10), CGPoint(x: -2, y: -1), CGVector(dx: -78, dy: 128), 9.5, 1.05)
+            for i in 0..<5 {
+                let jitterX = CGFloat.random(in: -95 ... -30)
+                let jitterY = CGFloat.random(in: 75...145)
+                let spin = CGFloat.random(in: -11...11)
+                let delay = Double(i) * 0.04
+                DispatchQueue.main.asyncAfter(deadline: .now() + delay) { [weak self, weak parent] in
+                    guard self != nil, let parent else { return }
+                    launch("shed-paper", CGSize(width: 8, height: 6), CGPoint(x: -4, y: 2), CGVector(dx: jitterX, dy: jitterY), spin, 1.15)
+                }
+            }
+        case 2:
+            // Both leather dress shoes popping off in opposite arcs!
+            launch("shed-shoe", CGSize(width: 8, height: 5), CGPoint(x: -2, y: -7), CGVector(dx: -62, dy: 112), -14.0, 0.95)
+            launch("shed-shoe", CGSize(width: 8, height: 5), CGPoint(x: 4, y: -6), CGVector(dx: -18, dy: 138), 16.0, 1.05)
+        case 3:
+            // Suit jacket peeling off backward!
+            launch("shed-jacket", CGSize(width: 14, height: 12), CGPoint(x: -3, y: 4), CGVector(dx: -92, dy: 115), -7.5, 1.1)
+        case 4:
+            // Dress shirt & red tie fluttering away!
+            launch("shed-shirt", CGSize(width: 14, height: 12), CGPoint(x: -3, y: 5), CGVector(dx: -84, dy: 122), 8.2, 1.15)
+        default:
+            break
         }
     }
 

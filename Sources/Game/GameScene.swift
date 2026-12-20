@@ -1062,6 +1062,9 @@ public final class GameScene: SKScene {
                 mediumHaptic.impactOccurred()
                 pushHUDStats(force: true)
 
+            case .shieldSaved:
+                break
+
             case .died(let reason):
                 clearInputs()
                 if reason == .wall {

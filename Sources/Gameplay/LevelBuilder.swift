@@ -29,6 +29,7 @@ public final class LevelBuilder {
     public private(set) var chunks: [SequenceChunk] = []
     public private(set) var theme: ThemePalette
     public private(set) var currentSeed: UInt64
+    public private(set) var modifiers: RunModifiers = RunModifiers(city: .beijing, theme: .classic)
 
     private var solidRectsCache: [CGRect] = []
 
@@ -90,6 +91,12 @@ public final class LevelBuilder {
         reset(theme: theme, seed: RunMode.endless.makeSeed())
     }
 
+    /// Clears existing chunks and deterministically rebuilds the level from `seed` with `modifiers`.
+    public func reset(theme: ThemePalette, seed: UInt64, modifiers: RunModifiers) {
+        self.modifiers = modifiers
+        reset(theme: theme, seed: seed)
+    }
+
     /// Clears existing chunks and deterministically rebuilds the level from `seed`.
     public func reset(theme: ThemePalette, seed: UInt64) {
         self.theme = theme
@@ -102,7 +109,7 @@ public final class LevelBuilder {
 
         curIndex = 0
         nextIndex = rng.int(in: 2...4)
-        nextTypeIndex = rng.int(in: 0..<setPiecePool.count)
+        nextTypeIndex = pickWeightedSetPieceIndex()
         lastPassedType = .hallway
         currentType = .hallway
         playerWasOnCrane = false
@@ -116,6 +123,11 @@ public final class LevelBuilder {
         while (chunks.last?.frame.maxX ?? 0) < Self.initialFillRightX {
             spawnNextChunk(referenceVelocityX: 280)
         }
+    }
+
+    /// Clears internal sprite/gib texture caches so city art packs reload cleanly on switch.
+    public func reloadCityTextures() {
+        gibFramesCache = nil
     }
 
     /// Dynamically re-tints all active buildings, takeoff edge markers, and overhead hazard beams.
@@ -411,10 +423,11 @@ public final class LevelBuilder {
 
     /// Returns `true` if the runner's feet are within the glowing takeoff lip at the right edge of any roof.
     public func isPlayerNearTakeoffEdge(playerX: CGFloat, playerBottomY: CGFloat) -> Bool {
+        let edgeWindow = GameConfig.perfectEdgeWindow * CGFloat(modifiers.perfectEdgeWindowScale)
         for chunk in chunks {
             let edgeX = chunk.takeoffEdge.x
             let edgeY = chunk.takeoffEdge.y
-            let withinX = playerX >= edgeX - GameConfig.perfectEdgeWindow && playerX <= edgeX + 6
+            let withinX = playerX >= edgeX - edgeWindow && playerX <= edgeX + 6
             let withinY = abs(playerBottomY - edgeY) <= 10
             if withinX && withinY {
                 return true
@@ -590,7 +603,7 @@ public final class LevelBuilder {
         if curIndex == nextIndex {
             seqType = setPiecePool[nextTypeIndex]
             nextIndex += rng.int(in: 3...6)
-            nextTypeIndex = rng.int(in: 0..<setPiecePool.count)
+            nextTypeIndex = pickWeightedSetPieceIndex()
         }
 
         var originX: CGFloat = -4 * tile
@@ -631,7 +644,10 @@ public final class LevelBuilder {
             let maxCeilingTopY: CGFloat = 228 - hallHeight
             let minFloorTopY: CGFloat = 38
 
-            var desiredTopY = prev.frame.maxY + CGFloat(rng.int(in: -8...Int(maxSafeRiseTiles))) * tile
+            let rawDeltaTiles = CGFloat(rng.int(in: -8...Int(maxSafeRiseTiles)))
+            let biasedDeltaTiles = (rawDeltaTiles * CGFloat(modifiers.weights.gapHeightBias)).rounded()
+            let clampedDeltaTiles = min(max(biasedDeltaTiles, -8), CGFloat(Int(maxSafeRiseTiles)))
+            var desiredTopY = prev.frame.maxY + clampedDeltaTiles * tile
             // Avoid completely flat monotonous roofs back-to-back.
             if abs(desiredTopY - prev.frame.maxY) < 4 {
                 desiredTopY += tile
@@ -647,7 +663,13 @@ public final class LevelBuilder {
             // Size width generously for modern wide landscape screens.
             let minWidthTiles: CGFloat = vx < 760 ? 18 : 12
             let maxWidthTiles: CGFloat = max(minWidthTiles + 12, vx < 480 ? 38 : 48)
-            width = floor(rng.cgFloat(in: minWidthTiles...maxWidthTiles)) * tile
+            let shortRoofBias = CGFloat(modifiers.weights.shortRoofBias)
+            if shortRoofBias > 1.0 {
+                let unit = pow(rng.cgFloat(in: 0...1), shortRoofBias)
+                width = floor(minWidthTiles + unit * (maxWidthTiles - minWidthTiles)) * tile
+            } else {
+                width = floor(rng.cgFloat(in: minWidthTiles...maxWidthTiles)) * tile
+            }
 
             // Safety constraints mirroring original Sequence.m.
             let approxHeight = max(80, topY - Self.buildingFloorBottomY)
@@ -802,7 +824,8 @@ public final class LevelBuilder {
             let slotStart = originX + max(72, width * 0.16)
             let slotEnd = originX + width - 96
             if slotEnd > slotStart {
-                if hallHeight >= 48 && rng.bool(chance: 0.72) {
+                let hallwayOverheadChance = min(0.85, max(0.0, 0.72 * modifiers.overheadRateScale))
+                if hallHeight >= 48 && rng.bool(chance: hallwayOverheadChance) {
                     let bx = rng.cgFloat(in: slotStart...slotEnd)
                     let overhead = ObstacleNodeBuilder.makeOverheadObstacle(
                         originX: bx,
@@ -831,7 +854,8 @@ public final class LevelBuilder {
             let slotEnd = originX + width - 110
             if slotEnd > slotStart {
                 // Modded overhead slide beam on wide rooftops!
-                if width >= 260 && rng.bool(chance: 0.55) {
+                let roofOverheadChance = min(0.85, max(0.0, 0.55 * modifiers.overheadRateScale))
+                if width >= 260 && rng.bool(chance: roofOverheadChance) {
                     let bx = rng.cgFloat(in: slotStart...slotEnd)
                     let overhead = ObstacleNodeBuilder.makeOverheadObstacle(
                         originX: bx,
@@ -902,6 +926,37 @@ public final class LevelBuilder {
     }
 
     // MARK: - Reachability-Safe Gap Math
+
+    private func setPieceWeight(for type: SequenceType) -> Double {
+        switch type {
+        case .hallway: return max(0, modifiers.weights.hallway)
+        case .collapse: return max(0, modifiers.weights.collapse)
+        case .bomb: return max(0, modifiers.weights.bomb)
+        case .crane: return max(0, modifiers.weights.crane)
+        case .billboard: return max(0, modifiers.weights.billboard)
+        case .leg: return max(0, modifiers.weights.leg)
+        case .roof: return 1.0
+        }
+    }
+
+    private func pickWeightedSetPieceIndex() -> Int {
+        let weights = setPiecePool.map { setPieceWeight(for: $0) }
+        let total = weights.reduce(0, +)
+        guard total > 0 else {
+            return rng.int(in: 0..<setPiecePool.count)
+        }
+        if weights.allSatisfy({ $0 == weights[0] }) {
+            return rng.int(in: 0..<setPiecePool.count)
+        }
+        var roll = Double(rng.cgFloat(in: 0...1)) * total
+        for (idx, w) in weights.enumerated() {
+            if roll <= w {
+                return idx
+            }
+            roll -= w
+        }
+        return setPiecePool.count - 1
+    }
 
     /// Computes a thrilling yet always single-jump-solvable horizontal gap in world points.
     ///

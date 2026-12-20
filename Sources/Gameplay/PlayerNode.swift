@@ -59,19 +59,21 @@ public final class PlayerNode: SKNode {
     public let sprite: SKSpriteNode
     private let flightOverlay: SKSpriteNode
     private let flightFlame: SKSpriteNode
-    private let coatWingTexture: SKTexture
-    private let paperPlaneTexture: SKTexture
-    private let jetChairTexture: SKTexture
-    private let flameFrames: [SKTexture]
+    private let shieldRingNode: SKShapeNode
+    private var coatWingTexture: SKTexture
+    private var paperPlaneTexture: SKTexture
+    private var jetChairTexture: SKTexture
+    private var flameFrames: [SKTexture]
     public var trailSkin: TrailSkin = TrailSkin.loadSaved()
     /// Fired when the salaryman sheds office gear. Argument is the new outfit stage (`1...4`).
     public var onOutfitShed: ((Int) -> Void)?
     public private(set) var outfitStage: Int = 0
-    private let stageFrames: [[SKTexture]]
+    private var stageFrames: [[SKTexture]]
     private var frames: [SKTexture] { stageFrames[min(max(outfitStage, 0), stageFrames.count - 1)] }
 
     private var currentState: AnimState = .run(tier: 1)
     private var animTime: TimeInterval = 0
+    private var shieldPulseTime: TimeInterval = 0
     private var currentFrameIndex: Int = 0
     private var afterimageTimer: TimeInterval = 0
     private var afterimageToggle: Bool = false
@@ -106,9 +108,19 @@ public final class PlayerNode: SKNode {
         self.jetChairTexture = assets.texture(named: "flight-jet-chair")
         self.jetChairTexture.filteringMode = .nearest
         let slicedFlames = assets.sliceHorizontalSheet(named: "flight-flame", frameWidth: 16, frameHeight: 14)
+        slicedFlames.forEach { $0.filteringMode = .nearest }
         self.flameFrames = slicedFlames
         self.flightOverlay = SKSpriteNode(texture: self.coatWingTexture, color: .white, size: CGSize(width: 36, height: 22))
         self.flightFlame = SKSpriteNode(texture: slicedFlames.first, color: .white, size: CGSize(width: 16, height: 14))
+        let shieldRing = SKShapeNode(circleOfRadius: 16)
+        shieldRing.strokeColor = UIColor(red: 0.35, green: 0.94, blue: 1.0, alpha: 0.85)
+        shieldRing.fillColor = UIColor(red: 0.25, green: 0.90, blue: 1.0, alpha: 0.14)
+        shieldRing.lineWidth = 1.6
+        shieldRing.glowWidth = 2.0
+        shieldRing.position = CGPoint(x: 0, y: 1)
+        shieldRing.zPosition = 2
+        shieldRing.isHidden = true
+        self.shieldRingNode = shieldRing
         super.init()
 
         flightOverlay.isHidden = true
@@ -123,6 +135,8 @@ public final class PlayerNode: SKNode {
         sprite.position = Self.standingSpriteOffset
         sprite.zPosition = 0
         addChild(sprite)
+
+        addChild(shieldRingNode)
     }
 
     @available(*, unavailable)
@@ -132,10 +146,44 @@ public final class PlayerNode: SKNode {
 
     // MARK: - Reset
 
+    /// Reloads all player outfit-stage and flight overlay textures for the active city pack.
+    public func reloadCityTextures() {
+        let assets = AssetManifest.shared
+        stageFrames = (0...4).map { stage in
+            let list = assets.playerFrames(stage: stage)
+            list.forEach { $0.filteringMode = .nearest }
+            return list
+        }
+        coatWingTexture = assets.texture(named: "flight-coat-wing")
+        coatWingTexture.filteringMode = .nearest
+        paperPlaneTexture = assets.texture(named: "flight-paper-plane")
+        paperPlaneTexture.filteringMode = .nearest
+        jetChairTexture = assets.texture(named: "flight-jet-chair")
+        jetChairTexture.filteringMode = .nearest
+        let slicedFlames = assets.sliceHorizontalSheet(named: "flight-flame", frameWidth: 16, frameHeight: 14)
+        slicedFlames.forEach { $0.filteringMode = .nearest }
+        flameFrames = slicedFlames
+
+        applyFrame(index: currentFrameIndex, force: true)
+        switch outfitStage {
+        case 3:
+            flightOverlay.texture = paperPlaneTexture
+        case 4...:
+            flightOverlay.texture = jetChairTexture
+        default:
+            flightOverlay.texture = coatWingTexture
+        }
+        if !flameFrames.isEmpty {
+            let safeFlameIdx = flightFlameIndex % flameFrames.count
+            flightFlame.texture = flameFrames[safeFlameIdx]
+        }
+    }
+
     /// Clears transient pose/VFX counters when starting a new run.
     public func resetVisuals() {
         currentState = .run(tier: 1)
         animTime = 0
+        shieldPulseTime = 0
         currentFrameIndex = 0
         afterimageTimer = 0
         afterimageToggle = false
@@ -159,6 +207,9 @@ public final class PlayerNode: SKNode {
         flightOverlay.alpha = 1.0
         flightFlame.isHidden = true
         flightFlame.alpha = 1.0
+        shieldRingNode.isHidden = true
+        shieldRingNode.setScale(1.0)
+        shieldRingNode.alpha = 1.0
 
         sprite.xScale = 1.0
         sprite.yScale = 1.0
@@ -359,6 +410,18 @@ public final class PlayerNode: SKNode {
             }
         } else {
             slideSparkTimer = 0
+        }
+
+        // Subtle pulsing cyan shield aura while a one-time shield charge is active.
+        if controller.shieldCharges > 0 && !controller.isDead {
+            shieldRingNode.isHidden = false
+            shieldPulseTime += safeDt
+            let pulse = 0.5 + 0.5 * CGFloat(sin(shieldPulseTime * 4.2))
+            shieldRingNode.setScale(0.95 + pulse * 0.10)
+            shieldRingNode.alpha = 0.62 + pulse * 0.30
+        } else {
+            shieldRingNode.isHidden = true
+            shieldPulseTime = 0
         }
     }
 

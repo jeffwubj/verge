@@ -74,6 +74,18 @@ public enum GameConfig {
     public static let flightWarningDuration: TimeInterval = 0.6
     public static let flightGlideDuration: TimeInterval = 0.25
     public static let flightSpeedBoost: CGFloat = 200
-    public static let flightPickupScore: Int = 50
+    /// Pay is one tenth of the old point values, so a good run reads as a day's wage
+    /// instead of a five-figure bonus. Distance pays $1 every 10 m.
+    public static let salaryMetersPerDollar: Int = 10
+    public static let doubleJumpPay: Int = 2
+    public static let perfectJumpPay: Int = 5
+    public static let dashPay: Int = 8
+    public static let smashPay: Int = 4
+    public static let flightPay: Int = 15
+    public static let slidePay: Int = 6
+    public static let bombSmashPay: Int = 8
+    public static let flightPickupScore: Int = 5
+    public static let dignityPayIntact: Int = 15
+    public static let dignityPayScuffed: Int = 8
     public static let shedInvulnDuration: TimeInterval = 0.45
 }

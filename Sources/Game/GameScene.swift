@@ -125,6 +125,8 @@ public final class GameScene: SKScene {
     private var flightPickupSpawnTimer: TimeInterval = 0
     private var flightPickupIndex: Int = 0
     private var lastDistanceMeters = 0
+    /// Dollars already paid for distance this run. $1 is awarded every `salaryMetersPerDollar`.
+    private var paidDistanceSalary = 0
     /// Distance / score thresholds celebrated with the top banner.
     private var milestones = RunMilestones()
     /// A score mark reached in the same moment as a distance mark waits for the next frame group.
@@ -516,6 +518,7 @@ public final class GameScene: SKScene {
         debugFlightDemoTriggered = false
         #endif
         lastDistanceMeters = 0
+        paidDistanceSalary = 0
         runElapsed = 0
         milestones.reset()
         pendingScoreMilestone = nil
@@ -806,11 +809,14 @@ public final class GameScene: SKScene {
         // Gesture lessons: show each cue at the moment the move first matters.
         updateCoach(dt: dt)
 
-        // Award distance score.
+        // Award distance pay: $1 for every 10 m, without dropping a partial stretch.
         if controller.distanceMeters > lastDistanceMeters {
-            let delta = controller.distanceMeters - lastDistanceMeters
             lastDistanceMeters = controller.distanceMeters
-            score += delta
+            let due = lastDistanceMeters / GameConfig.salaryMetersPerDollar
+            if due > paidDistanceSalary {
+                score += due - paidDistanceSalary
+                paidDistanceSalary = due
+            }
         }
         updateMilestones(dt: dt)
 
@@ -922,7 +928,7 @@ public final class GameScene: SKScene {
             case .jumped(let isDouble, let isPerfect):
                 if isDouble {
                     audio.playJump(isDouble: true)
-                    awardBonus(15 * max(1, combo))
+                    awardBonus(GameConfig.doubleJumpPay * max(1, combo))
                     hud.triggerCallout(L10n.calloutDoubleJump, kind: .doubleJump)
                     lightHaptic.impactOccurred()
                 } else if isPerfect {
@@ -933,7 +939,7 @@ public final class GameScene: SKScene {
                     let onBeat = audio.isInBeatWindow()
                     incrementCombo()
                     if onBeat { incrementCombo() }
-                    awardBonus(50 * combo)
+                    awardBonus(GameConfig.perfectJumpPay * combo)
                     quake(0.014)
                     hud.triggerCallout(onBeat ? L10n.calloutBeatPerfect : L10n.calloutPerfect, kind: .perfect)
                     let feet = CGPoint(x: controller.position.x, y: controller.hitbox.minY)
@@ -982,7 +988,7 @@ public final class GameScene: SKScene {
                 let onBeat = audio.isInBeatWindow()
                 incrementCombo()
                 if onBeat { incrementCombo() }
-                awardBonus(80 * combo)
+                awardBonus(GameConfig.dashPay * combo)
                 dashZoomPunch = -0.028
                 flashAlpha = max(flashAlpha, 0.22)
                 quake(0.028)
@@ -1005,7 +1011,7 @@ public final class GameScene: SKScene {
                 quake(0.024)
                 incrementCombo()
                 hud.missions.recordDashSmash()
-                awardBonus(40 * combo)
+                awardBonus(GameConfig.smashPay * combo)
                 audio.playObstacleHit()
                 mediumHaptic.impactOccurred()
                 mediumHaptic.prepare()
@@ -1017,7 +1023,7 @@ public final class GameScene: SKScene {
                 let onBeat = audio.isInBeatWindow()
                 incrementCombo()
                 if onBeat { incrementCombo() }
-                awardBonus(150 * combo)
+                awardBonus(GameConfig.flightPay * combo)
                 dashZoomPunch = -0.042
                 flashAlpha = max(flashAlpha, 0.30)
                 quake(0.032)
@@ -1100,7 +1106,7 @@ public final class GameScene: SKScene {
 
             case .bombKilledPlayer:
                 if controller.smashBombIfInvulnerable() {
-                    awardBonus(80 * max(1, combo))
+                    awardBonus(GameConfig.bombSmashPay * max(1, combo))
                     flashAlpha = max(flashAlpha, 0.28)
                     handlePlayerEvents([.smashedObstacle])
                 } else {
@@ -1170,7 +1176,7 @@ public final class GameScene: SKScene {
                         slidesCount += 1
                         hud.missions.recordOverheadSlide()
                         incrementCombo()
-                        awardBonus(60 * combo)
+                        awardBonus(GameConfig.slidePay * combo)
                         controller.addEnergy(GameConfig.slideEnergyGain)
                         hud.triggerCallout(L10n.calloutSlide, kind: .slide)
                         lightHaptic.impactOccurred()
@@ -1535,7 +1541,7 @@ public final class GameScene: SKScene {
         )
         // Reward keeping outfit intact across distance milestones!
         if milestone.kind == .distance && controller.outfitStage <= 1 {
-            let bonus = controller.outfitStage == 0 ? 150 : 80
+            let bonus = controller.outfitStage == 0 ? GameConfig.dignityPayIntact : GameConfig.dignityPayScuffed
             awardBonus(bonus)
             hud.triggerCallout("\(L10n.dignityBonus) \(L10n.salaryGainText(bonus))", kind: .perfect)
         }
@@ -1557,7 +1563,7 @@ public final class GameScene: SKScene {
         let epitaph = levelBuilder.epitaph(for: controller.epitaphKey, distanceMeters: distanceMeters, nearX: controller.position.x)
         hud.stats = RunStats(
             distanceMeters: distanceMeters,
-            score: distanceMeters * 9 + 640,
+            score: distanceMeters + 64,
             combo: 6,
             maxCombo: 9,
             speedKMH: 0,

@@ -25,21 +25,21 @@ final class RunMilestonesTests: XCTestCase {
         XCTAssertNil(milestones.updateDistance(1_700))
     }
 
-    func testScoreMarksEvery2500PointsWithMajorAt10000() {
+    func testScoreMarksEvery250DollarsWithMajorAt1000() {
         var milestones = RunMilestones()
-        XCTAssertNil(milestones.updateScore(2_499))
-        XCTAssertEqual(milestones.updateScore(2_500), Milestone(kind: .score, value: 2_500, isMajor: false))
-        XCTAssertEqual(milestones.updateScore(7_500)?.isMajor, false)
-        XCTAssertEqual(milestones.updateScore(10_200), Milestone(kind: .score, value: 10_000, isMajor: true))
+        XCTAssertNil(milestones.updateScore(249))
+        XCTAssertEqual(milestones.updateScore(250), Milestone(kind: .score, value: 250, isMajor: false))
+        XCTAssertEqual(milestones.updateScore(750)?.isMajor, false)
+        XCTAssertEqual(milestones.updateScore(1_020), Milestone(kind: .score, value: 1_000, isMajor: true))
     }
 
     func testResetStartsOver() {
         var milestones = RunMilestones()
         _ = milestones.updateDistance(3_000)
-        _ = milestones.updateScore(9_000)
+        _ = milestones.updateScore(900)
         milestones.reset()
         XCTAssertEqual(milestones.updateDistance(500)?.value, 500)
-        XCTAssertEqual(milestones.updateScore(2_500)?.value, 2_500)
+        XCTAssertEqual(milestones.updateScore(250)?.value, 250)
     }
 
     func testNextDistanceMark() {

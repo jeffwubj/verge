@@ -4,7 +4,7 @@
 
 一款基于 **Swift + SpriteKit + SwiftUI** 的 iOS 17+ 横屏单手像素风跑酷游戏（仓库名 `Verge`，Bundle ID `net.hyperpurity.offtheclock`）。
 
-桌面名称和游戏内标题跟随系统语言：简体中文「准点下班：逃离」、日本語「定時退社：脱出」、한국어「정시 퇴근: 탈출」、English「Off The Clock: Escape」、Français「Fin de service : Évasion」、Español「Fin de jornada: Escape」。其他语言显示英文名。繁体中文设备使用简体中文文案。App Store 主名称是 Off The Clock: Escape。
+桌面名称跟随系统语言，并保持短名以免主屏幕截断：简体中文「准点下班」、日本語「定時退社」、한국어「정시 퇴근」、English「Off The Clock」、Français「Fin de service」、Español「Fin de jornada」。游戏内标题带上逃离：准点下班：逃离、定時退社：脱出、정시 퇴근: 탈출、OFF THE CLOCK: ESCAPE、FIN DE SERVICE : ÉVASION、FIN DE JORNADA: ESCAPE。其他语言显示英文名。繁体中文设备使用简体中文文案。App Store 主名称是 Off The Clock: Escape。
 
 ---
 

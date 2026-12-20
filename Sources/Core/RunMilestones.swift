@@ -10,7 +10,7 @@ public struct Milestone: Equatable, Sendable {
     public var kind: Kind
     /// Metres for `.distance`, points for `.score`.
     public var value: Int
-    /// Every 5,000 m and every 10,000 points: bigger banner, longer hold, stronger feedback.
+    /// Every 5,000 m and every $1,000 of pay: bigger banner, longer hold, stronger feedback.
     public var isMajor: Bool
 
     public init(kind: Kind, value: Int, isMajor: Bool) {
@@ -22,13 +22,13 @@ public struct Milestone: Equatable, Sendable {
 
 /// Pure threshold tracker for one run.
 ///
-/// Distance celebrates every 500 m, score every 2,500 points. When a single update jumps
+/// Distance celebrates every 500 m, pay every $250. When a single update jumps
 /// several thresholds (a big combo bonus), only the highest one is returned.
 public struct RunMilestones: Sendable {
     public static let distanceStep = 500
-    public static let scoreStep = 2_500
+    public static let scoreStep = 250
     public static let majorDistanceStep = 5_000
-    public static let majorScoreStep = 10_000
+    public static let majorScoreStep = 1_000
 
     private var lastDistanceMark = 0
     private var lastScoreMark = 0
@@ -49,7 +49,7 @@ public struct RunMilestones: Sendable {
         return Milestone(kind: .distance, value: value, isMajor: value % Self.majorDistanceStep == 0)
     }
 
-    /// Feed the latest score; returns a milestone when a new 2,500 point mark was passed.
+    /// Feed the latest pay; returns a milestone when a new $250 mark was passed.
     public mutating func updateScore(_ score: Int) -> Milestone? {
         let mark = score / Self.scoreStep
         guard mark > lastScoreMark else { return nil }

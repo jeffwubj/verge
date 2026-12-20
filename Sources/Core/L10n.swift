@@ -609,13 +609,13 @@ public enum L10n {
     /// Office-flavored verdict under the salary. Thresholds keep early runs encouraging.
     public static func payRemark(forSalary salary: Int) -> String {
         switch salary {
-        case ..<1_000:
+        case ..<100:
             return pick(zh: "够买一杯美式，今天先活下去", ja: "コーヒー1杯分。今日はまず生き延びよう", ko: "아메리카노 한 잔 값. 오늘은 이만", en: "Covers one coffee. You live to escape again.", fr: "De quoi payer un café. On retentera demain.", es: "Alcanza para un café. Mañana será otro día.")
-        case ..<5_000:
+        case ..<500:
             return pick(zh: "加班费没结，先把沙拉钱赚回来", ja: "残業代は出ない。まず昼ごはん代を", ko: "야근수당은 없지만 점심값은 벌었다", en: "No overtime pay, but lunch is covered.", fr: "Pas d'heures sup' payées, mais le déjeuner est assuré.", es: "Sin horas extra pagadas, pero la comida está cubierta.")
-        case ..<20_000:
+        case ..<2_000:
             return pick(zh: "今天的加班费，你自己跑回来了", ja: "今日の残業代、自分の脚で取り戻した", ko: "오늘의 야근수당, 내 두 다리로 받아냈다", en: "Today's overtime pay, earned on your own two feet.", fr: "Les heures sup' du jour, gagnées à la sueur de tes jambes.", es: "Las horas extra de hoy, ganadas a puro correr.")
-        case ..<50_000:
+        case ..<5_000:
             return pick(zh: "老板看到这张工资条会心疼", ja: "この給与明細を見たら部長が腹を痛める", ko: "이 급여명세서를 보면 부장이 배가 아플 것이다", en: "This payslip would give the boss chest pains.", fr: "Cette fiche de paie ferait mal au cœur du patron.", es: "Esta nómina le daría un infarto al jefe.")
         default:
             return pick(zh: "这薪水，够你辞职带薪休假一个月", ja: "この給料なら辞めて1ヶ月休める", ko: "이 급여라면 퇴사하고 한 달 쉰어도 된다", en: "Enough to quit and take a month off.", fr: "De quoi démissionner et prendre un mois de congé.", es: "Suficiente para renunciar y tomarte un mes libre.")

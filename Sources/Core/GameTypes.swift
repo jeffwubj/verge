@@ -239,6 +239,8 @@ public final class HUDState {
         static let dailyBestScorePrefix = "verge.dailyBestScore."
         static let selectedTrack = "verge.selectedTrack"
         static let isMuted = "verge.isMuted"
+        /// Set after saved pay records are divided by 10 to match the new salary scale.
+        static let salaryScaleV2 = "verge.salaryScale.v2"
     }
 
     public var phase: GamePhase
@@ -346,6 +348,7 @@ public final class HUDState {
         isMuted: Bool? = nil
     ) {
         let defaults = UserDefaults.standard
+        Self.migrateSalaryScaleIfNeeded(defaults)
         self.phase = phase
         self.stats = stats
         self.selectedTheme = selectedTheme ?? GameTheme.loadSaved()
@@ -437,6 +440,23 @@ public final class HUDState {
             coachCue = nil
             coachSlideStartHint = false
         }
+    }
+
+    /// Old records were stored on the pre-rescale point values. Divide them once so a
+    /// saved best of $12,160 does not sit forever above the new, smaller payslips.
+    private static func migrateSalaryScaleIfNeeded(_ defaults: UserDefaults) {
+        guard !defaults.bool(forKey: StorageKey.salaryScaleV2) else { return }
+        func rescale(_ key: String) {
+            let old = defaults.integer(forKey: key)
+            if old > 0 {
+                defaults.set(old / 10, forKey: key)
+            }
+        }
+        rescale(StorageKey.bestScore)
+        for key in defaults.dictionaryRepresentation().keys where key.hasPrefix(StorageKey.dailyBestScorePrefix) {
+            rescale(key)
+        }
+        defaults.set(true, forKey: StorageKey.salaryScaleV2)
     }
 
     public func refreshDailyBestCache() {

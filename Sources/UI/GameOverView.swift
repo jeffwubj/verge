@@ -99,7 +99,7 @@ public struct GameOverView: View {
             .padding(.vertical, 8)
         }
         .sheet(item: $systemShare) { item in
-            ActivityShareSheet(items: [item.text])
+            ActivityShareSheet(items: item.activityItems)
                 .presentationDetents([.medium, .large])
         }
         .onAppear {
@@ -412,34 +412,42 @@ public struct GameOverView: View {
         }
     }
 
-    /// Opens the X app composer when installed, otherwise the X web composer in the browser.
+    /// X's post link can carry text but not the result picture, so both share buttons open
+    /// the system sheet with a screenshot of this screen plus the caption. X is one of the targets.
     private func shareToX() {
-        let allowed = CharacterSet.urlQueryAllowed.subtracting(CharacterSet(charactersIn: "&=?+#"))
-        guard let encoded = shareText.addingPercentEncoding(withAllowedCharacters: allowed) else {
-            openSystemShare()
-            return
-        }
-        if let appURL = URL(string: "twitter://post?message=\(encoded)"), UIApplication.shared.canOpenURL(appURL) {
-            UIApplication.shared.open(appURL)
-            return
-        }
-        if let webURL = URL(string: "https://x.com/intent/post?text=\(encoded)") {
-            UIApplication.shared.open(webURL) { opened in
-                if !opened {
-                    Task { @MainActor in openSystemShare() }
-                }
-            }
-        }
+        openSystemShare()
     }
 
     private func openSystemShare() {
-        systemShare = SystemShareItem(text: shareText)
+        systemShare = SystemShareItem(text: shareText, image: snapshotResultScreen())
+    }
+
+    /// Captures the payslip as it is on screen, including the frozen run behind the card.
+    private func snapshotResultScreen() -> UIImage? {
+        let windows = UIApplication.shared.connectedScenes
+            .compactMap { $0 as? UIWindowScene }
+            .flatMap(\.windows)
+        guard let window = windows.first(where: \.isKeyWindow) ?? windows.first else { return nil }
+        let format = UIGraphicsImageRendererFormat()
+        format.scale = window.screen.scale
+        let renderer = UIGraphicsImageRenderer(bounds: window.bounds, format: format)
+        return renderer.image { _ in
+            window.drawHierarchy(in: window.bounds, afterScreenUpdates: true)
+        }
     }
 }
 
 private struct SystemShareItem: Identifiable {
     let id = UUID()
     let text: String
+    let image: UIImage?
+
+    var activityItems: [Any] {
+        if let image {
+            return [image, text]
+        }
+        return [text]
+    }
 }
 
 /// System share sheet, so the result can also go to Messages, WeChat, or anywhere else.

@@ -162,7 +162,9 @@ public final class SynthAudioEngine {
         } catch {
             startFailed = true
             isRunning = false
+            #if DEBUG
             print("[SynthAudioEngine] engine start failed, audio disabled: \(error.localizedDescription)")
+            #endif
             return false
         }
         isRunning = true
@@ -325,10 +327,12 @@ public final class SynthAudioEngine {
         let snapshot = beatPhase
         guard snapshot.beatIndex != lastBeatIndex else { return }
         lastBeatIndex = snapshot.beatIndex
+        #if DEBUG
         // One line per bed start so a headless run can confirm the clock advances.
         if snapshot.beatIndex == 1, let key = currentBedKey {
             print(String(format: "[SynthAudioEngine] beat clock running for %@ bpm=%.2f", key, snapshot.bpm))
         }
+        #endif
         onBeat?(snapshot.beatIndex, snapshot)
     }
 
@@ -371,7 +375,9 @@ public final class SynthAudioEngine {
             let frames = buffers.first?.frameLength ?? 0
             report.append(String(format: "%@=%dx%df@%.2f", cue.rawValue, buffers.count, frames, peak))
         }
+        #if DEBUG
         print("[SynthAudioEngine] rendered \(Cue.allCases.count) synth cues: \(report.joined(separator: " "))")
+        #endif
     }
 
     private func makeBuffer(_ samples: [Float]) -> AVAudioPCMBuffer? {
@@ -911,8 +917,10 @@ public final class SynthAudioEngine {
         }
 
         let buffer = makeBuffer(out)
+        #if DEBUG
         let actualBPM = 60.0 * sr / Double(samplesPerBeat)
         print(String(format: "[SynthAudioEngine] rendered music bed %@ frames=%d bpm=%.2f peak=%.2f", Self.bedKey(track: track, isTitle: isTitle), total, actualBPM, peak))
+        #endif
         return buffer
     }
 

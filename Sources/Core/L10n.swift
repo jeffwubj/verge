@@ -812,6 +812,77 @@ public enum L10n {
         themeLabel(for: theme)
     }
 
+    public static func themeEffectLabel(for theme: GameTheme) -> String {
+        switch theme {
+        case .classic:
+            return pick(zh: "标准平衡", ja: "標準バランス", ko: "표준 밸런스", en: "Balanced baseline", fr: "Équilibre standard", es: "Equilibrio base")
+        case .dusk:
+            return pick(zh: "充能+30% · 连击衰减更快", ja: "充電+30% · コンボ減衰早", ko: "충전+30% · 콤보 빠른 감쇠", en: "+30% energy · faster combo", fr: "+30 % énergie · combo vif", es: "+30 % energía · combo ágil")
+        case .cyber:
+            return pick(zh: "速度+6% · 踩点回能", ja: "速度+6% · ビート充電", ko: "속도+6% · 비트 충전", en: "+6% speed · beat energy", fr: "+6 % vitesse · rythme +", es: "+6 % veloc. · pulso +")
+        case .rain:
+            return pick(zh: "低重力阵风 · 薪水+15%", ja: "低重力と突風 · 給料+15%", ko: "저중력 돌풍 · 급여+15%", en: "Wind gusts · +15% pay", fr: "Rafales · +15 % paie", es: "Ráfagas · +15 % sueldo")
+        case .aurora:
+            return pick(zh: "降速8% · 一次性护盾", ja: "速度-8% · 1回シールド", ko: "속도-8% · 1회 보호막", en: "-8% speed · 1x shield", fr: "-8 % vitesse · bouclier", es: "-8 % veloc. · escudo")
+        case .crimson:
+            return pick(zh: "速度+14% · 破障回能 · 薪水+35%", ja: "速度+14% · 破壊充電 · +35%", ko: "속도+14% · 파괴 충전 · +35%", en: "+14% speed · +35% pay", fr: "+14 % vitesse · +35 % paie", es: "+14 % veloc. · +35 % pago")
+        case .abyss:
+            return pick(zh: "探照夜航 · 飞币×2 · 薪水+20%", ja: "暗闇ライト · 飛コイン×2", ko: "야간 조명 · 비행 코인×2", en: "Spotlight · 2x air coins", fr: "Projecteur · pièces ×2", es: "Foco · monedas ×2")
+        }
+    }
+
+    // MARK: - Cities
+
+    public static func cityLabel(for city: GameCity) -> String {
+        switch city {
+        case .beijing: return pick(zh: "北京", ja: "北京", ko: "베이징", en: "Beijing", fr: "Pékin", es: "Pekín")
+        case .shanghai: return pick(zh: "上海", ja: "上海", ko: "상하이", en: "Shanghai", fr: "Shanghai", es: "Shanghái")
+        case .newYork: return pick(zh: "纽约", ja: "ニューヨーク", ko: "뉴욕", en: "New York", fr: "New York", es: "Nueva York")
+        case .losAngeles: return pick(zh: "洛杉矶", ja: "ロサンゼルス", ko: "로스앤젤레스", en: "Los Angeles", fr: "Los Angeles", es: "Los Ángeles")
+        case .sanFrancisco: return pick(zh: "旧金山", ja: "サンフランシスコ", ko: "샌프란시스코", en: "San Francisco", fr: "San Francisco", es: "San Francisco")
+        case .london: return pick(zh: "伦敦", ja: "ロンドン", ko: "런던", en: "London", fr: "Londres", es: "Londres")
+        case .barcelona: return pick(zh: "巴塞罗那", ja: "バルセロナ", ko: "바르셀로나", en: "Barcelona", fr: "Barcelone", es: "Barcelona")
+        case .newDelhi: return pick(zh: "新德里", ja: "ニューデリー", ko: "뉴델리", en: "New Delhi", fr: "New Delhi", es: "Nueva Delhi")
+        case .bangkok: return pick(zh: "曼谷", ja: "バンコク", ko: "방콕", en: "Bangkok", fr: "Bangkok", es: "Bangkok")
+        }
+    }
+
+    public static func cityTagline(for city: GameCity) -> String {
+        switch city {
+        case .beijing: return pick(zh: "经典早高峰", ja: "王道ラッシュ", ko: "정통 출근길", en: "Balanced rush", fr: "Rush classique", es: "Hora pico pura")
+        case .shanghai: return pick(zh: "高密连廊", ja: "連廊ラッシュ", ko: "긴 회랑 구간", en: "Long hallways", fr: "Longs couloirs", es: "Pasillos largos")
+        case .newYork: return pick(zh: "高空广告牌", ja: "高層ビルの看板", ko: "고층 빌보드", en: "High billboards", fr: "Hauts panneaux", es: "Altas vallas")
+        case .losAngeles: return pick(zh: "快节奏吊车", ja: "高速クレーン", ko: "고속 크레인", en: "Fast cranes", fr: "Grues rapides", es: "Grúas rápidas")
+        case .sanFrancisco: return pick(zh: "高差大长坡", ja: "高低差と大脚", ko: "높낮이 구간", en: "Big drops", fr: "Grands écarts", es: "Grandes saltos")
+        case .london: return pick(zh: "绵密缓落", ja: "ゆるやか降下", ko: "부드러운 낙하", en: "Soft float", fr: "Chute douce", es: "Caída suave")
+        case .barcelona: return pick(zh: "短屋顶节奏", ja: "短い屋上連続", ko: "짧은 옥상 리듬", en: "Short roofs", fr: "Toits courts", es: "Techos cortos")
+        case .newDelhi: return pick(zh: "高密度补给", ja: "高密度アイテム", ko: "풍성한 아이템", en: "Rich pickups", fr: "Bonus fréquents", es: "Más recargas")
+        case .bangkok: return pick(zh: "密集横梁", ja: "低い梁が連続", ko: "연속 낮은 보", en: "Low beams", fr: "Poutres basses", es: "Vigas bajas")
+        }
+    }
+
+    // MARK: - Modifier Callouts
+
+    public static var shieldSavedCallout: String {
+        pick(zh: "护盾挡下！", ja: "シールド発動！", ko: "보호막 방어!", en: "SHIELD SAVED!", fr: "BOUCLIER !", es: "¡ESCUDO!")
+    }
+
+    public static var windTailwindLabel: String {
+        pick(zh: "顺风加速", ja: "追い風", ko: "순풍", en: "TAILWIND", fr: "VENT ARRIÈRE", es: "VIENTO A FAVOR")
+    }
+
+    public static var windHeadwindLabel: String {
+        pick(zh: "逆风减速", ja: "向かい風", ko: "역풍", en: "HEADWIND", fr: "VENT DE FACE", es: "VIENTO EN CONTRA")
+    }
+
+    public static var beatBonusCallout: String {
+        pick(zh: "卡点回能!", ja: "ビート回復!", ko: "비트 충전!", en: "BEAT BOOST!", fr: "RYTHME + !", es: "¡PULSO +!")
+    }
+
+    public static var artComingSoonTag: String {
+        pick(zh: "美术筹备中", ja: "アート準備中", ko: "아트 준비 중", en: "Art soon", fr: "Visuel bientôt", es: "Arte pronto")
+    }
+
     // MARK: - Trail Skins
 
     public static func skinDisplayName(for skin: TrailSkin) -> String {

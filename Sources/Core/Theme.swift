@@ -74,7 +74,59 @@ public struct ThemePalette {
     }
 }
 
-public enum GameTheme: String, CaseIterable, Identifiable {
+public struct ThemeModifier: Equatable, Sendable {
+    public let speedScale: Double
+    public let gravityScale: Double
+    public let energyGainScale: Double
+    public let comboDecayScale: Double
+    public let salaryMultiplier: Double
+    public let overheadRateScale: Double
+    public let collapseBombWeightScale: Double
+    public let flightPickupValueScale: Double
+    public let hasWindCycles: Bool
+    public let windSpeedAmplitude: Double
+    public let hasBeatBonus: Bool
+    public let beatBonusEnergy: Double
+    public let hasOneTimeShield: Bool
+    public let smashEnergyRefund: Double
+    public let isSpotlightNight: Bool
+
+    public init(
+        speedScale: Double = 1.0,
+        gravityScale: Double = 1.0,
+        energyGainScale: Double = 1.0,
+        comboDecayScale: Double = 1.0,
+        salaryMultiplier: Double = 1.0,
+        overheadRateScale: Double = 1.0,
+        collapseBombWeightScale: Double = 1.0,
+        flightPickupValueScale: Double = 1.0,
+        hasWindCycles: Bool = false,
+        windSpeedAmplitude: Double = 0.0,
+        hasBeatBonus: Bool = false,
+        beatBonusEnergy: Double = 0.0,
+        hasOneTimeShield: Bool = false,
+        smashEnergyRefund: Double = 0.0,
+        isSpotlightNight: Bool = false
+    ) {
+        self.speedScale = speedScale
+        self.gravityScale = gravityScale
+        self.energyGainScale = energyGainScale
+        self.comboDecayScale = comboDecayScale
+        self.salaryMultiplier = salaryMultiplier
+        self.overheadRateScale = overheadRateScale
+        self.collapseBombWeightScale = collapseBombWeightScale
+        self.flightPickupValueScale = flightPickupValueScale
+        self.hasWindCycles = hasWindCycles
+        self.windSpeedAmplitude = windSpeedAmplitude
+        self.hasBeatBonus = hasBeatBonus
+        self.beatBonusEnergy = beatBonusEnergy
+        self.hasOneTimeShield = hasOneTimeShield
+        self.smashEnergyRefund = smashEnergyRefund
+        self.isSpotlightNight = isSpotlightNight
+    }
+}
+
+public enum GameTheme: String, CaseIterable, Identifiable, Sendable {
     case classic
     case dusk
     case cyber
@@ -97,6 +149,56 @@ public enum GameTheme: String, CaseIterable, Identifiable {
             return 3
         case .abyss:
             return 4
+        }
+    }
+
+    /// Future IAP identifier metadata (not enforced yet during TestFlight preview).
+    public var iapProductID: String? { nil }
+
+    /// All 7 themes are unlocked for preview/TestFlight play.
+    public var isUnlockedForPlay: Bool { true }
+
+    public var modifier: ThemeModifier {
+        switch self {
+        case .classic:
+            return ThemeModifier()
+        case .dusk:
+            return ThemeModifier(
+                energyGainScale: 1.30,
+                comboDecayScale: 1.15
+            )
+        case .cyber:
+            return ThemeModifier(
+                speedScale: 1.06,
+                hasBeatBonus: true,
+                beatBonusEnergy: 0.10
+            )
+        case .rain:
+            return ThemeModifier(
+                gravityScale: 0.94,
+                salaryMultiplier: 1.15,
+                hasWindCycles: true,
+                windSpeedAmplitude: 0.12
+            )
+        case .aurora:
+            return ThemeModifier(
+                speedScale: 0.92,
+                salaryMultiplier: 0.85,
+                hasOneTimeShield: true
+            )
+        case .crimson:
+            return ThemeModifier(
+                speedScale: 1.14,
+                salaryMultiplier: 1.35,
+                collapseBombWeightScale: 1.35,
+                smashEnergyRefund: 0.20
+            )
+        case .abyss:
+            return ThemeModifier(
+                salaryMultiplier: 1.20,
+                flightPickupValueScale: 2.0,
+                isSpotlightNight: true
+            )
         }
     }
 

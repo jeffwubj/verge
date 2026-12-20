@@ -245,13 +245,16 @@ public final class MissionStore {
         }
     }
 
-    public func recordRunUpdate(distanceMeters: Int, combo: Int, theme: GameTheme) {
+    public func recordRunUpdate(distanceMeters: Int, combo: Int, theme: GameTheme, persist: Bool = true) {
         let safeDistance = max(0, distanceMeters)
         let safeCombo = max(0, combo)
         var didChange = false
+        var completedAny = false
 
         if safeDistance > runDistanceMeters {
             runDistanceMeters = safeDistance
+            let prevSingleCompleted = activeMissions.contains { $0.kind == .singleRunDistance && $0.isCompleted }
+            let prevCumCompleted = activeMissions.contains { $0.kind == .cumulativeDistance && $0.isCompleted }
             didChange = setProgress(for: .singleRunDistance, value: runDistanceMeters) || didChange
 
             let cumulativeDelta = runDistanceMeters - appliedCumulativeRunDistance
@@ -259,6 +262,9 @@ public final class MissionStore {
                 appliedCumulativeRunDistance = runDistanceMeters
                 didChange = incrementProgress(for: .cumulativeDistance, by: cumulativeDelta) || didChange
             }
+            let nowSingleCompleted = activeMissions.contains { $0.kind == .singleRunDistance && $0.isCompleted }
+            let nowCumCompleted = activeMissions.contains { $0.kind == .cumulativeDistance && $0.isCompleted }
+            completedAny = (!prevSingleCompleted && nowSingleCompleted) || (!prevCumCompleted && nowCumCompleted)
         }
 
         if safeCombo > runMaxCombo {
@@ -267,10 +273,13 @@ public final class MissionStore {
 
         if theme == .rain, safeCombo > runRainMaxCombo {
             runRainMaxCombo = safeCombo
+            let prevRainCompleted = activeMissions.contains { $0.kind == .rainCombo && $0.isCompleted }
             didChange = setProgress(for: .rainCombo, value: runRainMaxCombo) || didChange
+            let nowRainCompleted = activeMissions.contains { $0.kind == .rainCombo && $0.isCompleted }
+            completedAny = completedAny || (!prevRainCompleted && nowRainCompleted)
         }
 
-        if didChange {
+        if didChange && (persist || completedAny) {
             saveState()
         }
     }

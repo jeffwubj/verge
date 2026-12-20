@@ -74,7 +74,7 @@ public struct GameHUDView: View {
                     }
                     .padding(.horizontal, 12)
                     .padding(.vertical, 5)
-                    .background(Capsule().fill(.ultraThinMaterial).overlay(Capsule().fill(palette.hudBgColor.opacity(0.82))))
+                    .background(Capsule().fill(palette.hudBgColor.opacity(0.90)))
                     .overlay(Capsule().stroke(palette.accentColor.opacity(0.55), lineWidth: 1))
                     .shadow(color: palette.accentColor.opacity(0.32), radius: 8, x: 0, y: 2)
                     .padding(.top, 6)
@@ -173,7 +173,7 @@ public struct GameHUDView: View {
                 .frame(width: 34, height: 34)
                 .background(
                     Circle()
-                        .fill(.ultraThinMaterial)
+                        .fill(palette.hudBgColor.opacity(0.84))
                         .overlay(Circle().fill(palette.hudBgColor.opacity(0.72)))
                 )
                 .overlay(Circle().stroke(.white.opacity(0.22), lineWidth: 0.8))
@@ -377,8 +377,8 @@ public struct GameHUDView: View {
         return Button(action: onDashTap) {
             ZStack {
                 Circle()
-                    .fill(.ultraThinMaterial)
-                    .overlay(Circle().fill(palette.hudBgColor.opacity(ready ? 0.8 : 0.56)))
+                    .fill(palette.hudBgColor.opacity(0.86))
+                    .overlay(Circle().fill(ready ? palette.accentColor.opacity(0.14) : Color.clear))
 
                 // Track ring
                 Circle()
@@ -412,10 +412,11 @@ public struct GameHUDView: View {
                 }
             }
             .frame(width: 58, height: 58)
-            .scaleEffect(1.0 + hud.beatPulse * (ready ? 0.08 : 0.035))
+            .scaleEffect(1.0 + (hud.beatPulse > 0.5 ? (ready ? 0.08 : 0.03) : 0.0))
+            .animation(.easeOut(duration: 0.14), value: hud.beatPulse)
             .shadow(
-                color: ready ? palette.accentColor.opacity(0.55 + hud.beatPulse * 0.28) : .black.opacity(0.25),
-                radius: ready ? 12 + hud.beatPulse * 6 : 6,
+                color: ready ? palette.accentColor.opacity(0.45) : .black.opacity(0.25),
+                radius: ready ? 10 : 5,
                 x: 0,
                 y: 2
             )

@@ -73,6 +73,8 @@ public final class GameScene: SKScene {
     private var lastPushedStats = RunStats()
     private var lastPushedComboRatio: Double = 0
     private var missionToastTimer: TimeInterval = 0
+    private var lastMissionUpdateDistance: Int = 0
+    private var lastMissionUpdateCombo: Int = 0
 
     // MARK: - Haptics
 
@@ -353,6 +355,8 @@ public final class GameScene: SKScene {
         levelBuilder.reset(theme: palette, seed: hud.runMode.makeSeed())
         hud.missions.startNewRun()
         missionToastTimer = 0
+        lastMissionUpdateDistance = 0
+        lastMissionUpdateCombo = 0
         parallax.reset()
         weather.setSpeedIntensity(0)
 
@@ -841,21 +845,29 @@ public final class GameScene: SKScene {
     private func updateBeatAndMissionToasts(dt: TimeInterval) {
         let bp = audio.beatPhase
         if bp.isPlaying {
-            // Sharp attack right on the beat, smooth exponential decay across the beat.
-            let pulse = max(0, 1.0 - bp.phase * 3.2)
-            let curved = pulse * pulse
-            if abs(curved - hud.beatPulse) > 0.025 {
-                hud.beatPulse = curved
+            // Discrete 2-state beat pulse (~2-4Hz instead of 60-120Hz) so SwiftUI HUD
+            // stays razor-responsive without recomputing every frame.
+            let targetPulse: Double = bp.phase < 0.14 ? 1.0 : 0.0
+            if hud.beatPulse != targetPulse {
+                hud.beatPulse = targetPulse
             }
         } else if hud.beatPulse != 0 {
             hud.beatPulse = 0
         }
 
-        hud.missions.recordRunUpdate(
-            distanceMeters: controller.distanceMeters,
-            combo: combo,
-            theme: hud.selectedTheme
-        )
+        // Throttle in-run mission updates and skip synchronous UserDefaults JSON writes
+        // during gameplay; completion & finishRun still persist immediately.
+        let dist = controller.distanceMeters
+        if dist - lastMissionUpdateDistance >= 10 || combo > lastMissionUpdateCombo {
+            lastMissionUpdateDistance = dist
+            lastMissionUpdateCombo = combo
+            hud.missions.recordRunUpdate(
+                distanceMeters: dist,
+                combo: combo,
+                theme: hud.selectedTheme,
+                persist: false
+            )
+        }
 
         if missionToastTimer > 0 {
             missionToastTimer = max(0, missionToastTimer - dt)

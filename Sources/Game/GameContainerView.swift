@@ -112,7 +112,7 @@ private struct SpriteKitHostView: UIViewRepresentable {
     func makeUIView(context: Context) -> GameSKView {
         let view = GameSKView(frame: .zero)
         view.ignoresSiblingOrder = true
-        view.preferredFramesPerSecond = 60
+        view.preferredFramesPerSecond = 120
         view.isMultipleTouchEnabled = true
         view.backgroundColor = skyColor
         view.gameScene = scene

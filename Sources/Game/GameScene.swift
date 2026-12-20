@@ -167,6 +167,7 @@ public final class GameScene: SKScene {
 
         lightHaptic.prepare()
         mediumHaptic.prepare()
+        rigidHaptic.prepare()
         hasCompletedInitialSetup = true
     }
 
@@ -691,9 +692,28 @@ public final class GameScene: SKScene {
             let cause = totalCpuMs < 3.0 ? "gpu/sys" : String(format: "%@ %.1fms", top.0, top.1)
             perfLastCause = wasHitstop ? "hitstop" : cause
             Self.perfLog.notice("[HITCH] gap=\(rawGapMs, format: .fixed(precision: 1)) cpu=\(totalCpuMs, format: .fixed(precision: 1)) build=\(buildMs, format: .fixed(precision: 1)) bg=\(bgMs, format: .fixed(precision: 1)) player=\(playerMs, format: .fixed(precision: 1)) phys=\(physMs, format: .fixed(precision: 1)) hud=\(hudMs, format: .fixed(precision: 1)) obs=\(obsMs, format: .fixed(precision: 1)) chunks=\(self.levelBuilder.chunks.count) dist=\(self.controller.distanceMeters)")
+            let line = String(format: "gap=%.1f cpu=%.1f build=%.1f bg=%.1f player=%.1f phys=%.1f hud=%.1f obs=%.1f chunks=%d dist=%d hs=%d cause=%@\n", rawGapMs, totalCpuMs, buildMs, bgMs, playerMs, physMs, hudMs, obsMs, levelBuilder.chunks.count, controller.distanceMeters, wasHitstop ? 1 : 0, cause)
+            Self.appendHitchLog(line)
         }
         #endif
     }
+
+    #if DEBUG
+    private static func appendHitchLog(_ line: String) {
+        guard let url = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask).first?
+            .appendingPathComponent("hitch.log"),
+              let data = line.data(using: .utf8) else { return }
+        if FileManager.default.fileExists(atPath: url.path) {
+            if let handle = try? FileHandle(forWritingTo: url) {
+                _ = try? handle.seekToEnd()
+                try? handle.write(contentsOf: data)
+                try? handle.close()
+            }
+        } else {
+            try? data.write(to: url, options: .atomic)
+        }
+    }
+    #endif
 
     private func updateGameOverBackdrop(dt: TimeInterval) {
         updateCameraEffects(dt: dt)
@@ -751,6 +771,7 @@ public final class GameScene: SKScene {
                 if hard {
                     quake(0.018)
                     mediumHaptic.impactOccurred()
+                    mediumHaptic.prepare()
                 }
 
             case .footstep(let onCrane):
@@ -783,13 +804,14 @@ public final class GameScene: SKScene {
                 pushHUDStats(force: true)
 
             case .smashedObstacle:
-                hitstopTimer = 0.035
+                hitstopTimer = 0.016
                 quake(0.024)
                 incrementCombo()
                 hud.missions.recordDashSmash()
                 score += 40 * combo
                 audio.playObstacleHit()
                 mediumHaptic.impactOccurred()
+                mediumHaptic.prepare()
 
             case .died(let reason):
                 clearInputs()
@@ -814,9 +836,9 @@ public final class GameScene: SKScene {
             switch event {
             case .windowShattered:
                 audio.playWindowShatter()
-                hitstopTimer = max(hitstopTimer, 0.032)
                 quake(0.018)
                 lightHaptic.impactOccurred()
+                lightHaptic.prepare()
 
             case .buildingCollapsed:
                 audio.playCrumble()
@@ -829,8 +851,9 @@ public final class GameScene: SKScene {
                 audio.playBombExplode()
                 quake(0.075)
                 flashAlpha = max(flashAlpha, 0.62)
-                hitstopTimer = max(hitstopTimer, 0.032)
+                hitstopTimer = max(hitstopTimer, 0.016)
                 rigidHaptic.impactOccurred()
+                rigidHaptic.prepare()
 
             case .bombKilledPlayer:
                 let events = controller.kill(reason: .bomb)

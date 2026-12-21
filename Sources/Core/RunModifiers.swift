@@ -114,7 +114,7 @@ public struct RunModifiers: Equatable, Sendable {
             theme: theme,
             speedScale: cityProfile.speedScale * themeMod.speedScale,
             gravityScale: themeMod.gravityScale,
-            fallSpeedScale: cityProfile.fallSpeedScale,
+            fallSpeedScale: cityProfile.fallSpeedScale * themeMod.fallSpeedScale,
             energyGainScale: cityProfile.energyGainScale * themeMod.energyGainScale,
             comboDecayScale: themeMod.comboDecayScale,
             salaryMultiplier: themeMod.salaryMultiplier,

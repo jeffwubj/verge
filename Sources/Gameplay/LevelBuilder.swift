@@ -29,7 +29,7 @@ public final class LevelBuilder {
     public private(set) var chunks: [SequenceChunk] = []
     public private(set) var theme: ThemePalette
     public private(set) var currentSeed: UInt64
-    public private(set) var modifiers: RunModifiers = RunModifiers(city: .beijing, theme: .classic)
+    public private(set) var modifiers: RunModifiers = RunModifiers(city: .beijing, theme: .day)
 
     private var solidRectsCache: [CGRect] = []
 

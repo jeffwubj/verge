@@ -2,22 +2,25 @@ import XCTest
 @testable import Verge
 
 final class RunModifiersTests: XCTestCase {
-    func testAllSevenThemeModifiersMatchDesign() {
-        let classic = GameTheme.classic.modifier
-        XCTAssertEqual(classic, ThemeModifier())
+    func testAllFiveThemeModifiersMatchDesign() {
+        let sunny = GameTheme.sunny.modifier
+        XCTAssertEqual(sunny.energyGainScale, 1.25, accuracy: 0.0001)
+        XCTAssertEqual(sunny.speedScale, 1.0, accuracy: 0.0001)
+        XCTAssertEqual(sunny.gravityScale, 1.0, accuracy: 0.0001)
+        XCTAssertEqual(sunny.fallSpeedScale, 1.0, accuracy: 0.0001)
+        XCTAssertFalse(sunny.hasWindCycles)
+        XCTAssertFalse(sunny.hasBeatBonus)
+        XCTAssertFalse(sunny.isSpotlightNight)
 
-        let dusk = GameTheme.dusk.modifier
-        XCTAssertEqual(dusk.energyGainScale, 1.30, accuracy: 0.0001)
-        XCTAssertEqual(dusk.comboDecayScale, 1.15, accuracy: 0.0001)
-        XCTAssertFalse(dusk.hasWindCycles)
-        XCTAssertFalse(dusk.hasBeatBonus)
-        XCTAssertFalse(dusk.hasOneTimeShield)
-        XCTAssertFalse(dusk.isSpotlightNight)
+        let day = GameTheme.day.modifier
+        XCTAssertEqual(day, ThemeModifier())
 
-        let cyber = GameTheme.cyber.modifier
-        XCTAssertEqual(cyber.speedScale, 1.06, accuracy: 0.0001)
-        XCTAssertTrue(cyber.hasBeatBonus)
-        XCTAssertEqual(cyber.beatBonusEnergy, 0.10, accuracy: 0.0001)
+        let night = GameTheme.night.modifier
+        XCTAssertEqual(night.speedScale, 1.08, accuracy: 0.0001)
+        XCTAssertTrue(night.hasBeatBonus)
+        XCTAssertEqual(night.beatBonusEnergy, 0.10, accuracy: 0.0001)
+        XCTAssertEqual(night.flightPickupValueScale, 1.20, accuracy: 0.0001)
+        XCTAssertTrue(night.isSpotlightNight)
 
         let rain = GameTheme.rain.modifier
         XCTAssertEqual(rain.gravityScale, 0.94, accuracy: 0.0001)
@@ -25,21 +28,11 @@ final class RunModifiersTests: XCTestCase {
         XCTAssertTrue(rain.hasWindCycles)
         XCTAssertEqual(rain.windSpeedAmplitude, 0.12, accuracy: 0.0001)
 
-        let aurora = GameTheme.aurora.modifier
-        XCTAssertEqual(aurora.speedScale, 0.92, accuracy: 0.0001)
-        XCTAssertEqual(aurora.salaryMultiplier, 0.85, accuracy: 0.0001)
-        XCTAssertTrue(aurora.hasOneTimeShield)
-
-        let crimson = GameTheme.crimson.modifier
-        XCTAssertEqual(crimson.speedScale, 1.14, accuracy: 0.0001)
-        XCTAssertEqual(crimson.collapseBombWeightScale, 1.35, accuracy: 0.0001)
-        XCTAssertEqual(crimson.smashEnergyRefund, 0.20, accuracy: 0.0001)
-        XCTAssertEqual(crimson.salaryMultiplier, 1.35, accuracy: 0.0001)
-
-        let abyss = GameTheme.abyss.modifier
-        XCTAssertTrue(abyss.isSpotlightNight)
-        XCTAssertEqual(abyss.flightPickupValueScale, 2.0, accuracy: 0.0001)
-        XCTAssertEqual(abyss.salaryMultiplier, 1.20, accuracy: 0.0001)
+        let snow = GameTheme.snow.modifier
+        XCTAssertEqual(snow.fallSpeedScale, 0.90, accuracy: 0.0001)
+        XCTAssertEqual(snow.gravityScale, 0.95, accuracy: 0.0001)
+        XCTAssertEqual(snow.flightPickupValueScale, 1.20, accuracy: 0.0001)
+        XCTAssertEqual(snow.salaryMultiplier, 1.20, accuracy: 0.0001)
 
         for theme in GameTheme.allCases {
             XCTAssertTrue(theme.isUnlockedForPlay, "\(theme) should be unlocked for preview")
@@ -50,7 +43,7 @@ final class RunModifiersTests: XCTestCase {
     func testSafetyClampsForOutOfRangeValues() {
         let tooLow = RunModifiers(
             city: .beijing,
-            theme: .classic,
+            theme: .day,
             speedScale: 0.1,
             gravityScale: 0.1,
             fallSpeedScale: 0.1,
@@ -95,7 +88,7 @@ final class RunModifiersTests: XCTestCase {
 
         let tooHigh = RunModifiers(
             city: .beijing,
-            theme: .classic,
+            theme: .day,
             speedScale: 9.0,
             gravityScale: 9.0,
             fallSpeedScale: 9.0,
@@ -169,26 +162,30 @@ final class RunModifiersTests: XCTestCase {
     }
 
     func testRepresentativeCityThemeCompositions() {
-        let laCrimson = RunModifiers.combine(city: .losAngeles, theme: .crimson)
-        XCTAssertEqual(laCrimson.speedScale, 1.05 * 1.14, accuracy: 0.0001)
-        XCTAssertEqual(laCrimson.weights.bomb, 1.25 * 1.35, accuracy: 0.0001)
-        XCTAssertEqual(laCrimson.weights.crane, 1.30, accuracy: 0.0001)
-        XCTAssertEqual(laCrimson.smashEnergyRefund, 0.20, accuracy: 0.0001)
-        XCTAssertEqual(laCrimson.salaryMultiplier, 1.35, accuracy: 0.0001)
+        let laSunny = RunModifiers.combine(city: .losAngeles, theme: .sunny)
+        XCTAssertEqual(laSunny.speedScale, 1.05, accuracy: 0.0001)
+        XCTAssertEqual(laSunny.energyGainScale, 1.25, accuracy: 0.0001)
+        XCTAssertEqual(laSunny.weights.bomb, 1.25, accuracy: 0.0001)
+        XCTAssertEqual(laSunny.weights.crane, 1.30, accuracy: 0.0001)
 
-        let bkkDusk = RunModifiers.combine(city: .bangkok, theme: .dusk)
-        XCTAssertEqual(bkkDusk.energyGainScale, 1.10 * 1.30, accuracy: 0.0001)
-        XCTAssertEqual(bkkDusk.comboDecayScale, 1.15, accuracy: 0.0001)
-        XCTAssertEqual(bkkDusk.overheadRateScale, 1.45, accuracy: 0.0001)
-        XCTAssertEqual(bkkDusk.weights.crane, 1.25, accuracy: 0.0001)
+        let bkkNight = RunModifiers.combine(city: .bangkok, theme: .night)
+        XCTAssertEqual(bkkNight.speedScale, 1.08, accuracy: 0.0001)
+        XCTAssertEqual(bkkNight.energyGainScale, 1.10, accuracy: 0.0001)
+        XCTAssertEqual(bkkNight.overheadRateScale, 1.45, accuracy: 0.0001)
+        XCTAssertEqual(bkkNight.weights.crane, 1.25, accuracy: 0.0001)
+        XCTAssertTrue(bkkNight.isSpotlightNight)
+        XCTAssertTrue(bkkNight.hasBeatBonus)
+        XCTAssertEqual(bkkNight.flightPickupValueScale, 1.20, accuracy: 0.0001)
 
-        let nycAbyss = RunModifiers.combine(city: .newYork, theme: .abyss)
-        XCTAssertTrue(nycAbyss.isSpotlightNight)
-        XCTAssertEqual(nycAbyss.flightPickupValueScale, 2.0, accuracy: 0.0001)
-        XCTAssertEqual(nycAbyss.perfectEdgeWindowScale, 1.15, accuracy: 0.0001)
-        XCTAssertEqual(nycAbyss.weights.billboard, 1.35, accuracy: 0.0001)
-        XCTAssertEqual(nycAbyss.weights.collapse, 1.30, accuracy: 0.0001)
-        XCTAssertEqual(nycAbyss.weights.gapHeightBias, 1.25, accuracy: 0.0001)
+        let nycSnow = RunModifiers.combine(city: .newYork, theme: .snow)
+        XCTAssertEqual(nycSnow.fallSpeedScale, 0.90, accuracy: 0.0001)
+        XCTAssertEqual(nycSnow.gravityScale, 0.95, accuracy: 0.0001)
+        XCTAssertEqual(nycSnow.flightPickupValueScale, 1.20, accuracy: 0.0001)
+        XCTAssertEqual(nycSnow.salaryMultiplier, 1.20, accuracy: 0.0001)
+        XCTAssertEqual(nycSnow.perfectEdgeWindowScale, 1.15, accuracy: 0.0001)
+        XCTAssertEqual(nycSnow.weights.billboard, 1.35, accuracy: 0.0001)
+        XCTAssertEqual(nycSnow.weights.collapse, 1.30, accuracy: 0.0001)
+        XCTAssertEqual(nycSnow.weights.gapHeightBias, 1.25, accuracy: 0.0001)
 
         let londonRain = RunModifiers.combine(city: .london, theme: .rain)
         XCTAssertEqual(londonRain.fallSpeedScale, 0.88, accuracy: 0.0001)
@@ -196,14 +193,17 @@ final class RunModifiersTests: XCTestCase {
         XCTAssertTrue(londonRain.hasWindCycles)
         XCTAssertEqual(londonRain.windSpeedAmplitude, 0.12, accuracy: 0.0001)
 
-        let shCyber = RunModifiers.combine(city: .shanghai, theme: .cyber)
-        XCTAssertTrue(shCyber.hasBeatBonus)
-        XCTAssertEqual(shCyber.beatBonusEnergy, 0.10, accuracy: 0.0001)
-        XCTAssertEqual(shCyber.weights.hallway, 1.60, accuracy: 0.0001)
+        // London (0.88) + Snow (0.90) = 0.792, clamped to safety bound 0.82.
+        let londonSnow = RunModifiers.combine(city: .london, theme: .snow)
+        XCTAssertEqual(londonSnow.fallSpeedScale, 0.82, accuracy: 0.0001)
 
-        let bcnAurora = RunModifiers.combine(city: .barcelona, theme: .aurora)
-        XCTAssertTrue(bcnAurora.hasOneTimeShield)
-        XCTAssertEqual(bcnAurora.speedScale, 0.92, accuracy: 0.0001)
-        XCTAssertEqual(bcnAurora.weights.shortRoofBias, 1.50, accuracy: 0.0001)
+        let shNight = RunModifiers.combine(city: .shanghai, theme: .night)
+        XCTAssertTrue(shNight.hasBeatBonus)
+        XCTAssertEqual(shNight.beatBonusEnergy, 0.10, accuracy: 0.0001)
+        XCTAssertEqual(shNight.weights.hallway, 1.60, accuracy: 0.0001)
+
+        let bcnSunny = RunModifiers.combine(city: .barcelona, theme: .sunny)
+        XCTAssertEqual(bcnSunny.energyGainScale, 1.25, accuracy: 0.0001)
+        XCTAssertEqual(bcnSunny.weights.shortRoofBias, 1.50, accuracy: 0.0001)
     }
 }

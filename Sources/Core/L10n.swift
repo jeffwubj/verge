@@ -798,13 +798,11 @@ public enum L10n {
 
     public static func themeLabel(for theme: GameTheme) -> String {
         switch theme {
-        case .classic: return pick(zh: "阴天早八", ja: "曇りの朝8時", ko: "흐린 아침 8시", en: "MORNING", fr: "MATIN", es: "MAÑANA")
-        case .dusk: return pick(zh: "晚六点下班", ja: "18時の退社", ko: "오후 6시 퇴근", en: "6:00 PM", fr: "18 H", es: "18:00")
-        case .cyber: return pick(zh: "深夜通宵", ja: "深夜の残業", ko: "심야 야근", en: "OVERTIME", fr: "HEURES SUP'", es: "HORAS EXTRA")
-        case .rain: return pick(zh: "台风通勤", ja: "台風の通勤", ko: "태풍 출근", en: "TYPHOON", fr: "TYPHON", es: "TIFÓN")
-        case .aurora: return pick(zh: "带薪休假", ja: "有給休暇", ko: "유급 휴가", en: "PTO DAY", fr: "CONGÉ PAYÉ", es: "DÍA LIBRE")
-        case .crimson: return pick(zh: "DDL 警报", ja: "締切アラート", ko: "마감 경보", en: "DEADLINE", fr: "ÉCHÉANCE", es: "FECHA LÍMITE")
-        case .abyss: return pick(zh: "凌晨三点", ja: "午前3時", ko: "새벽 3시", en: "3:00 AM", fr: "3 H", es: "3:00")
+        case .sunny: return pick(zh: "晴天", ja: "晴れ", ko: "맑음", en: "SUNNY", fr: "SOLEIL", es: "SOLEADO")
+        case .day: return pick(zh: "白天", ja: "昼", ko: "낮", en: "DAY", fr: "JOUR", es: "DÍA")
+        case .night: return pick(zh: "晚上", ja: "夜", ko: "밤", en: "NIGHT", fr: "NUIT", es: "NOCHE")
+        case .rain: return pick(zh: "雨", ja: "雨", ko: "비", en: "RAIN", fr: "PLUIE", es: "LLUVIA")
+        case .snow: return pick(zh: "雪", ja: "雪", ko: "눈", en: "SNOW", fr: "NEIGE", es: "NIEVE")
         }
     }
 
@@ -814,20 +812,16 @@ public enum L10n {
 
     public static func themeEffectLabel(for theme: GameTheme) -> String {
         switch theme {
-        case .classic:
+        case .sunny:
+            return pick(zh: "充能+25% · 轻松起飞", ja: "充電+25% · 爽快ダッシュ", ko: "충전+25% · 가벼운 대시", en: "+25% energy · easy dash", fr: "+25 % énergie · élan facile", es: "+25 % energía · impulso ágil")
+        case .day:
             return pick(zh: "标准平衡", ja: "標準バランス", ko: "표준 밸런스", en: "Balanced baseline", fr: "Équilibre standard", es: "Equilibrio base")
-        case .dusk:
-            return pick(zh: "充能+30% · 连击衰减更快", ja: "充電+30% · コンボ減衰早", ko: "충전+30% · 콤보 빠른 감쇠", en: "+30% energy · faster combo", fr: "+30 % énergie · combo vif", es: "+30 % energía · combo ágil")
-        case .cyber:
-            return pick(zh: "速度+6% · 踩点回能", ja: "速度+6% · ビート充電", ko: "속도+6% · 비트 충전", en: "+6% speed · beat energy", fr: "+6 % vitesse · rythme +", es: "+6 % veloc. · pulso +")
+        case .night:
+            return pick(zh: "速度+8% · 踩点回能 · 探照夜航", ja: "速度+8% · ビート充電 · 夜灯", ko: "속도+8% · 비트 충전 · 야간 조명", en: "+8% speed · beat · spotlight", fr: "+8 % vitesse · rythme · phare", es: "+8 % veloc. · pulso · foco")
         case .rain:
             return pick(zh: "低重力阵风 · 薪水+15%", ja: "低重力と突風 · 給料+15%", ko: "저중력 돌풍 · 급여+15%", en: "Wind gusts · +15% pay", fr: "Rafales · +15 % paie", es: "Ráfagas · +15 % sueldo")
-        case .aurora:
-            return pick(zh: "降速8% · 一次性护盾", ja: "速度-8% · 1回シールド", ko: "속도-8% · 1회 보호막", en: "-8% speed · 1x shield", fr: "-8 % vitesse · bouclier", es: "-8 % veloc. · escudo")
-        case .crimson:
-            return pick(zh: "速度+14% · 破障回能 · 薪水+35%", ja: "速度+14% · 破壊充電 · +35%", ko: "속도+14% · 파괴 충전 · +35%", en: "+14% speed · +35% pay", fr: "+14 % vitesse · +35 % paie", es: "+14 % veloc. · +35 % pago")
-        case .abyss:
-            return pick(zh: "探照夜航 · 飞币×2 · 薪水+20%", ja: "暗闇ライト · 飛コイン×2", ko: "야간 조명 · 비행 코인×2", en: "Spotlight · 2x air coins", fr: "Projecteur · pièces ×2", es: "Foco · monedas ×2")
+        case .snow:
+            return pick(zh: "缓落+10% · 飞币+20% · 薪水+20%", ja: "緩降下 · 飛コイン+20% · 給料+20%", ko: "완만한 낙하 · 비행+20% · 급여+20%", en: "Soft fall · +20% coins & pay", fr: "Chute douce · +20 % pièces/paie", es: "Caída suave · +20 % monedas/pago")
         }
     }
 

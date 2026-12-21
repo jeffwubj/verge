@@ -50,15 +50,15 @@ final class CityProfileTests: XCTestCase {
             .barcelona: 4, .newDelhi: 4
         ]
         let expectedThemes: [GameCity: GameTheme] = [
-            .beijing: .classic,
-            .shanghai: .cyber,
-            .newYork: .dusk,
-            .losAngeles: .dusk,
+            .beijing: .day,
+            .shanghai: .night,
+            .newYork: .sunny,
+            .losAngeles: .sunny,
             .sanFrancisco: .rain,
             .london: .rain,
-            .barcelona: .aurora,
-            .newDelhi: .dusk,
-            .bangkok: .crimson
+            .barcelona: .sunny,
+            .newDelhi: .sunny,
+            .bangkok: .night
         ]
         let expectedCodes: [GameCity: String] = [
             .beijing: "BJ", .shanghai: "SH", .newYork: "NYC",

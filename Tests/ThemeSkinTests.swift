@@ -2,24 +2,38 @@ import XCTest
 @testable import Verge
 
 final class ThemeSkinTests: XCTestCase {
-    func testAllSevenGameThemesHaveNamesAndExpectedRequiredLevels() {
-        XCTAssertEqual(GameTheme.allCases.count, 7)
-
-        let expectedLevels: [GameTheme: Int] = [
-            .classic: 1,
-            .dusk: 1,
-            .cyber: 1,
-            .rain: 1,
-            .aurora: 2,
-            .crimson: 3,
-            .abyss: 4
-        ]
+    func testAllFiveGameThemesHaveNamesAndExpectedRequiredLevels() {
+        XCTAssertEqual(GameTheme.allCases, [.sunny, .day, .night, .rain, .snow])
+        XCTAssertEqual(GameTheme.allCases.count, 5)
 
         for theme in GameTheme.allCases {
             XCTAssertFalse(theme.palette.displayName.isEmpty, "\(theme) displayName should not be empty")
             XCTAssertFalse(theme.palette.shortName.isEmpty, "\(theme) shortName should not be empty")
-            XCTAssertEqual(theme.requiredLevel, expectedLevels[theme], "Unexpected requiredLevel for \(theme)")
+            XCTAssertEqual(theme.requiredLevel, 1, "Unexpected requiredLevel for \(theme)")
+            XCTAssertTrue(theme.isUnlockedForPlay, "\(theme) should be unlocked for play")
         }
+
+        XCTAssertEqual(GameTheme.snow.palette.weatherKind, .snow)
+        XCTAssertEqual(GameTheme.rain.palette.weatherKind, .rain)
+        XCTAssertEqual(GameTheme.night.palette.weatherKind, .neon)
+        XCTAssertTrue(GameTheme.night.palette.scanlines)
+        XCTAssertFalse(GameTheme.sunny.palette.scanlines)
+        XCTAssertFalse(GameTheme.day.palette.scanlines)
+        XCTAssertFalse(GameTheme.rain.palette.scanlines)
+        XCTAssertFalse(GameTheme.snow.palette.scanlines)
+
+        // Unknown raw values default to .day.
+        let key = "verge.selectedTheme"
+        let previous = UserDefaults.standard.string(forKey: key)
+        defer {
+            if let previous {
+                UserDefaults.standard.set(previous, forKey: key)
+            } else {
+                UserDefaults.standard.removeObject(forKey: key)
+            }
+        }
+        UserDefaults.standard.set("legacy_unknown", forKey: key)
+        XCTAssertEqual(GameTheme.loadSaved(), .day)
     }
 
     func testAllFiveTrailSkinsHaveMonotonicRequiredLevelsAndUnlockLogic() {

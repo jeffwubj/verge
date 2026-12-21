@@ -136,7 +136,7 @@ public final class PlayerController {
     public private(set) var outfitStage: Int = 0
     public private(set) var shedInvulnTimer: TimeInterval = 0
     /// Run-wide city/theme modifiers. Defaults to identity (`1.0` scales, all flags `false`).
-    public var modifiers: RunModifiers = RunModifiers(city: .beijing, theme: .classic)
+    public var modifiers: RunModifiers = RunModifiers(city: .beijing, theme: .day)
     /// Optional typhoon wind horizontal speed bias applied by `GameScene`, clamped to `-0.18...0.18`.
     public var windSpeedBias: CGFloat = 0 {
         didSet {

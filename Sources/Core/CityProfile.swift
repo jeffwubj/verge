@@ -82,15 +82,15 @@ public enum GameCity: String, CaseIterable, Identifiable, Sendable {
 
     public var recommendedTheme: GameTheme {
         switch self {
-        case .beijing: return .classic
-        case .shanghai: return .cyber
-        case .newYork: return .dusk
-        case .losAngeles: return .dusk
+        case .beijing: return .day
+        case .shanghai: return .night
+        case .newYork: return .sunny
+        case .losAngeles: return .sunny
         case .sanFrancisco: return .rain
         case .london: return .rain
-        case .barcelona: return .aurora
-        case .newDelhi: return .dusk
-        case .bangkok: return .crimson
+        case .barcelona: return .sunny
+        case .newDelhi: return .sunny
+        case .bangkok: return .night
         }
     }
 

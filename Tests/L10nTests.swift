@@ -101,4 +101,22 @@ final class L10nTests: XCTestCase {
             XCTAssertFalse(L10n.usesIdeographicTitle, "\(language)")
         }
     }
+
+    func testFiveThemeLabelsInAllSixLanguages() {
+        let expected: [AppLanguage: [GameTheme: String]] = [
+            .zh: [.sunny: "晴天", .day: "白天", .night: "晚上", .rain: "雨", .snow: "雪"],
+            .ja: [.sunny: "晴れ", .day: "昼", .night: "夜", .rain: "雨", .snow: "雪"],
+            .ko: [.sunny: "맑음", .day: "낮", .night: "밤", .rain: "비", .snow: "눈"],
+            .en: [.sunny: "SUNNY", .day: "DAY", .night: "NIGHT", .rain: "RAIN", .snow: "SNOW"],
+            .fr: [.sunny: "SOLEIL", .day: "JOUR", .night: "NUIT", .rain: "PLUIE", .snow: "NEIGE"],
+            .es: [.sunny: "SOLEADO", .day: "DÍA", .night: "NOCHE", .rain: "LLUVIA", .snow: "NIEVE"]
+        ]
+        for (language, labels) in expected {
+            L10n.preferredLanguage = language
+            for theme in GameTheme.allCases {
+                XCTAssertEqual(L10n.themeLabel(for: theme), labels[theme], "\(language) \(theme)")
+                XCTAssertFalse(L10n.themeEffectLabel(for: theme).isEmpty, "\(language) \(theme) effect")
+            }
+        }
+    }
 }

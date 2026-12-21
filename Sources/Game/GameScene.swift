@@ -23,7 +23,7 @@ public final class GameScene: SKScene {
     private let playerNode = PlayerNode()
     private let flashOverlay = SKSpriteNode(color: .white, size: CGSize(width: 1200, height: 600))
     private let spotlightOverlay = SKSpriteNode()
-    private var activeModifiers = RunModifiers.combine(city: .beijing, theme: .classic)
+    private var activeModifiers = RunModifiers.combine(city: .beijing, theme: .day)
     private var windCycleElapsed: TimeInterval = 0
     private var currentWindDirection: Int = 0
     private var currentWindFactor: CGFloat = 0

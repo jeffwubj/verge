@@ -550,7 +550,7 @@ final class PlayerControllerTests: XCTestCase {
         baseline.advance(dt: dt, input: PlayerInput(), solidRects: [floor], isNearTakeoffEdge: false)
 
         let fast = PlayerController(startPosition: start)
-        fast.modifiers = RunModifiers(city: .losAngeles, theme: .crimson, speedScale: 1.18)
+        fast.modifiers = RunModifiers(city: .losAngeles, theme: .night, speedScale: 1.18)
         fast.reset(at: start)
         fast.windSpeedBias = 0.99
         XCTAssertEqual(fast.windSpeedBias, 0.18, accuracy: 0.0001)
@@ -570,7 +570,7 @@ final class PlayerControllerTests: XCTestCase {
 
         let normal = PlayerController(startPosition: start)
         let london = PlayerController(startPosition: start)
-        london.modifiers = RunModifiers(city: .london, theme: .classic, fallSpeedScale: 0.88)
+        london.modifiers = RunModifiers(city: .london, theme: .day, fallSpeedScale: 0.88)
         london.reset(at: start)
 
         for _ in 0..<60 {
@@ -611,7 +611,7 @@ final class PlayerControllerTests: XCTestCase {
 
         let normal = PlayerController(startPosition: start)
         let boosted = PlayerController(startPosition: start)
-        boosted.modifiers = RunModifiers(city: .bangkok, theme: .crimson, energyGainScale: 1.40, smashEnergyRefund: 0.20)
+        boosted.modifiers = RunModifiers(city: .bangkok, theme: .night, energyGainScale: 1.40, smashEnergyRefund: 0.20)
         boosted.reset(at: start)
 
         normal.advance(dt: dt, input: PlayerInput(), solidRects: [floor], isNearTakeoffEdge: false)
@@ -638,7 +638,7 @@ final class PlayerControllerTests: XCTestCase {
 
     func testOneTimeShieldSavesFromAbyssFallThenExpires() {
         let controller = PlayerController(startPosition: CGPoint(x: 0, y: 0))
-        controller.modifiers = RunModifiers(city: .beijing, theme: .aurora, hasOneTimeShield: true)
+        controller.modifiers = RunModifiers(city: .beijing, theme: .snow, hasOneTimeShield: true)
         controller.reset(at: CGPoint(x: 0, y: 0))
         XCTAssertEqual(controller.shieldCharges, 1)
 
@@ -683,7 +683,7 @@ final class PlayerControllerTests: XCTestCase {
         let wall = CGRect(x: 20, y: 0, width: 80, height: 220)
         let start = CGPoint(x: 0, y: floor.maxY + GameConfig.playerHeight * 0.5)
         let controller = PlayerController(startPosition: start)
-        controller.modifiers = RunModifiers(city: .beijing, theme: .aurora, hasOneTimeShield: true)
+        controller.modifiers = RunModifiers(city: .beijing, theme: .snow, hasOneTimeShield: true)
         controller.reset(at: start)
         XCTAssertEqual(controller.shieldCharges, 1)
 

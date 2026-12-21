@@ -71,7 +71,7 @@ final class MissionStoreTests: XCTestCase {
             perfectJumps: MissionKind.perfectJumpsInRun.defaultTarget,
             slides: 0,
             dashes: 0,
-            theme: .classic
+            theme: .day
         )
 
         let smashMission = try XCTUnwrap(store.activeMissions.first { $0.kind == .dashSmashes })
@@ -101,13 +101,13 @@ final class MissionStoreTests: XCTestCase {
             perfectJumps: MissionKind.perfectJumpsInRun.defaultTarget,
             slides: MissionKind.slidesUnderOverhead.defaultTarget,
             dashes: 0,
-            theme: .classic
+            theme: .day
         )
 
         let rainMission = try XCTUnwrap(store.activeMissions.first { $0.kind == .rainCombo })
         XCTAssertEqual(rainMission.current, 0)
 
-        for nonRainTheme in [GameTheme.classic, .dusk, .cyber, .aurora, .crimson, .abyss] {
+        for nonRainTheme in [GameTheme.sunny, .day, .night, .snow] {
             store.recordRunUpdate(distanceMeters: 30, combo: 4, theme: nonRainTheme)
             let unchanged = try XCTUnwrap(store.activeMissions.first { $0.id == rainMission.id })
             XCTAssertEqual(unchanged.current, 0, "Expected \(nonRainTheme) not to advance rainCombo")
@@ -137,7 +137,7 @@ final class MissionStoreTests: XCTestCase {
             perfectJumps: initialPerfect.target,
             slides: 2,
             dashes: 1,
-            theme: .classic
+            theme: .day
         )
 
         XCTAssertEqual(store.totalDistanceMeters, 180)
@@ -155,7 +155,7 @@ final class MissionStoreTests: XCTestCase {
             perfectJumps: 0,
             slides: 0,
             dashes: 0,
-            theme: .dusk
+            theme: .sunny
         )
         XCTAssertEqual(store.totalDistanceMeters, 400)
     }
@@ -163,14 +163,14 @@ final class MissionStoreTests: XCTestCase {
     func testPersistenceReloadAcrossTwoInstances() throws {
         let first = MissionStore(defaults: defaults)
         first.recordPerfectJump(count: MissionKind.perfectJumpsInRun.defaultTarget)
-        first.recordRunUpdate(distanceMeters: 120, combo: 2, theme: .classic)
+        first.recordRunUpdate(distanceMeters: 120, combo: 2, theme: .day)
         first.finishRun(
             distanceMeters: 120,
             maxCombo: 2,
             perfectJumps: MissionKind.perfectJumpsInRun.defaultTarget,
             slides: 0,
             dashes: 0,
-            theme: .classic
+            theme: .day
         )
 
         let second = MissionStore(defaults: defaults)
@@ -190,7 +190,7 @@ final class MissionStoreTests: XCTestCase {
             perfectJumps: MissionKind.perfectJumpsInRun.defaultTarget,
             slides: 0,
             dashes: 0,
-            theme: .classic
+            theme: .day
         )
 
         XCTAssertGreaterThan(store.totalXP, 0)

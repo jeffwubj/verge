@@ -542,7 +542,7 @@ public final class ParallaxBackground: SKNode {
         let farHazeTex = Self.makeVerticalGradientTexture(
             size: CGSize(width: 8, height: 128),
             topColor: palette.farFog.withAlphaComponent(0.0),
-            bottomColor: palette.farFog.withAlphaComponent(palette.weatherKind == .ash ? 0.28 : 0.34)
+            bottomColor: palette.farFog.withAlphaComponent((palette.weatherKind == .ash || palette.weatherKind == .snow) ? 0.28 : 0.34)
         )
         farHazeSprite.texture = farHazeTex
 

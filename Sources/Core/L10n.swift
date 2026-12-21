@@ -756,7 +756,7 @@ public enum L10n {
     // MARK: - Epitaphs
 
     public static var bossLockWarning: String {
-        pick(zh: "老板锁定了你", ja: "部長に狙われた", ko: "상사가 당신을 조준합니다", en: "BOSS LOCK", fr: "LE PATRON VOUS VISE", es: "EL JEFE TE APUNTA")
+        pick(zh: "老板出手后下滑躲避", ja: "投げたら下にスライド", ko: "던지면 아래로 슬라이드", en: "BOSS · SLIDE AFTER THROW", fr: "PATRON · GLISSE APRÈS LE LANCER", es: "JEFE · DESLIZA TRAS EL LANZAMIENTO")
     }
 
     public static var epitaphBossFlavor: String {

@@ -526,32 +526,23 @@ public final class LevelBuilder {
                 case .waiting:
                     // Wait until the figure is on the visible roof. Starting 500pt before
                     // the chunk let the throw land while the boss was still off camera.
-                    if playerPosition.x > boss.bossNode.position.x - BossVisualMetrics.visibleAhead {
+                    // Lock once, allowing slower runners to reach the roof before impact.
+                    let lead = min(max(playerVelocityX, 0), BossState.leadSpeedLimit)
+                    let aimX = playerPosition.x + lead * CGFloat(BossState.windup + BossState.flight)
+                    if playerPosition.x > boss.bossNode.position.x - BossVisualMetrics.visibleAhead,
+                       aimX >= chunk.frame.minX + 24 {
                         boss.phase = .telegraphing
+                        // The bottom of the device clears a slide but clips a standing runner.
+                        boss.target = CGPoint(x: aimX, y: chunk.frame.maxY + GameConfig.slideHeight + 3 + boss.hitRect.height / 2)
+                        BossVisualBuilders.markTarget(boss.target, on: boss.bossNode)
                         boss.telegraphTimer = 0
                         BossVisualBuilders.showTelegraph(on: boss.bossNode, style: modifiers.city.bossStyle, theme: theme)
                         events.append(.bossTelegraph)
                     }
                 case .telegraphing:
                     boss.telegraphTimer += clampedDT
-                    if boss.telegraphTimer >= 0.65 {
-                        boss.projectilePosition = CGPoint(
-                            x: boss.bossNode.position.x + BossVisualMetrics.handOffset.x,
-                            y: boss.bossNode.position.y + BossVisualMetrics.handOffset.y
-                        )
-                        boss.previousProjectilePosition = boss.projectilePosition
-                        let distanceToRunner = abs(playerPosition.x - boss.projectilePosition.x)
-                        let flightTime = max(0.15, min(0.7, distanceToRunner / (abs(playerVelocityX) + 1_000)))
-                        boss.target = CGPoint(
-                            x: playerPosition.x + playerVelocityX * flightTime,
-                            y: playerPosition.y
-                        )
-                        let dx = boss.target.x - boss.projectilePosition.x
-                        let gravity: CGFloat = -900
-                        let vx = dx / flightTime
-                        let vy = (boss.target.y - boss.projectilePosition.y - 0.5 * gravity * flightTime * flightTime) / flightTime
-                        boss.velocity = CGVector(dx: vx, dy: vy)
-                        boss.projectileNode.position = boss.projectilePosition
+                    if boss.telegraphTimer + 1e-9 >= BossState.windup {
+                        boss.launch(runner: playerPosition)
                         BossVisualBuilders.playThrow(
                             bossNode: boss.bossNode,
                             projectileNode: boss.projectileNode,
@@ -562,28 +553,20 @@ public final class LevelBuilder {
                         events.append(.bossProjectileLaunched)
                     }
                 case .launched:
-                    boss.previousProjectilePosition = boss.projectilePosition
-                    boss.velocity.dy += -900 * CGFloat(clampedDT)
-                    boss.projectilePosition.x += boss.velocity.dx * CGFloat(clampedDT)
-                    boss.projectilePosition.y += boss.velocity.dy * CGFloat(clampedDT)
-                    boss.projectileNode.position = boss.projectilePosition
-                    let halfW = boss.hitRect.width * 0.5
-                    let halfH = boss.hitRect.height * 0.5
-                    let swept = CGRect(
-                        x: min(boss.previousProjectilePosition.x, boss.projectilePosition.x) - halfW,
-                        y: min(boss.previousProjectilePosition.y, boss.projectilePosition.y) - halfH,
-                        width: abs(boss.projectilePosition.x - boss.previousProjectilePosition.x) + halfW * 2,
-                        height: abs(boss.projectilePosition.y - boss.previousProjectilePosition.y) + halfH * 2
-                    )
-                    let passedTarget = (boss.velocity.dx < 0 && boss.projectilePosition.x < boss.target.x - 24) ||
-                        (boss.velocity.dx >= 0 && boss.projectilePosition.x > boss.target.x + 24)
-                    if playerRect.intersects(swept) {
+                    boss.advanceProjectile(dt: clampedDT)
+                    let arrived = boss.flightTimer + 1e-9 >= BossState.flight
+                    let hit = boss.intersectsRunner(at: playerPosition, sliding: isPlayerSliding)
+                    boss.previousRunner = playerPosition
+                    if hit || arrived {
+                        boss.bossNode.childNode(withName: BossVisualBuilders.NodeName.target)?.removeFromParent()
+                    }
+                    if hit {
                         // Hold the device at the contact point. The scene decides hit, smash, or
                         // parry in `resolveBossProjectileContact`, so the outcome is applied once
                         // and a returned device is never hidden before the parry starts.
                         boss.phase = .contact
                         events.append(.bossProjectileHit)
-                    } else if passedTarget || boss.projectilePosition.y < GameConfig.abyssY - 40 {
+                    } else if arrived {
                         boss.phase = .resolved
                         BossVisualBuilders.playImpact(at: boss.projectilePosition, in: foregroundLayer, style: modifiers.city.bossStyle, theme: theme, hit: false)
                         BossVisualBuilders.settleProjectile(boss.projectileNode)

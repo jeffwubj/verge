@@ -54,7 +54,7 @@ final class BossParryTests: XCTestCase {
         _ = builder.update(dt: 0, playerPosition: builder.startingPlayerPosition, playerVelocityX: 0, isPlayerDashing: false, cameraLeftX: 0, cameraRightX: 17_000)
         let chunk = try XCTUnwrap(builder.chunks.first { $0.type == .boss })
         let boss = try XCTUnwrap(chunk.bossState)
-        let stand = CGPoint(x: boss.bossNode.position.x - BossVisualMetrics.visibleAhead + 12, y: chunk.frame.maxY + GameConfig.playerHeight * 0.5)
+        let stand = CGPoint(x: boss.bossNode.position.x - 12, y: chunk.frame.maxY + GameConfig.playerHeight * 0.5)
         return Encounter(world: world, foreground: foreground, builder: builder, chunk: chunk, standPoint: stand)
     }
 
@@ -116,33 +116,6 @@ final class BossParryTests: XCTestCase {
         }
         XCTAssertTrue(missed)
         XCTAssertEqual(e.chunk.bossState?.phase, .resolved)
-        XCTAssertFalse(e.builder.resolveBossProjectileContact(.parried))
-    }
-
-    func testSlideAfterTheThrowIsAimedKeepsTheLegacyContactOutcome() throws {
-        let e = try makeEncounter()
-        // Stand still until the throw is aimed, then slide. The device was locked on the standing
-        // body, and the builder's collision rect has never shrunk for a slide, so this is a contact
-        // in Build 16 too. Parry support must not change that legacy outcome.
-        for _ in 0..<240 where e.chunk.bossState?.phase != .launched {
-            step(e, at: e.standPoint)
-        }
-        let low = CGPoint(x: e.standPoint.x, y: e.chunk.frame.maxY + GameConfig.slideHeight * 0.5)
-        var hits = 0
-        for _ in 0..<240 {
-            hits += step(e, at: low).filter { $0 == .bossProjectileHit }.count
-            if e.chunk.bossState?.phase == .contact || e.chunk.bossState?.phase == .resolved { break }
-        }
-        XCTAssertEqual(hits, 1, "a slide does not dodge a device locked on the standing body")
-        XCTAssertEqual(e.chunk.bossState?.phase, .contact)
-        // A slide is neither a dash nor flight, so the scene's decision is the legacy hit, once.
-        XCTAssertEqual(
-            BossParryRules.contact(parryEnabled: true, isDashing: false, isFlying: false, dashRemaining: 0),
-            .struck
-        )
-        XCTAssertTrue(e.builder.resolveBossProjectileContact(.struck))
-        XCTAssertEqual(e.chunk.bossState?.phase, .resolved)
-        XCTAssertFalse(e.builder.resolveBossProjectileContact(.struck))
         XCTAssertFalse(e.builder.resolveBossProjectileContact(.parried))
     }
 

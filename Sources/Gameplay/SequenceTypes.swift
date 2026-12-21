@@ -210,6 +210,12 @@ public struct BossState {
     /// `contact`: the device touched the runner and waits for the scene's hit/smash/parry decision.
     /// `returned`: the device was parried and is flying back to the boss.
     public enum Phase: Equatable { case waiting, telegraphing, launched, contact, returned, resolved }
+    static let windup: TimeInterval = 0.8
+    static let flight: TimeInterval = 0.5
+    static let leadSpeedLimit: CGFloat = 480
+    private static let gravity: CGFloat = 900
+    var flightTimer: TimeInterval = 0
+    var previousRunner: CGPoint = .zero
     public var phase: Phase
     public let bossNode: SKNode
     public let projectileNode: SKNode
@@ -224,6 +230,45 @@ public struct BossState {
         self.target = target; self.projectilePosition = projectileNode.position; self.velocity = .zero
         self.telegraphTimer = 0; self.previousProjectilePosition = projectileNode.position; self.hitRect = hitRect
         projectileNode.isHidden = true
+    }
+
+    mutating func launch(runner: CGPoint) {
+        previousRunner = runner
+        let duration = CGFloat(Self.flight)
+        velocity = CGVector(dx: (target.x - projectilePosition.x) / duration,
+                            dy: (target.y - projectilePosition.y) / duration + Self.gravity * duration / 2)
+    }
+
+    /// Integrate constant gravity exactly and stop at the marker, including vertical throws.
+    mutating func advanceProjectile(dt: TimeInterval) {
+        previousProjectilePosition = projectilePosition
+        let step = CGFloat(min(dt, Self.flight - flightTimer))
+        flightTimer += step
+        projectilePosition.x += velocity.dx * step
+        projectilePosition.y += (velocity.dy - Self.gravity * step / 2) * step
+        velocity.dy -= Self.gravity * step
+        projectileNode.position = projectilePosition
+    }
+
+    /// Test the two moving bodies in relative coordinates. A world-space swept box can
+    /// register a hit after the runner has already passed the device at a different height.
+    func intersectsRunner(at runner: CGPoint, sliding: Bool) -> Bool {
+        let height = sliding ? GameConfig.slideHeight : GameConfig.playerHeight
+        var entry: CGFloat = 0
+        var exit: CGFloat = 1
+        func overlaps(_ start: CGFloat, _ end: CGFloat, halfSize: CGFloat) -> Bool {
+            let delta = end - start
+            guard delta != 0 else { return abs(start) <= halfSize }
+            let a = (-halfSize - start) / delta
+            let b = (halfSize - start) / delta
+            entry = max(entry, min(a, b))
+            exit = min(exit, max(a, b))
+            return entry <= exit
+        }
+        return overlaps(previousProjectilePosition.x - previousRunner.x, projectilePosition.x - runner.x,
+                        halfSize: (hitRect.width + GameConfig.playerWidth) / 2)
+            && overlaps(previousProjectilePosition.y - previousRunner.y, projectilePosition.y - runner.y,
+                        halfSize: (hitRect.height + height) / 2)
     }
 }
 

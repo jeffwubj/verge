@@ -49,6 +49,7 @@ public enum BossVisualBuilders {
     public enum NodeName {
         public static let silhouette = "boss.silhouette"
         public static let angryGlow = "boss.angryGlow"
+        public static let target = "boss.target"
         public static let telegraphRing = "boss.telegraphRing"
         public static let ambient = "boss.ambient"
         public static let projectileSprite = "boss.projectile.sprite"
@@ -227,6 +228,25 @@ public enum BossVisualBuilders {
     }
 
     // MARK: Effects
+
+    /// Fixed roof brackets show where the throw ends, even after the runner passes it.
+    static func markTarget(_ target: CGPoint, on boss: SKNode) {
+        let path = CGMutablePath()
+        for side: CGFloat in [-1, 1] {
+            path.move(to: CGPoint(x: side * 8, y: -9))
+            path.addLine(to: CGPoint(x: side * 15, y: -9))
+            path.addLine(to: CGPoint(x: side * 15, y: 9))
+            path.addLine(to: CGPoint(x: side * 8, y: 9))
+        }
+        let marker = SKShapeNode(path: path)
+        marker.name = NodeName.target
+        marker.position = CGPoint(x: (target.x - boss.position.x) / boss.xScale,
+                                  y: (target.y - boss.position.y) / boss.yScale)
+        marker.strokeColor = .orange
+        marker.lineWidth = 3
+        marker.zPosition = 2
+        boss.addChild(marker)
+    }
 
     /// Telegraph: pulsing ring around the throwing hand plus a quick wind-up lean.
     public static func showTelegraph(on bossNode: SKNode, style: BossCityStyle, theme: ThemePalette) {

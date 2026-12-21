@@ -1414,7 +1414,6 @@ public final class GameScene: SKScene {
                 mediumHaptic.impactOccurred()
 
             case .bossTelegraph:
-                hud.triggerCallout(L10n.bossLockWarning, kind: .warning)
                 audio.playBombLaunch()
                 quake(0.025)
                 beginBossParryTelegraph()
@@ -1470,7 +1469,7 @@ public final class GameScene: SKScene {
 
     // MARK: - Boss Parry
 
-    /// Endless runs mark the boss throw as returnable. Daily keeps the legacy telegraph.
+    /// Endless runs mark the boss throw as returnable. Daily only prompts for a slide.
     private func beginBossParryTelegraph() {
         guard let boss = levelBuilder.activeBossState else { return }
         let parryEnabled = !hud.runMode.isDaily
@@ -1478,6 +1477,8 @@ public final class GameScene: SKScene {
         if parryEnabled {
             BossParryVisuals.showParryTelegraph(on: boss.bossNode, city: hud.selectedCity)
             hud.triggerCallout(BossParryCopy.telegraphCallout, kind: .surge)
+        } else {
+            hud.triggerCallout(L10n.bossLockWarning, kind: .warning)
         }
     }
 

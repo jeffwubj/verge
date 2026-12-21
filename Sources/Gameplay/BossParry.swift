@@ -440,7 +440,7 @@ enum BossParryVisuals {
 /// Player-facing parry strings. Kept with the boss feature rather than the shared string table.
 enum BossParryCopy {
     static var telegraphCallout: String {
-        L10n.pick(zh: "可反击！右滑冲刺打回去", ja: "打ち返せる！右スワイプでダッシュ", ko: "되쳐칠 수 있어! 오른쪽 스와이프 대시", en: "RETURNABLE! DASH RIGHT TO SEND IT BACK", fr: "RENVOYABLE ! DASH À DROITE", es: "¡DEVUÉLVELO! DASH A LA DERECHA")
+        L10n.pick(zh: "出手后下滑躲避 · 右滑反击", ja: "投げたら下にスライド・右で反撃", ko: "던지면 아래로 회피 · 오른쪽으로 반격", en: "SLIDE AFTER THROW · DASH TO RETURN", fr: "GLISSE APRÈS LE LANCER · DASH POUR RENVOYER", es: "DESLIZA TRAS EL LANZAMIENTO · DASH PARA DEVOLVER")
     }
 
     static var parryCallout: String {

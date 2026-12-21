@@ -38,10 +38,11 @@ public enum CitySceneBuilders {
     /// Traffic owns the road and vehicle contacts. All other variants dress the
     /// same city architecture, including legacy office and out-of-city fallbacks.
     static func buildRoof(
-        frame: CGRect, city: GameCity, style: ChunkVisualStyle, theme: ThemePalette, seed: Int
+        frame: CGRect, city: GameCity, style: ChunkVisualStyle, theme: ThemePalette, seed: Int,
+        fillTrafficExit: Bool = false
     ) -> BuiltChunkVisuals {
         if style == .trafficOverpass {
-            return buildTrafficJamOverpass(frame: frame, city: city, theme: theme, seed: seed)
+            return buildTrafficJamOverpass(frame: frame, city: city, theme: theme, seed: seed, fillExit: fillTrafficExit)
         }
 
         let facade = buildCityFacade(frame: frame, city: city, theme: theme, seed: seed)
@@ -376,7 +377,8 @@ public enum CitySceneBuilders {
         frame: CGRect,
         city: GameCity,
         theme: ThemePalette,
-        seed: Int
+        seed: Int,
+        fillExit: Bool = false
     ) -> BuiltChunkVisuals {
         var rng = LocalRNG(seed: seed ^ 0x5452_4146)
         let root = SKNode()
@@ -531,7 +533,13 @@ public enum CitySceneBuilders {
 
         while cursorX + 34 <= maxEndX {
             let remaining = maxEndX - cursorX
-            let spec = pickVehicleSpec(city: city, index: vehicleIndex, remaining: remaining, rng: &rng)
+            var spec = pickVehicleSpec(city: city, index: vehicleIndex, remaining: remaining, rng: &rng)
+            // Keep the last roof within 4pt of the takeoff marker. Reserve room for
+            // another 34pt car and its widest bumper gap, or finish with this one.
+            // Daily runs retain the original packing and contacts.
+            if fillExit, remaining - spec.width < 34 + 9 {
+                spec.width = remaining >= 34 * 2 + 9 ? remaining - (34 + 9) : remaining
+            }
             guard spec.width >= 30 else { break }
 
             let carVisualBottomY = roadTopY - 2
@@ -549,6 +557,7 @@ public enum CitySceneBuilders {
                 theme: theme,
                 rng: &rng
             )
+            vehicleNode.name = "trafficVehicle"
             vehicleNode.zPosition = 1.0
             root.addChild(vehicleNode)
             decor.append(vehicleNode)
@@ -3748,7 +3757,7 @@ public enum CitySceneBuilders {
 
     private struct VehicleSpec {
         let kind: VehicleKind
-        let width: CGFloat
+        var width: CGFloat
         let topOffsetFromMaxY: CGFloat
     }
 

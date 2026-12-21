@@ -251,8 +251,8 @@ extension LevelBuilder {
     // MARK: - Records
 
     /// Token describing the route actually built, used for cooldown and tests.
-    static func endlessBuiltToken(chunk: SequenceChunk, previous: SequenceChunk?, isTraffic: Bool) -> String {
-        if isTraffic { return "jam:J" }
+    static func endlessBuiltToken(chunk: SequenceChunk, previous: SequenceChunk?) -> String {
+        if chunk.isTrafficOverpass { return "jam:J" }
         var parts: [String] = []
         let drop = previous.map { $0.frame.maxY - chunk.frame.maxY } ?? 0
         let shape: String
@@ -276,10 +276,14 @@ extension LevelBuilder {
         return "\(shape):\(acts.isEmpty ? "R" : acts)"
     }
 
-    func recordEndlessChunk(_ chunk: SequenceChunk, previous: SequenceChunk?, isTraffic: Bool) {
+    func recordEndlessChunk(_ chunk: SequenceChunk, previous: SequenceChunk?) {
+        let isTraffic = chunk.isTrafficOverpass
+        if isTraffic {
+            endlessDirector?.recordTraffic(at: Int((chunk.frame.minX / 10).rounded()))
+        }
         let token: String
         if chunk.type == .roof || chunk.type == .hallway {
-            token = Self.endlessBuiltToken(chunk: chunk, previous: previous, isTraffic: isTraffic)
+            token = Self.endlessBuiltToken(chunk: chunk, previous: previous)
         } else {
             token = "special:\(chunk.type.rawValue)"
         }

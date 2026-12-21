@@ -296,7 +296,7 @@ public struct CityPacingProfile: Equatable, Sendable {
         .openRun: 1.0, .longRecovery: 0.6, .stepUpReward: 0.8, .singleHop: 1.0, .doubleHop: 0.9,
         .tripleHop: 0.6, .slideHop: 0.7, .hopSlide: 0.7, .singleBeam: 1.0, .doubleBeam: 0.6,
         .hutongHops: 0.4, .shortRoofHop: 0.6, .shortRoofBeam: 0.4, .shortRoofClean: 0.5,
-        .trafficJam: 0.0, .lowHallway: 0.7, .stepDownLanding: 0.7, .stairDrop: 0.4
+        .lowHallway: 0.7, .stepDownLanding: 0.7, .stairDrop: 0.4
     ]
 
     public static let profiles: [GameCity: CityPacingProfile] = {
@@ -308,7 +308,6 @@ public struct CityPacingProfile: Equatable, Sendable {
             traffic: Double
         ) -> CityPacingProfile {
             var w = baseWeights
-            // A zero base (traffic) still needs a floor so a city's boost can switch it on.
             for (pattern, mult) in boosts { w[pattern] = max(w[pattern] ?? 0.5, 0.8) * mult }
             return CityPacingProfile(city: city, weights: w, twoBeats: twoBeats, specialCadence: cadence, trafficAffinity: traffic)
         }
@@ -321,7 +320,7 @@ public struct CityPacingProfile: Equatable, Sendable {
             ], twoBeats: [(.singleHop, .stepUpReward), (.doubleHop, .singleBeam), (.stepUpReward, .doubleHop)], traffic: 0.18),
             // Low sets, car traffic and breakable rhythm.
             make(.losAngeles, [
-                .trafficJam: 1.0, .singleHop: 1.5, .doubleHop: 1.4, .hopSlide: 1.3, .stairDrop: 0.4
+                .singleHop: 1.5, .doubleHop: 1.4, .hopSlide: 1.3, .stairDrop: 0.4
             ], twoBeats: [(.singleHop, .singleHop), (.trafficJam, .singleBeam), (.doubleHop, .hopSlide)], traffic: 0.28),
             // Stair drops and reading the next landing.
             make(.sanFrancisco, [
@@ -341,7 +340,7 @@ public struct CityPacingProfile: Equatable, Sendable {
             ], twoBeats: [(.shortRoofHop, .shortRoofHop), (.shortRoofClean, .shortRoofBeam), (.shortRoofHop, .singleHop)], traffic: 0.10),
             // Hutong low obstacles, stay low, then run out.
             make(.beijing, [
-                .hutongHops: 3.0, .singleHop: 1.3, .doubleHop: 1.3, .trafficJam: 1.0, .slideHop: 1.2
+                .hutongHops: 3.0, .singleHop: 1.3, .doubleHop: 1.3, .slideHop: 1.2
             ], twoBeats: [(.hutongHops, .openRun), (.singleHop, .slideHop), (.trafficJam, .hutongHops)], traffic: 0.34),
             // Low shikumen slides opening onto wide roofs.
             make(.shanghai, [
@@ -349,7 +348,7 @@ public struct CityPacingProfile: Equatable, Sendable {
             ], twoBeats: [(.lowHallway, .openRun), (.slideHop, .stepUpReward), (.singleBeam, .openRun)], traffic: 0.12),
             // Traffic and beams alternating, market awnings.
             make(.bangkok, [
-                .trafficJam: 1.0, .singleBeam: 1.5, .doubleBeam: 1.4, .hopSlide: 1.3, .slideHop: 1.3
+                .singleBeam: 1.5, .doubleBeam: 1.4, .hopSlide: 1.3, .slideHop: 1.3
             ], twoBeats: [(.trafficJam, .singleBeam), (.singleBeam, .trafficJam), (.slideHop, .doubleBeam)], traffic: 0.36)
         ]
         for profile in list { table[profile.city] = profile }
@@ -421,6 +420,7 @@ public struct EndlessPatternDirector {
     private var twoBeatFollowUp: EndlessPattern?
     private var stairStepsRemaining = 0
     private var lastBoxMeters = 0
+    private var lastTrafficDistrict: Int?
     private var chunksSinceSpecial = 0
     private var chunksUntilSpecial: Int
     private var lastSpecial: SequenceType?
@@ -477,6 +477,17 @@ public struct EndlessPatternDirector {
 
     // MARK: Ordinary chunks
 
+    // Use the absolute district so the guarantee renews on each lap. The builder
+    // confirms the actual landing district only once vehicles have been placed.
+    func needsTraffic(at meters: Int) -> Bool {
+        CityDistrictCatalog.district(for: city, distanceMeters: meters).primaryStyle == .trafficOverpass
+            && lastTrafficDistrict != CityDistrictCatalog.districtIndex(for: meters)
+    }
+
+    mutating func recordTraffic(at meters: Int) {
+        lastTrafficDistrict = CityDistrictCatalog.districtIndex(for: meters)
+    }
+
     /// Plans the next ordinary chunk for the district at `distanceMeters`.
     public mutating func planNext(distanceMeters: Int) -> EndlessRoutePlan {
         districtIndex = max(0, distanceMeters / CityDistrictCatalog.metersPerDistrict) % 4
@@ -501,6 +512,13 @@ public struct EndlessPatternDirector {
         if let follow = twoBeatFollowUp {
             twoBeatFollowUp = nil
             return EndlessRoutePlan(pattern: follow, phase: .peak, districtIndex: districtIndex, isOpening: isOpening, isTwoBeatFollowUp: true, stepsRemaining: 0)
+        }
+
+        // Reserve the first free landing, including Bangkok just after the gallery.
+        // Leave the phase, box debt and any pending special intact for the next roof.
+        if needsTraffic(at: distanceMeters) {
+            return EndlessRoutePlan(pattern: .trafficJam, phase: .buildUp, districtIndex: districtIndex,
+                                    isOpening: isOpening, isTwoBeatFollowUp: false, stepsRemaining: 0)
         }
 
         let boxDue = distanceMeters - lastBoxMeters >= 82
@@ -604,7 +622,7 @@ public struct EndlessPatternDirector {
         phaseRemaining = 2
     }
 
-    /// Whether a traffic jam may replace an ordinary roof in this district.
+    /// District traffic affinity used for optional jams after the reserved landing.
     public func trafficChance(districtTrafficChance: Double) -> Double {
         min(0.65, max(districtTrafficChance, 0) * 0.6 + profile.trafficAffinity * (districtTrafficChance > 0.2 ? 1.0 : 0.35))
     }
@@ -670,6 +688,11 @@ public struct EndlessPatternDirector {
     }
 
     private func weight(for pattern: EndlessPattern, district: CityGameplayDistrict) -> Double {
+        if pattern == .trafficJam {
+            let area = CityDistrictCatalog.districts(for: city)[districtIndex]
+            let chance = trafficChance(districtTrafficChance: area.trafficChance)
+            return chance * (area.primaryStyle == .trafficOverpass ? 8 : 2)
+        }
         var w = profile.weights[pattern] ?? 0
         guard w > 0 else { return 0 }
         w *= CityPacingProfile.districtMultiplier(for: pattern, family: district.primaryPatternFamily)

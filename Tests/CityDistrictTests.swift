@@ -71,6 +71,35 @@ final class CityDistrictTests: XCTestCase {
         }
     }
 
+    func testAnnouncementsWaitForSceneryAndRevalidateAfterInterruptions() throws {
+        for city in GameCity.allCases {
+            var state = DistrictAnnouncements()
+            for i in 0...4 {
+                let meters = max(15, i * CityDistrictCatalog.metersPerDistrict)
+                let district = CityDistrictCatalog.district(for: city, distanceMeters: meters)
+                func update(place: Bool = true, traffic: Bool = false, busy: Bool = false) -> String? {
+                    state.update(dt: 0.1, meters: meters, district: district, placeVisible: place,
+                                 trafficVisible: traffic, busy: busy)
+                }
+                XCTAssertNil(update(place: false))
+                XCTAssertEqual(state.index, i)
+                XCTAssertEqual(state.remaining, 0)
+                XCTAssertNil(update(traffic: true, busy: true))
+                XCTAssertEqual(update(), district.nameKey)
+                XCTAssertNil(update())
+                XCTAssertEqual(update(traffic: true), district.trafficTitleKey)
+                XCTAssertNil(update(traffic: true))
+                XCTAssertNil(update())
+                if district.trafficTitleKey != nil { XCTAssertEqual(state.remaining, 0) }
+            }
+            let first = CityDistrictCatalog.district(for: city, distanceMeters: 0)
+            state = DistrictAnnouncements()
+            XCTAssertNil(state.update(dt: 0, meters: 0, district: first, placeVisible: true, trafficVisible: true, busy: false))
+            XCTAssertEqual(state.update(dt: 0, meters: 20, district: first, placeVisible: true, trafficVisible: true, busy: false),
+                           first.trafficTitleKey ?? first.nameKey)
+        }
+    }
+
     func testNegativeDistancesClampToDistrictZero() {
         for city in GameCity.allCases {
             let first = CityDistrictCatalog.districts(for: city)[0]
@@ -214,6 +243,62 @@ final class CityRoofTests: XCTestCase {
             }
         }
         XCTAssertEqual(seen, [.roof, .hallway, .collapse, .bomb, .leg, .boss])
+    }
+
+    func testEveryDistrictSignIsStaticAndScopedToItsRunnerBoundary() throws {
+        let world = SKNode()
+        for city in GameCity.allCases {
+            var scenery = DistrictScenery()
+            for index in 0...4 {
+                let x = CGFloat(index * 4000) + 104
+                let roof = frame.offsetBy(dx: x - frame.minX, dy: 0)
+                let district = CityDistrictCatalog.district(for: city, distanceMeters: index * 400)
+                let root = SKNode()
+                world.addChild(root)
+                let chunk = SequenceChunk(type: .roof, index: index, frame: roof, rootNode: root, solidRects: [roof],
+                                          takeoffEdge: TakeoffEdge(x: roof.maxX, y: roof.maxY, rewarded: false))
+                func observe(_ zone: Int) -> (place: Bool, traffic: Bool) {
+                    scenery.update(chunks: [chunk], city: city, startX: 104, index: zone, runnerX: x, view: roof)
+                }
+                XCTAssertFalse(observe(index + 1).place)
+                XCTAssertTrue(observe(index).place, district.nameKey)
+                XCTAssertFalse(observe(index).traffic)
+                XCTAssertEqual(root.children.count, 1)
+                let sign = try XCTUnwrap(root.children.first as? SKSpriteNode)
+                XCTAssertEqual(sign.name, district.nameKey)
+                XCTAssertTrue(sign.texture === DistrictScenery.makeSign(district)?.texture)
+                XCTAssertFalse(sign.hasActions())
+                XCTAssertNil(sign.physicsBody)
+                XCTAssertLessThan(sign.frame.maxY, roof.maxY - 8)
+                root.removeFromParent()
+                XCTAssertFalse(observe(index).place)
+            }
+        }
+    }
+
+    func testOnlyVisibleVehicleQueuesAheadInThisDistrictQualify() throws {
+        let world = SKNode()
+        for city in GameCity.allCases {
+            let district = try XCTUnwrap(CityDistrictCatalog.districts(for: city).first { $0.trafficTitleKey != nil })
+            let x = CGFloat(district.index * 4000) + 104
+            let roof = frame.offsetBy(dx: x - frame.minX, dy: 0)
+            let built = CitySceneBuilders.buildTrafficJamOverpass(frame: roof, city: city, theme: theme, seed: 7)
+            world.addChild(built.rootNode)
+            let chunk = SequenceChunk(type: .roof, index: 0, frame: roof, rootNode: built.rootNode, solidRects: built.solidRects,
+                                      isTrafficOverpass: true, takeoffEdge: TakeoffEdge(x: roof.maxX, y: roof.maxY, rewarded: false))
+            var scenery = DistrictScenery()
+            func traffic(_ view: CGRect, runner: CGFloat) -> Bool {
+                scenery.update(chunks: [chunk], city: city, startX: 104, index: district.index, runnerX: runner, view: view).traffic
+            }
+            XCTAssertFalse(traffic(roof.offsetBy(dx: -400, dy: 0), runner: x))
+            XCTAssertFalse(traffic(roof.offsetBy(dx: 0, dy: 400), runner: x))
+            XCTAssertFalse(traffic(roof, runner: roof.maxX))
+            XCTAssertFalse(traffic(built.solidRects[1], runner: x))
+            XCTAssertTrue(traffic(roof, runner: x))
+            XCTAssertFalse(scenery.update(chunks: [chunk], city: city, startX: 104, index: district.index + 1,
+                                          runnerX: x, view: roof).traffic)
+            built.rootNode.removeFromParent()
+        }
     }
 
     func testTrafficRetainsRoadAndVehicleContacts() {

@@ -284,6 +284,7 @@ public final class SequenceChunk {
     public let rootNode: SKNode
     public var solidRects: [CGRect]
     public let isCrane: Bool
+    public let isTrafficOverpass: Bool
     public var obstacles: [ObstacleInstance]
     public var collectibles: [RoofCollectible]
     public var windows: [WindowPane]
@@ -315,6 +316,7 @@ public final class SequenceChunk {
         rootNode: SKNode,
         solidRects: [CGRect],
         isCrane: Bool = false,
+        isTrafficOverpass: Bool = false,
         obstacles: [ObstacleInstance] = [],
         collectibles: [RoofCollectible] = [],
         windows: [WindowPane] = [],
@@ -339,6 +341,7 @@ public final class SequenceChunk {
         self.solidRects = solidRects
         self.baseSolidRects = solidRects
         self.isCrane = isCrane
+        self.isTrafficOverpass = isTrafficOverpass
         self.obstacles = obstacles
         self.collectibles = collectibles
         self.windows = windows

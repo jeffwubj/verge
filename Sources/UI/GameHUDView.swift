@@ -106,6 +106,18 @@ public struct GameHUDView: View {
                 }
             }
 
+            // Small recording dot in the bottom-leading corner: inside the safe area, clear of
+            // the Dynamic Island (leading edge in landscape) and the bottom-center surge gauge.
+            // Not hit-testable, so it never takes a tap or swipe meant for the game.
+            if hud.isHighlightRecording, hud.phase == .playing {
+                highlightRecordingIndicator
+                    .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottomLeading)
+                    .padding(.leading, 18)
+                    .padding(.bottom, 12)
+                    .allowsHitTesting(false)
+                    .transition(.opacity)
+            }
+
             // Pause modal card
             if hud.phase == .paused {
                 pauseOverlay
@@ -185,6 +197,27 @@ public struct GameHUDView: View {
         .shadow(color: cityAccent.opacity(0.28), radius: 8, x: 0, y: 2)
         .shadow(color: .black.opacity(0.28), radius: 4, x: 0, y: 1)
         .allowsHitTesting(false)
+    }
+
+    // MARK: - Highlight Recording Indicator
+
+    private var highlightRecordingIndicator: some View {
+        TimelineView(.animation(minimumInterval: 1.0 / 10.0)) { context in
+            let pulse = 0.55 + 0.45 * (0.5 + 0.5 * sin(context.date.timeIntervalSinceReferenceDate * 3.0))
+            HStack(spacing: 4) {
+                Circle()
+                    .fill(Color(red: 1.0, green: 0.27, blue: 0.25).opacity(pulse))
+                    .frame(width: 6, height: 6)
+                Text(L10n.highlightRecordingIndicator)
+                    .font(.system(size: 8.5, weight: .black, design: .rounded))
+                    .tracking(0.6)
+                    .foregroundStyle(.white.opacity(0.7))
+            }
+            .padding(.horizontal, 6)
+            .padding(.vertical, 3)
+            .background(Capsule().fill(.black.opacity(0.28)))
+        }
+        .accessibilityLabel(L10n.highlightRecordingIndicator)
     }
 
     // MARK: - Gesture Coach Cue

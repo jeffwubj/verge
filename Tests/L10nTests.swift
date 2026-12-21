@@ -91,6 +91,32 @@ final class L10nTests: XCTestCase {
         }
     }
 
+    func testHighlightStringsAreLocalizedInAllSixLanguages() {
+        var english: [String] = []
+        for language in AppLanguage.allCases where language != .system {
+            L10n.preferredLanguage = language
+            let strings = [
+                L10n.highlightTitle, L10n.highlightPreparing, L10n.highlightExporting, L10n.highlightSave,
+                L10n.highlightShareClip, L10n.highlightSaved, L10n.highlightSaveDenied, L10n.highlightSaveFailed,
+                L10n.highlightFailed, L10n.highlightSkippedLowStorage, L10n.highlightDeleteHint,
+                L10n.highlightRecordingIndicator, L10n.highlightToggle, L10n.highlightDuration(14)
+            ]
+            for string in strings {
+                XCTAssertFalse(string.isEmpty, "\(language)")
+            }
+            XCTAssertTrue(L10n.highlightDuration(14).contains("14"), "\(language)")
+            if language == .en {
+                english = strings
+            } else if !english.isEmpty {
+                // Every language translates the title and the save/skip copy; "REC" may stay shared.
+                XCTAssertNotEqual(strings[0], english[0], "\(language) title")
+                XCTAssertNotEqual(strings[9], english[9], "\(language) low storage")
+            }
+        }
+        L10n.preferredLanguage = .zh
+        XCTAssertEqual(L10n.highlightTitle, "精彩片段")
+    }
+
     func testIdeographicTitleLayoutCoversChineseJapaneseAndKorean() {
         for language in [AppLanguage.zh, .ja, .ko] {
             L10n.preferredLanguage = language

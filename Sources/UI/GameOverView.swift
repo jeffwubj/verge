@@ -7,6 +7,8 @@ public struct GameOverView: View {
     public let hud: HUDState
     public let onRestart: () -> Void
     public let onReturnToMenu: () -> Void
+    /// Saves the highlight clip to Photos. Nil hides the highlight area (previews).
+    public let onSaveHighlight: (() -> Void)?
 
     @State private var appeared = false
     @State private var systemShare: SystemShareItem?
@@ -14,11 +16,13 @@ public struct GameOverView: View {
     public init(
         hud: HUDState,
         onRestart: @escaping () -> Void,
-        onReturnToMenu: @escaping () -> Void
+        onReturnToMenu: @escaping () -> Void,
+        onSaveHighlight: (() -> Void)? = nil
     ) {
         self.hud = hud
         self.onRestart = onRestart
         self.onReturnToMenu = onReturnToMenu
+        self.onSaveHighlight = onSaveHighlight
     }
 
     private var palette: ThemePalette {
@@ -67,11 +71,13 @@ public struct GameOverView: View {
                     slideTipLine
                 }
                 footerRow
+                highlightArea
                 actionRow
             }
             .padding(.horizontal, 20)
             .padding(.vertical, 12)
             .frame(maxWidth: 600)
+            .animation(.spring(response: 0.3, dampingFraction: 0.82), value: hud.highlightCard)
             .background(
                 RoundedRectangle(cornerRadius: 22, style: .continuous)
                     .fill(.ultraThinMaterial)
@@ -343,6 +349,167 @@ public struct GameOverView: View {
         .background(RoundedRectangle(cornerRadius: 10, style: .continuous).fill(.white.opacity(0.05)))
     }
 
+    // MARK: - Highlight clip
+
+    /// Progress while the clip is chosen and exported, then a thumbnail with Save and Share.
+    @ViewBuilder
+    private var highlightArea: some View {
+        switch hud.highlightCard {
+        case .none:
+            EmptyView()
+        case .skippedLowStorage:
+            highlightStatusLine(icon: "externaldrive.badge.exclamationmark", text: L10n.highlightSkippedLowStorage)
+        case .preparing:
+            highlightProgressLine(text: L10n.highlightPreparing, progress: nil)
+        case .exporting(let progress):
+            highlightProgressLine(text: L10n.highlightExporting, progress: progress)
+        case .failed:
+            highlightStatusLine(icon: "video.slash", text: L10n.highlightFailed)
+        case .ready:
+            highlightReadyRow
+        }
+    }
+
+    private func highlightStatusLine(icon: String, text: String) -> some View {
+        HStack(spacing: 6) {
+            Image(systemName: icon)
+                .font(.system(size: 10, weight: .bold))
+            Text(text)
+                .font(.system(size: 10.5, weight: .semibold, design: .rounded))
+                .lineLimit(1)
+                .minimumScaleFactor(0.75)
+        }
+        .foregroundStyle(.white.opacity(0.62))
+        .frame(maxWidth: .infinity)
+        .padding(.vertical, 4)
+    }
+
+    private func highlightProgressLine(text: String, progress: Double?) -> some View {
+        HStack(spacing: 8) {
+            Image(systemName: "film.stack")
+                .font(.system(size: 10, weight: .bold))
+                .foregroundStyle(palette.accentColor)
+            Text(L10n.highlightTitle)
+                .font(.system(size: 10.5, weight: .black, design: .rounded))
+                .foregroundStyle(.white.opacity(0.9))
+            Text(text)
+                .font(.system(size: 10, weight: .semibold, design: .rounded))
+                .foregroundStyle(.white.opacity(0.62))
+                .lineLimit(1)
+            Spacer(minLength: 4)
+            if let progress {
+                ProgressView(value: min(max(progress, 0), 1))
+                    .progressViewStyle(.linear)
+                    .tint(palette.accentColor)
+                    .frame(width: 90)
+            } else {
+                ProgressView()
+                    .controlSize(.small)
+                    .tint(.white)
+            }
+        }
+        .padding(.horizontal, 10)
+        .padding(.vertical, 6)
+        .background(RoundedRectangle(cornerRadius: 10, style: .continuous).fill(.white.opacity(0.05)))
+    }
+
+    private var highlightReadyRow: some View {
+        HStack(spacing: 10) {
+            ZStack(alignment: .bottomTrailing) {
+                Group {
+                    if let image = hud.highlightThumbnail {
+                        Image(uiImage: image)
+                            .resizable()
+                            .aspectRatio(contentMode: .fill)
+                    } else {
+                        Rectangle().fill(.white.opacity(0.08))
+                    }
+                }
+                .frame(width: 84, height: 40)
+                .clipShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
+                .overlay(RoundedRectangle(cornerRadius: 8, style: .continuous).stroke(.white.opacity(0.25), lineWidth: 0.8))
+
+                Text(L10n.highlightDuration(hud.highlightClipDuration))
+                    .font(.system(size: 8.5, weight: .black, design: .rounded))
+                    .monospacedDigit()
+                    .foregroundStyle(.white)
+                    .padding(.horizontal, 4)
+                    .padding(.vertical, 1.5)
+                    .background(Capsule().fill(.black.opacity(0.62)))
+                    .padding(3)
+            }
+
+            VStack(alignment: .leading, spacing: 1) {
+                HStack(spacing: 4) {
+                    Image(systemName: "sparkles.tv")
+                        .font(.system(size: 9, weight: .black))
+                    Text(L10n.highlightTitle)
+                        .font(.system(size: 10.5, weight: .black, design: .rounded))
+                }
+                .foregroundStyle(palette.accentColor)
+                Text(highlightSaveMessage ?? L10n.highlightDeleteHint)
+                    .font(.system(size: 9, weight: .semibold, design: .rounded))
+                    .foregroundStyle(hud.highlightSaveState == .saved ? Color.green : .white.opacity(0.58))
+                    .lineLimit(2)
+                    .minimumScaleFactor(0.8)
+            }
+
+            Spacer(minLength: 4)
+
+            Button(action: { onSaveHighlight?() }) {
+                HStack(spacing: 5) {
+                    Image(systemName: hud.highlightSaveState == .saved ? "checkmark" : "square.and.arrow.down")
+                        .font(.system(size: 11, weight: .black))
+                    Text(hud.highlightSaveState == .saved ? L10n.highlightSaved : L10n.highlightSave)
+                        .font(.system(size: 12, weight: .heavy, design: .rounded))
+                        .lineLimit(1)
+                }
+                .foregroundStyle(.white)
+                .padding(.horizontal, 12)
+                .padding(.vertical, 8)
+                .background(Capsule().fill(.white.opacity(0.12)))
+                .overlay(Capsule().stroke(.white.opacity(0.24), lineWidth: 0.9))
+            }
+            .buttonStyle(GameOverPressStyle())
+            .disabled(hud.highlightSaveState == .saving || hud.highlightSaveState == .saved)
+
+            Button(action: shareHighlightClip) {
+                HStack(spacing: 5) {
+                    Image(systemName: "square.and.arrow.up")
+                        .font(.system(size: 11, weight: .black))
+                    Text(L10n.highlightShareClip)
+                        .font(.system(size: 12, weight: .heavy, design: .rounded))
+                        .lineLimit(1)
+                }
+                .foregroundStyle(accentForeground)
+                .padding(.horizontal, 12)
+                .padding(.vertical, 8)
+                .background(Capsule().fill(palette.accentColor))
+            }
+            .buttonStyle(GameOverPressStyle())
+        }
+        .padding(.horizontal, 10)
+        .padding(.vertical, 6)
+        .background(RoundedRectangle(cornerRadius: 12, style: .continuous).fill(.white.opacity(0.05)))
+        .transition(.opacity.combined(with: .move(edge: .bottom)))
+    }
+
+    private var highlightSaveMessage: String? {
+        switch hud.highlightSaveState {
+        case .idle, .saving: return nil
+        case .saved: return L10n.highlightSaved
+        case .denied: return L10n.highlightSaveDenied
+        case .failed: return L10n.highlightSaveFailed
+        }
+    }
+
+    /// Shares the clip file plus the usual caption. A shared clip is still deleted on the next run
+    /// unless it was saved.
+    private func shareHighlightClip() {
+        guard let url = hud.highlightClipURL else { return }
+        systemShare = SystemShareItem(text: shareText, image: nil, videoURL: url)
+    }
+
     // MARK: - Actions
 
     private var actionRow: some View {
@@ -441,8 +608,12 @@ private struct SystemShareItem: Identifiable {
     let id = UUID()
     let text: String
     let image: UIImage?
+    var videoURL: URL? = nil
 
     var activityItems: [Any] {
+        if let videoURL {
+            return [videoURL, text]
+        }
         if let image {
             return [image, text]
         }

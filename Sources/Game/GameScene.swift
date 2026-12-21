@@ -18,6 +18,10 @@ public final class GameScene: SKScene {
     private var telemetryRunID: UUID?
     private var telemetryRunSeed: UInt64 = 0
     private var telemetryDeathDate: Date?
+    /// Records the run and prepares the post-run highlight clip. Never affects gameplay.
+    public let highlights: HighlightDirector
+    /// Previous best distance when the run started, for logging a new record mid-run.
+    private var highlightPreviousBestDistance = 0
 
     // MARK: - Scene Graph
 
@@ -179,6 +183,7 @@ public final class GameScene: SKScene {
 
     public init(hud: HUDState) {
         self.hud = hud
+        self.highlights = HighlightDirector(hud: hud)
         super.init(size: CGSize(width: GameConfig.baseWorldWidth, height: GameConfig.worldHeight))
         self.scaleMode = .aspectFill
         self.anchorPoint = CGPoint(x: 0.5, y: 0.5)
@@ -379,6 +384,12 @@ public final class GameScene: SKScene {
     }
 
     public func returnToMenu() {
+        // Quitting mid-run or leaving the result card deletes the recording and clip.
+        if hud.phase == .gameOver {
+            highlights.resultCardDismissed()
+        } else {
+            highlights.returnToMenu()
+        }
         clearInputs()
         lastTrainEvent.cancel()
         removeLastTrainTickets()
@@ -413,6 +424,7 @@ public final class GameScene: SKScene {
         guard hud.phase == .playing else { return }
         clearInputs()
         hud.phase = .paused
+        highlights.pause()
         audio.pauseMusic()
     }
 
@@ -420,6 +432,7 @@ public final class GameScene: SKScene {
         guard hud.phase == .paused else { return }
         hud.phase = .playing
         lastUpdateTime = 0
+        highlights.resume()
         audio.resumeMusic()
     }
 
@@ -565,6 +578,9 @@ public final class GameScene: SKScene {
             _ = telemetry.markRestarted(runID: runID, at: Date(), after: deathDate)
         }
         clearInputs()
+        // Leaving the result card for a new run deletes the previous clip unless it was saved to Photos.
+        highlights.runWillStart()
+        highlightPreviousBestDistance = hud.runMode.isDaily ? hud.dailyBestDistance : hud.bestDistance
         hud.resetForNewRun()
         hud.phase = .playing
 
@@ -729,6 +745,7 @@ public final class GameScene: SKScene {
             updateMenuAttract(dt: dt)
         case .playing:
             updatePlaying(dt: dt, rawGapMs: rawDt * 1000.0)
+            highlights.update()
         case .paused:
             // Freeze simulation cleanly while paused.
             break
@@ -935,7 +952,9 @@ public final class GameScene: SKScene {
                 hud.showDistrictBanner(lap >= 2 ? "\(baseTitle) · L\(lap)" : baseTitle)
                 districtBannerTimer = 2.8
                 audio.playPerfect()
+                highlights.log(.districtChanged)
             }
+            highlights.logRecordIfPassed(distance: lastDistanceMeters, previousBest: highlightPreviousBestDistance)
         }
         if districtBannerTimer > 0 {
             districtBannerTimer -= dt
@@ -1051,6 +1070,7 @@ public final class GameScene: SKScene {
         for event in events {
             switch event {
             case .jumped(let isDouble, let isPerfect):
+                highlights.log(.jump(isDouble: isDouble, isPerfect: isPerfect))
                 if isDouble {
                     audio.playJump(isDouble: true)
                     awardBonus(GameConfig.doubleJumpPay * max(1, combo))
@@ -1085,6 +1105,7 @@ public final class GameScene: SKScene {
 
             case .landed(let hard, _):
                 if isFirstPhysicsTickAfterReset { break }
+                highlights.log(.landed(hard: hard))
                 audio.playFootstep(onCrane: controller.onCrane)
                 if hard {
                     quake(0.018)
@@ -1096,10 +1117,12 @@ public final class GameScene: SKScene {
                 audio.playFootstep(onCrane: onCrane)
 
             case .stumbled:
+                highlights.log(.stumbled)
                 audio.playStumble()
                 quake(0.015)
 
             case .slideStarted:
+                highlights.log(.slideStarted)
                 audio.playSlide()
                 lightHaptic.impactOccurred()
                 // Any slide dismisses the slide lesson; the lesson itself completes on a clean beam slide.
@@ -1111,9 +1134,10 @@ public final class GameScene: SKScene {
                 }
 
             case .slideEnded:
-                break
+                highlights.log(.slideEnded)
 
             case .dashStarted:
+                highlights.log(.dashStarted)
                 audio.playDash()
                 dashesCount += 1
                 let onBeat = audio.isInBeatWindow()
@@ -1144,6 +1168,7 @@ public final class GameScene: SKScene {
                 dashCueTimer = 0
 
             case .smashedObstacle:
+                highlights.log(.smashedObstacle)
                 hitstopTimer = 0.016
                 quake(0.024)
                 incrementCombo()
@@ -1156,6 +1181,7 @@ public final class GameScene: SKScene {
             case .flightStarted:
                 lastTrainEvent.cancel()
                 removeLastTrainTickets()
+                highlights.log(.flightStarted)
                 audio.playDash()
                 audio.playPerfect()
                 flightsCount += 1
@@ -1181,6 +1207,7 @@ public final class GameScene: SKScene {
                 pushHUDStats(force: true)
 
             case .flightEnded:
+                highlights.log(.flightEnded)
                 hud.isFlying = false
                 hud.isFlightWarning = false
                 audio.playFlap()
@@ -1188,6 +1215,7 @@ public final class GameScene: SKScene {
                 pushHUDStats(force: true)
 
             case .flightWallBump:
+                highlights.log(.flightWallBump)
                 audio.playWallHit()
                 quake(0.032)
                 flashAlpha = max(flashAlpha, 0.24)
@@ -1196,12 +1224,14 @@ public final class GameScene: SKScene {
                 playerNode.spawnDustPuff(at: bumpOrigin, count: 10, in: foregroundLayer, color: UIColor(red: 1.0, green: 0.72, blue: 0.34, alpha: 0.95))
                 playerNode.spawnJumpRing(at: bumpOrigin, in: foregroundLayer, color: UIColor(red: 1.0, green: 0.48, blue: 0.24, alpha: 1.0))
 
-            case .outfitShed:
+            case .outfitShed(let stage):
+                highlights.log(.outfitShed(stage: stage))
                 // Visual tumbling item + callout are triggered via PlayerNode.onOutfitShed.
                 mediumHaptic.impactOccurred()
                 pushHUDStats(force: true)
 
             case .shieldSaved:
+                highlights.log(.shieldSaved)
                 audio.playPerfect()
                 quake(0.032)
                 flashAlpha = max(flashAlpha, 0.36)
@@ -1216,6 +1246,7 @@ public final class GameScene: SKScene {
             case .died(let reason):
                 lastTrainEvent.cancel()
                 removeLastTrainTickets()
+                highlights.noteDeath(cause: HighlightDeathCause(rawValue: reason.rawValue) ?? .wall)
                 clearInputs()
                 if reason == .wall {
                     audio.playWallHit()
@@ -1848,6 +1879,9 @@ public final class GameScene: SKScene {
                 ? RunMilestones.nextDistanceMark(after: milestone.value)
                 : nil
         )
+        if milestone.kind == .distance {
+            highlights.logMilestone(meters: milestone.value, isNewRecord: isNewRecord)
+        }
         // Reward keeping outfit intact across distance milestones!
         if milestone.kind == .distance && controller.outfitStage <= 1 {
             let bonus = controller.outfitStage == 0 ? GameConfig.dignityPayIntact : GameConfig.dignityPayScuffed
@@ -1942,6 +1976,8 @@ public final class GameScene: SKScene {
         )
         telemetryRunID = snapshot.id
         _ = telemetry.record(snapshot)
+        // Keep recording through the card's spring entrance so the clip can end on the result.
+        highlights.resultCardWillAppear()
     }
 
     private func updateBeatAndMissionToasts(dt: TimeInterval) {

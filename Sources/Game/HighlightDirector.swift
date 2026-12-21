@@ -62,8 +62,15 @@ public final class HighlightDirector {
         }
         let gen = generation
         isRecordingRun = true
-        recorder.start(runID: runID) { [weak self] skip in
+        recorder.onPerformanceDrop = { [weak self] in
             guard let self, gen == self.generation else { return }
+            self.isRecordingRun = false
+            self.hud.isHighlightRecording = false
+            self.hud.highlightRecordingEnabled = false
+            self.hud.highlightCard = .skippedPerformance
+        }
+        recorder.start(runID: runID) { [weak self] skip in
+            guard let self, gen == self.generation, self.isRecordingRun else { return }
             if skip != nil {
                 // Capture unavailable (no window yet): play on without a clip.
                 self.isRecordingRun = false
@@ -231,6 +238,7 @@ public final class HighlightDirector {
 
     private func discardCurrentRun() {
         generation &+= 1
+        recorder.onPerformanceDrop = nil
         stopTask?.cancel()
         stopTask = nil
         if isRecordingRun {

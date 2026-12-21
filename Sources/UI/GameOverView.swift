@@ -382,6 +382,8 @@ public struct GameOverView: View {
                 EmptyView()
             case .skippedLowStorage:
                 replayPlaceholder(icon: "externaldrive.badge.exclamationmark", text: L10n.highlightSkippedLowStorage, spinning: false)
+            case .skippedPerformance:
+                replayPlaceholder(icon: "speedometer", text: L10n.highlightSkippedPerformance, spinning: false)
             case .preparing:
                 replayPlaceholder(icon: nil, text: L10n.highlightPreparing, spinning: true)
             case .exporting(let progress):

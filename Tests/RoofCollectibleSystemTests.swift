@@ -82,7 +82,8 @@ final class RoofCollectibleSystemTests: XCTestCase {
         XCTAssertNotNil(node.childNode(withName: "reward.halo"))
         XCTAssertNotNil(node.childNode(withName: "reward.groundGlow"))
         XCTAssertNotNil(node.childNode(withName: "reward.icon"))
-        XCTAssertEqual(node.children.filter { $0.name == "reward.sparkle" }.count, 2)
+        XCTAssertTrue(node.childNode(withName: "reward.halo") is SKSpriteNode)
+        XCTAssertLessThanOrEqual(node.children.count, 3)
     }
 
     @MainActor

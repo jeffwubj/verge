@@ -2,6 +2,9 @@ import AVFoundation
 import CoreMedia
 import Foundation
 import UIKit
+#if DEBUG
+import os
+#endif
 
 /// Why a run was not recorded. Recording is always optional; the game plays the same either way.
 public enum HighlightSkipReason: Equatable, Sendable {
@@ -36,11 +39,15 @@ public struct HighlightRecording: Sendable {
 /// the audio thread; all writer work happens on a private serial queue. The public API is
 /// main-thread only apart from `recordingTime()`, which any thread may call.
 public final class HighlightRecorder: NSObject, @unchecked Sendable {
+#if DEBUG
+    private static let perfLog = Logger(subsystem: "net.hyperpurity.offtheclock", category: "capture-perf")
+#endif
     public static let maxRunDuration: TimeInterval = 600
     public static let minimumFreeBytes: Int64 = 500 * 1024 * 1024
-    public static let targetFrameRate: Double = 30
+    public static let targetFrameRate: Double = 20
     /// Longest edge of the recorded frame in pixels; bigger screens are scaled down.
-    public static let maxFrameEdge: CGFloat = 960
+    public static let maxFrameEdge: CGFloat = 720
+    private static let captureBudgetMs: Double = 18
     public static let videoBitRate = 5_000_000
     public static let audioBitRate = 128_000
 
@@ -53,11 +60,12 @@ public final class HighlightRecorder: NSObject, @unchecked Sendable {
 
     private static let enabledKey = "verge.highlight.enabled"
 
-    /// Player setting from the title screen. Defaults to on.
+    /// Player setting from the title screen. Recording is opt-in because window capture
+    /// can exceed a gameplay frame budget on some devices.
     public static var isEnabled: Bool {
         get {
             let defaults = UserDefaults.standard
-            return defaults.object(forKey: enabledKey) == nil ? true : defaults.bool(forKey: enabledKey)
+            return defaults.bool(forKey: enabledKey)
         }
         set { UserDefaults.standard.set(newValue, forKey: enabledKey) }
     }
@@ -117,6 +125,9 @@ public final class HighlightRecorder: NSObject, @unchecked Sendable {
     /// Set while a captured frame waits to be encoded, so the next tick skips instead of queueing.
     private let busyLock = NSLock()
     private var encoderBusy = false
+    private var consecutiveSlowCaptures = 0
+    /// Called on the main thread when window capture would make gameplay stutter.
+    public var onPerformanceDrop: (() -> Void)?
 
     // Writer state, touched only on `writerQueue`.
     private var writer: AVAssetWriter?
@@ -157,6 +168,7 @@ public final class HighlightRecorder: NSObject, @unchecked Sendable {
         frameSize = Self.frameSize(for: window)
         isCapturing = true
         isPausedCapture = false
+        consecutiveSlowCaptures = 0
 
         let link = CADisplayLink(target: self, selector: #selector(displayLinkFired(_:)))
         link.preferredFrameRateRange = CAFrameRateRange(
@@ -251,7 +263,21 @@ public final class HighlightRecorder: NSObject, @unchecked Sendable {
         let host = CACurrentMediaTime()
         // Copy the pixels now: the renderer's image can share storage that the next draw overwrites,
         // and the encoder reads this frame later on the writer queue.
+        let drawStart = CACurrentMediaTime()
         guard let image = Self.draw(window: window, pixelSize: frameSize)?.copy() else { return }
+        let drawMs = (CACurrentMediaTime() - drawStart) * 1000
+        #if DEBUG
+        if drawMs > 6 {
+            Self.perfLog.notice("[CAPTURE] draw=\(drawMs, format: .fixed(precision: 1))ms")
+        }
+        #endif
+        consecutiveSlowCaptures = drawMs > Self.captureBudgetMs ? consecutiveSlowCaptures + 1 : 0
+        if consecutiveSlowCaptures >= 3 {
+            let callback = onPerformanceDrop
+            discard()
+            callback?()
+            return
+        }
 
         clockLock.lock()
         if firstFrameHostTime == nil { firstFrameHostTime = host }

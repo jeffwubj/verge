@@ -84,6 +84,33 @@ public enum RoofCollectiblePlanner {
 /// A shared, high-contrast reward treatment across every city and weather theme.
 @MainActor
 public enum RoofCollectibleVisualBuilder {
+    private static var cachedHaloTexture: SKTexture?
+
+    private static func haloTexture() -> SKTexture {
+        if let cachedHaloTexture { return cachedHaloTexture }
+        let format = UIGraphicsImageRendererFormat()
+        format.scale = 1
+        format.opaque = false
+        let image = UIGraphicsImageRenderer(size: CGSize(width: 40, height: 40), format: format).image { renderer in
+            let context = renderer.cgContext
+            let gold = UIColor(red: 1, green: 0.82, blue: 0.25, alpha: 1)
+            for (radius, alpha) in [(18.0, 0.06), (15.0, 0.10), (12.0, 0.16), (9.0, 0.28)] {
+                context.setFillColor(gold.withAlphaComponent(alpha).cgColor)
+                context.fillEllipse(in: CGRect(x: 20 - radius, y: 20 - radius, width: radius * 2, height: radius * 2))
+            }
+            context.setStrokeColor(gold.cgColor)
+            context.setLineWidth(2)
+            context.strokeEllipse(in: CGRect(x: 9, y: 9, width: 22, height: 22))
+            context.setFillColor(UIColor.white.cgColor)
+            context.fill(CGRect(x: 3, y: 19, width: 4, height: 2))
+            context.fill(CGRect(x: 33, y: 19, width: 4, height: 2))
+        }
+        let texture = SKTexture(image: image)
+        texture.filteringMode = .linear
+        cachedHaloTexture = texture
+        return texture
+    }
+
     public static func make(texture: SKTexture?, at center: CGPoint) -> SKNode {
         let root = SKNode()
         root.name = "reward.pickup"
@@ -108,24 +135,17 @@ public enum RoofCollectibleVisualBuilder {
     public static func decorate(_ root: SKNode, groundGlow: Bool = false) {
         guard root.childNode(withName: "reward.halo") == nil else { return }
 
-        let gold = UIColor(red: 1, green: 0.82, blue: 0.25, alpha: 1)
         if groundGlow {
-            let ground = SKShapeNode(ellipseOf: CGSize(width: 24, height: 4))
+            let ground = SKSpriteNode(texture: haloTexture(), size: CGSize(width: 24, height: 5))
             ground.name = "reward.groundGlow"
             ground.position.y = -7
-            ground.fillColor = gold.withAlphaComponent(0.45)
-            ground.strokeColor = .clear
-            ground.glowWidth = 5
+            ground.alpha = 0.55
             ground.zPosition = -1
             root.addChild(ground)
         }
 
-        let halo = SKShapeNode(circleOfRadius: 12)
+        let halo = SKSpriteNode(texture: haloTexture(), size: CGSize(width: 40, height: 40))
         halo.name = "reward.halo"
-        halo.strokeColor = gold
-        halo.fillColor = gold.withAlphaComponent(0.12)
-        halo.lineWidth = 2
-        halo.glowWidth = 6
         halo.zPosition = -0.5
         root.addChild(halo)
         halo.run(.repeatForever(.sequence([
@@ -133,20 +153,6 @@ public enum RoofCollectibleVisualBuilder {
             .group([.scale(to: 0.92, duration: 0.42), .fadeAlpha(to: 1, duration: 0.42)])
         ])))
 
-        for x in [-15.0, 15.0] {
-            let sparkle = SKShapeNode(circleOfRadius: 1.7)
-            sparkle.name = "reward.sparkle"
-            sparkle.position = CGPoint(x: x, y: 4)
-            sparkle.fillColor = .white
-            sparkle.strokeColor = gold
-            sparkle.glowWidth = 3
-            sparkle.zPosition = 0.5
-            root.addChild(sparkle)
-            sparkle.run(.repeatForever(.sequence([
-                .fadeAlpha(to: 0.2, duration: 0.35),
-                .fadeAlpha(to: 1, duration: 0.35)
-            ])))
-        }
     }
 }
 

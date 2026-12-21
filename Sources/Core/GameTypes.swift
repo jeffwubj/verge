@@ -236,6 +236,7 @@ public enum HighlightCardState: Equatable {
     /// Recording is off or this run was not recorded; the card shows nothing extra.
     case none
     case skippedLowStorage
+    case skippedPerformance
     /// Recording finished; choosing and exporting the clip.
     case preparing
     /// Export progress `0...1`.

@@ -227,7 +227,7 @@ public struct MenuOverlayView: View {
         .overlay(capsuleBorder(highlighted: false))
     }
 
-    /// Turns highlight clip recording on or off; persisted in UserDefaults, default on.
+    /// Turns optional highlight clip recording on or off; persisted in UserDefaults.
     private var highlightToggleButton: some View {
         let enabled = hud.highlightRecordingEnabled
         return Button {

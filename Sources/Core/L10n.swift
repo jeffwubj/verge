@@ -726,6 +726,10 @@ public enum L10n {
         pick(zh: "存储空间不足，本局未录制精彩片段", ja: "空き容量が少ないため、今回は録画しませんでした", ko: "저장 공간이 부족해 이번 판은 녹화하지 않았어요", en: "Recording skipped: low storage", fr: "Enregistrement ignoré : stockage insuffisant", es: "Grabación omitida: poco espacio")
     }
 
+    public static var highlightSkippedPerformance: String {
+        pick(zh: "为保持游戏流畅，已暂停精彩片段录制", ja: "動作を滑らかに保つため録画を停止しました", ko: "게임을 원활하게 유지하기 위해 녹화를 중지했어요", en: "Recording stopped to keep the game smooth", fr: "Enregistrement arrêté pour garder le jeu fluide", es: "Grabación detenida para mantener el juego fluido")
+    }
+
     public static var highlightDeleteHint: String {
         pick(zh: "不保存就会删除", ja: "保存しないと削除されます", ko: "저장하지 않으면 삭제돼요", en: "Deleted unless you save it", fr: "Supprimé sauf si vous l'enregistrez", es: "Se borra si no lo guardas")
     }

@@ -114,7 +114,9 @@ private struct SpriteKitHostView: UIViewRepresentable {
     func makeUIView(context: Context) -> GameSKView {
         let view = GameSKView(frame: .zero)
         view.ignoresSiblingOrder = true
-        view.preferredFramesPerSecond = 120
+        // A stable 60 fps keeps SpriteKit and the SwiftUI HUD within the frame budget
+        // on all supported phones; 120 fps made dense city scenes fluctuate visibly.
+        view.preferredFramesPerSecond = 60
         view.isMultipleTouchEnabled = true
         view.backgroundColor = skyColor
         view.gameScene = scene

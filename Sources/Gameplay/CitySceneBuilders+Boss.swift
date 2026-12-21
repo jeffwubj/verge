@@ -85,6 +85,10 @@ extension CitySceneBuilders {
         let base = blendBossTint(BossArtGenerator.uiColor(style.dressing.skyline), theme: theme, factor: 0.35)
         let lit = BossVisualBuilders.effectColor(style.dressing.landmarkLight, theme: theme, alpha: 0.85)
 
+        var blocks: [CGRect] = []
+        var windows: [CGRect] = []
+        var signature: UInt64 = 14_695_981_039_346_656_037
+
         var x = frame.minX
         while x < frame.maxX {
             let w = min(tile, frame.maxX - x)
@@ -92,12 +96,9 @@ extension CitySceneBuilders {
             while bx < x + w - 4 {
                 let bw = min(rng.cgFloat(in: 14...30), x + w - bx)
                 let bh = rng.cgFloat(in: 28...74)
-                let block = SKSpriteNode(color: base, size: CGSize(width: bw, height: bh))
-                block.anchorPoint = CGPoint(x: 0, y: 0)
-                block.position = CGPoint(x: bx, y: frame.maxY - 2)
-                block.zPosition = 0
-                node.addChild(block)
-                tintable.append(block)
+                blocks.append(CGRect(x: bx - frame.minX, y: 0, width: bw, height: bh))
+                signature = (signature ^ UInt64((bw * 100).rounded())) &* 1_099_511_628_211
+                signature = (signature ^ UInt64((bh * 100).rounded())) &* 1_099_511_628_211
 
                 // Lit windows, deterministic per block.
                 var wy = frame.maxY + 6
@@ -105,24 +106,37 @@ extension CitySceneBuilders {
                     var wx = bx + 3
                     while wx < bx + bw - 4 {
                         if rng.bool(chance: 0.35) {
-                            let win = SKSpriteNode(color: lit, size: CGSize(width: 3, height: 3))
-                            win.position = CGPoint(x: wx + 1.5, y: wy + 1.5)
-                            win.zPosition = 0.05
-                            node.addChild(win)
+                            windows.append(CGRect(x: wx - frame.minX, y: wy - frame.maxY + 2, width: 3, height: 3))
                         }
                         wx += 6
                     }
                     wy += 8
                 }
 
-                // City-flavoured roof furniture on taller blocks.
-                if bh > 56 {
-                    addSkylineRoofDetail(style: style, x: bx + bw * 0.5, topY: frame.maxY + bh, theme: theme, to: node)
-                }
                 bx += bw + rng.cgFloat(in: 2...6)
             }
             x += tile
         }
+        let format = UIGraphicsImageRendererFormat()
+        format.scale = 1
+        format.opaque = false
+        let image = UIGraphicsImageRenderer(size: CGSize(width: frame.width, height: 96), format: format).image { renderer in
+            let context = renderer.cgContext
+            context.translateBy(x: 0, y: 96)
+            context.scaleBy(x: 1, y: -1)
+            context.setFillColor(base.cgColor)
+            context.fill(blocks)
+            context.setFillColor(lit.cgColor)
+            context.fill(windows)
+        }
+        let texture = SKTexture(image: image)
+        texture.filteringMode = .nearest
+        let skyline = SKSpriteNode(texture: texture, size: image.size)
+        skyline.name = "boss.skyline.image.\(signature)"
+        skyline.anchorPoint = CGPoint(x: 0, y: 0)
+        skyline.position = CGPoint(x: frame.minX, y: frame.maxY - 2)
+        node.addChild(skyline)
+        tintable.append(skyline)
         return node
     }
 

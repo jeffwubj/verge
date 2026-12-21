@@ -1633,14 +1633,14 @@ public final class GameScene: SKScene {
         // Flight rewards may float, but must not appear inside facades or hazards.
         let yWave = sin(x * 0.011) * 48.0
         let rawY = 205.0 + yWave
-        let obstacleRects = levelBuilder.chunks.flatMap { $0.obstacles.map(\.rect) }
+        let blockers = levelBuilder.rewardBlockers(atX: x)
         guard let safeY = FlightRewardPlacement.safeY(
             atX: x,
             preferredY: rawY,
             minY: GameConfig.flightMinY + 18,
             maxY: GameConfig.flightMaxY - 18,
-            solids: levelBuilder.allSolidRects,
-            obstacles: obstacleRects
+            solids: blockers,
+            obstacles: []
         ) else { return }
         node.position = CGPoint(x: x, y: safeY)
         node.zPosition = GameConfig.playerZ - 0.5

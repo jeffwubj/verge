@@ -93,6 +93,11 @@ final class BossCityStyleTests: XCTestCase {
                 XCTAssertNotNil(visuals.dressingNode.childNode(withName: BossVisualBuilders.NodeName.landmark))
                 XCTAssertNotNil(visuals.dressingNode.childNode(withName: BossVisualBuilders.NodeName.roofProp))
                 XCTAssertNotNil(visuals.dressingNode.childNode(withName: BossVisualBuilders.NodeName.skyline))
+                XCTAssertEqual(
+                    visuals.dressingNode.childNode(withName: BossVisualBuilders.NodeName.skyline)?.children.count,
+                    1,
+                    "static skyline should be one cached draw node"
+                )
                 XCTAssertFalse(visuals.tintableSprites.isEmpty)
 
                 let again = BossVisualBuilders.buildBossEncounter(city: city, theme: palette, frame: frame, seed: 99)

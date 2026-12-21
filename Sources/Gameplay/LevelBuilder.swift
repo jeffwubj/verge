@@ -49,6 +49,22 @@ public final class LevelBuilder {
         return solidRectsCache
     }
 
+    /// Only nearby geometry matters when choosing a flight reward's vertical slot.
+    public func rewardBlockers(atX x: CGFloat) -> [CGRect] {
+        let minX = x - 10
+        let maxX = x + 10
+        var blockers: [CGRect] = []
+        for chunk in chunks where chunk.frame.maxX >= minX && chunk.frame.minX <= maxX {
+            for rect in chunk.solidRects where rect.maxX > minX && rect.minX < maxX {
+                blockers.append(rect)
+            }
+            for obstacle in chunk.obstacles where obstacle.rect.maxX > minX && obstacle.rect.minX < maxX {
+                blockers.append(obstacle.rect)
+            }
+        }
+        return blockers
+    }
+
     /// Initial **body-center** position for the runner standing flush on the launch hallway floor.
     public var startingPlayerPosition: CGPoint {
         guard let first = chunks.first else {

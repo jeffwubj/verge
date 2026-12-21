@@ -31,7 +31,6 @@ final class RooftopPigeonPlannerTests: XCTestCase {
     }
 
     func testUnsafeRoofsAreRejected() {
-        let base = roof()
         let cases: [(String, PigeonChunkSnapshot)] = [
             ("obstacles", roof(obstacles: [CGRect(x: 3_200, y: 180, width: 20, height: 20)])),
             ("narrow", roof(width: 240)),
@@ -482,6 +481,20 @@ final class RooftopPigeonGuideRuntimeTests: XCTestCase {
         XCTAssertEqual(guide.awardedTotal, 0)
     }
 
+    func testBossThresholdProtectsRoofsBeforeTheBossIsGenerated() throws {
+        let world = SKNode()
+        let guide = RooftopPigeonGuide()
+        let chunks = strip()
+        var sample = frame(chunks: chunks, x: 2_600)
+        guide.reset(seed: 7, endless: true, worldLayer: world)
+        guide.update(sample)
+        let roof = try XCTUnwrap(chunks.first { $0.index == guide.activeChunkIndex })
+        sample.nextBossWorldX = roof.maxX + RooftopPigeonTuning.bossClearance - 1
+        guide.reset(seed: 7, endless: true, worldLayer: world)
+        guide.update(sample)
+        XCTAssertFalse(guide.hasActiveFlock)
+    }
+
     func testCanopyReservationLeavesOtherRoofsAvailable() throws {
         let world = SKNode()
         let guide = RooftopPigeonGuide()
@@ -626,7 +639,8 @@ final class RooftopPigeonLevelIntegrationTests: XCTestCase {
             let events = guide.update(RooftopPigeonFrame(
                 dt: dt, playerRect: CGRect(x: x - 8, y: 100, width: 16, height: 18), playerX: x,
                 playerSpeed: speed, isPlayerOnFloor: true, distanceMeters: Int(x / 10),
-                chunks: chunks, attentionBusy: false, cameraLeftX: x - 240))
+                chunks: chunks, nextBossWorldX: builder.nextBossWorldX,
+                attentionBusy: false, cameraLeftX: x - 240))
             if events.contains(.flockAppeared), let index = guide.activeChunkIndex, !seen.contains(index) {
                 seen.insert(index)
                 offers.append(Offer(chunkIndex: index, roofMinX: chunks.first { $0.index == index }!.minX, arc: nil))
@@ -690,7 +704,8 @@ final class RooftopPigeonLevelIntegrationTests: XCTestCase {
             for offer in first.offers {
                 let roof = try! XCTUnwrap(first.snapshots[offer.chunkIndex])
                 let neighbours = Array(first.snapshots.values)
-                XCTAssertTrue(RooftopPigeonPlanner.isSafeOpenRoof(roof, neighbours: neighbours), "seed \(seed) chunk \(offer.chunkIndex)")
+                XCTAssertTrue(RooftopPigeonPlanner.isSafeOpenRoof(roof, neighbours: neighbours),
+                              "seed \(seed) roof \(roof) nearby \(neighbours.filter { abs($0.index - roof.index) <= 2 })")
                 XCTAssertFalse(RooftopPigeonPlanner.isExcludedStretch(roof))
                 XCTAssertGreaterThanOrEqual(roof.minX - previousMaxX, RooftopPigeonTuning.cooldownDistance, "cooldown seed \(seed)")
                 previousMaxX = roof.maxX

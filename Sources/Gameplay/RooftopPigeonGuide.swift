@@ -20,7 +20,7 @@ public enum RooftopPigeonTuning {
     /// Travel required between one flock's roof and the next offer.
     public static let cooldownDistance: CGFloat = 1_400
     /// Share of otherwise eligible roofs that actually host a flock.
-    public static let offerChance = 0.6
+    public static let offerChance = 0.8
 
     /// Above this speed a held jump outruns even the widest generated roof.
     public static let maximumOfferSpeed: CGFloat = 430
@@ -334,6 +334,8 @@ public struct RooftopPigeonFrame {
     public var isPlayerOnFloor: Bool
     public var distanceMeters: Int
     public var chunks: [PigeonChunkSnapshot]
+    /// Earliest start of the next boss roof beyond the generated chunks.
+    public var nextBossWorldX: CGFloat
     /// A teaching cue, banner or event currently owns the player's attention.
     public var attentionBusy: Bool
     public var cameraLeftX: CGFloat
@@ -346,6 +348,7 @@ public struct RooftopPigeonFrame {
         isPlayerOnFloor: Bool,
         distanceMeters: Int,
         chunks: [PigeonChunkSnapshot],
+        nextBossWorldX: CGFloat = .infinity,
         attentionBusy: Bool,
         cameraLeftX: CGFloat
     ) {
@@ -356,6 +359,7 @@ public struct RooftopPigeonFrame {
         self.isPlayerOnFloor = isPlayerOnFloor
         self.distanceMeters = distanceMeters
         self.chunks = chunks
+        self.nextBossWorldX = nextBossWorldX
         self.attentionBusy = attentionBusy
         self.cameraLeftX = cameraLeftX
     }
@@ -464,6 +468,9 @@ public final class RooftopPigeonGuide {
         var events: [RooftopPigeonEvent] = []
         let dt = CGFloat(min(max(frame.dt, 0), 0.05))
 
+        if let oldest = frame.chunks.first?.index, decidedChunks.count > frame.chunks.count {
+            decidedChunks = decidedChunks.filter { $0 >= oldest }
+        }
         // The level recycled the roof: its flock goes with it.
         if let current = flock, reservedRoofs.contains(current.roof.index) || !frame.chunks.contains(where: { $0.index == current.roof.index }) {
             dismiss()
@@ -559,6 +566,7 @@ public final class RooftopPigeonGuide {
             decidedChunks.insert(roof.index)
 
             guard !reservedRoofs.contains(roof.index),
+                  frame.nextBossWorldX - roof.maxX >= RooftopPigeonTuning.bossClearance,
                   RooftopPigeonPlanner.isSafeOpenRoof(roof, neighbours: frame.chunks),
                   !RooftopPigeonPlanner.isExcludedStretch(roof) else { continue }
             guard roof.minX - lastOfferRoofMaxX >= RooftopPigeonTuning.cooldownDistance else { continue }

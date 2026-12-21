@@ -28,7 +28,7 @@ extension LevelBuilder {
     static let endlessExitMargin: CGFloat = 96
     /// Minimum distance between consecutive actions so one lands before the next reads.
     static let endlessActionSpacing: CGFloat = 112
-    /// Tight spacing for hutong hops, still above one full jump arc at low speed.
+    /// Minimum spacing for hutong hops before scaling for running speed.
     static let endlessTightSpacing: CGFloat = 92
     static let endlessStepHeight: CGFloat = 22
     static let endlessStepWidth: CGFloat = 64
@@ -60,7 +60,7 @@ extension LevelBuilder {
             case .lowHallway:
                 nextType = .hallway
                 nextHall = vx > 640 ? 7 * tile : (vx > 480 ? 6 * tile : (vx > 320 ? 5 * tile : 4 * tile))
-                nextWidth = max(width, 26 * tile)
+                nextWidth = max(width, 26 * tile, requiredWidth(for: plan.pattern, vx: vx))
                 let ceiling = 228 - nextHall
                 nextTop = min(max(prev.frame.maxY + tile, 38), max(38, ceiling))
                 if nextHall < 4 * tile { reason = .hallwayTooLow }
@@ -77,12 +77,15 @@ extension LevelBuilder {
                 // A landing drop is deeper than a stair step so the two routes read differently.
                 let drop = CGFloat(rng.int(in: 5...7)) * tile
                 nextTop = prev.frame.maxY - drop
-                nextWidth = max(width, 30 * tile)
+                nextWidth = max(width, 36 * tile)
                 if nextTop < 38 { reason = .stairUnavailable }
             case .shortRoofHop, .shortRoofBeam, .shortRoofClean:
                 nextWidth = CGFloat(rng.int(in: 13...17)) * tile
                 nextTop = clampEndlessTop(prev.frame.maxY + CGFloat(rng.int(in: -2...2)) * tile, hallway: false, hallHeight: 0)
-                if plan.pattern != .shortRoofClean && vx > 720 { reason = .tooFast }
+                if plan.pattern != .shortRoofClean {
+                    nextWidth = max(nextWidth, requiredWidth(for: plan.pattern, vx: vx))
+                    if vx > 720 { reason = .tooFast }
+                }
             case .longRecovery:
                 nextWidth = CGFloat(rng.int(in: 36...48)) * tile
                 nextTop = clampEndlessTop(prev.frame.maxY + CGFloat(rng.int(in: -1...1)) * tile, hallway: false, hallHeight: 0)
@@ -94,8 +97,15 @@ extension LevelBuilder {
                 // Wide combination roofs need room for entry, spacing and exit at this speed.
                 nextWidth = max(width, requiredWidth(for: plan.pattern, vx: vx))
                 nextWidth = min(nextWidth, 52 * tile)
-                nextTop = clampEndlessTop(prev.frame.maxY + CGFloat(rng.int(in: -3...2)) * tile, hallway: false, hallHeight: 0)
+                nextTop = clampEndlessTop(prev.frame.maxY + CGFloat(rng.int(in: -2...2)) * tile, hallway: false, hallHeight: 0)
                 if nextWidth < requiredWidth(for: plan.pattern, vx: vx) { reason = .tooNarrow }
+            }
+
+            // Rebuild elevation between downhill runs. Otherwise San Francisco's
+            // stair plans spend much of the run hitting the minimum roof height.
+            if modifiers.city == .sanFrancisco, prev.frame.maxY < 150,
+               nextType == .roof, plan.pattern != .stairDrop, plan.pattern != .stepDownLanding {
+                nextTop = prev.frame.maxY + max(tile, abs(nextTop - prev.frame.maxY))
             }
 
             // Never leave two exactly flat roofs in a row except on a deliberate recovery run.
@@ -140,13 +150,30 @@ extension LevelBuilder {
         return min(max(y, 38), max(38, ceiling))
     }
 
-    /// Width a pattern needs so every action has a readable lead-in and exit at `vx`.
+    // A released tap takes about 0.39s on level ground, longer in snow. Leave
+    // room to land and take off again before a second prop or the next gap.
+    private func margins(for pattern: EndlessPattern, vx: CGFloat) -> (entry: CGFloat, exit: CGFloat) {
+        let entry = max(pattern.isShortRoof ? 60 : Self.endlessEntryMargin, vx * 0.30 - 18)
+        let minimumExit = pattern.isShortRoof ? 68 : Self.endlessExitMargin
+        let exit = pattern.actions.last == .jump ? max(minimumExit, vx * 0.30 + 6) : minimumExit
+        return (entry, exit)
+    }
+
     func requiredWidth(for pattern: EndlessPattern, vx: CGFloat) -> CGFloat {
         let actions = pattern.actions.count
-        guard actions > 0 else { return pattern == .longRecovery ? 36 * GameConfig.tileSize : 22 * GameConfig.tileSize }
-        let spacing = pattern == .hutongHops ? Self.endlessTightSpacing : max(Self.endlessActionSpacing, vx * 0.26)
-        let entry = pattern.isShortRoof ? 60 : Self.endlessEntryMargin
-        let exit = pattern.isShortRoof ? 68 : Self.endlessExitMargin
+        if pattern == .stepUpReward {
+            return max(22 * GameConfig.tileSize, Self.endlessStepWidth + 2 * (vx * 0.26 + 32))
+        }
+        // Give optional arcs a landing on the same roof, even after normal acceleration.
+        if pattern == .openRun || pattern == .longRecovery { return 36 * GameConfig.tileSize }
+        guard actions > 0 else { return 22 * GameConfig.tileSize }
+        let (entry, exit) = margins(for: pattern, vx: vx)
+        let spacing: CGFloat
+        switch pattern {
+        case .hutongHops: spacing = max(Self.endlessTightSpacing, vx * 0.46)
+        case .doubleBeam: spacing = max(Self.endlessActionSpacing, vx * 0.26)
+        default: spacing = max(Self.endlessActionSpacing, vx * 0.50)
+        }
         return entry + exit + CGFloat(actions - 1) * spacing + 48
     }
 
@@ -165,8 +192,7 @@ extension LevelBuilder {
     ) -> [ObstacleInstance] {
         let actions = plan.pattern.actions
         guard !actions.isEmpty, plan.pattern != .trafficJam else { return [] }
-        let entry = plan.pattern.isShortRoof ? 60 : Self.endlessEntryMargin
-        let exit = plan.pattern.isShortRoof ? 68 : Self.endlessExitMargin
+        let (entry, exit) = margins(for: plan.pattern, vx: vx)
         let usable = width - entry - exit
         guard usable > 24 else { return [] }
 
@@ -202,11 +228,16 @@ extension LevelBuilder {
         return placed
     }
 
-    /// Raised platform for `stepUpReward`, centered with clear run on both sides.
-    func endlessStepRect(originX: CGFloat, width: CGFloat, topY: CGFloat) -> CGRect? {
-        guard width >= Self.endlessStepWidth + 2 * Self.endlessEntryMargin else { return nil }
-        let x = originX + (width - Self.endlessStepWidth) * 0.5
-        return CGRect(x: x, y: topY, width: Self.endlessStepWidth, height: Self.endlessStepHeight)
+    /// The runner can climb the reward platform without jumping. Each riser stays
+    /// within the controller's 6pt auto-step, with a full tile between faces.
+    static func rewardSteps(on roof: CGRect) -> [CGRect] {
+        let tile = GameConfig.tileSize
+        let x = roof.midX - endlessStepWidth * 0.5
+        return (1...4).map { i in
+            CGRect(x: x - CGFloat(4 - i) * tile, y: roof.maxY,
+                   width: i == 4 ? endlessStepWidth : tile,
+                   height: floor(CGFloat(i) * endlessStepHeight / 4))
+        }
     }
 
     // MARK: - Records

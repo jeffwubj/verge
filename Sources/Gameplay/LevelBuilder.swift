@@ -624,6 +624,7 @@ public final class LevelBuilder {
         let cullX = cameraLeftX - Self.recycleBehindMargin
         while let first = chunks.first, first.frame.maxX < cullX {
             removeChunkNodes(first)
+            endlessPlanRecords.removeValue(forKey: first.index)
             chunks.removeFirst()
         }
 
@@ -969,6 +970,20 @@ public final class LevelBuilder {
                 let gap = computeSafeGap(velocityX: vx, rise: rise, isHallway: seqType == .hallway)
                 originX = prev.frame.maxX + gap
             }
+
+            if generationMode == .endless, prev.type == .collapse {
+                // Reserve vertical reach for the deck sinking during the crossing.
+                topY = min(topY, prev.frame.maxY + tile)
+            }
+            if generationMode == .endless, seqType == .hallway {
+                // The facade is solid up to the skyline. Size its opening from the
+                // takeoff roof too, including hallways drawn from the special pool.
+                topY = min(prev.frame.maxY + tile, max(prev.frame.maxY - tile, topY))
+                let entryClearance = (vx > 480 ? 9 : 7) * tile
+                hallHeight = max(hallHeight, prev.frame.maxY + entryClearance - topY)
+                // A deep drop may have produced a gap too wide for the new floor.
+                originX = min(originX, prev.frame.maxX + max(4 * tile, vx * 0.30))
+            }
         }
 
         if originX >= nextBossWorldX {
@@ -1105,7 +1120,14 @@ public final class LevelBuilder {
 
         // Set-piece interactive actors.
         if seqType == .collapse {
-            collapseState = CollapseState()
+            if generationMode == .endless {
+                // Scale the fall to crossing time. Sink 16pt during a normal
+                // crossing, then keep accelerating as the runner leaves.
+                let crossing = width / vx
+                collapseState = CollapseState(fallVelocityY: -8 / crossing, accelerationY: -16 / (crossing * crossing))
+            } else {
+                collapseState = CollapseState()
+            }
         } else if seqType == .bomb {
             bombState = makeBombState(for: chunkFrame, into: rootNode)
         } else if seqType == .leg {
@@ -1226,9 +1248,11 @@ public final class LevelBuilder {
                 vx: vx,
                 into: rootNode
             ))
-            if plan.pattern == .stepUpReward, let step = endlessStepRect(originX: originX, width: width, topY: topY) {
-                solidRects.append(step)
-                rootNode.addChild(EndlessStepVisualBuilder.build(rect: step, theme: theme))
+            if plan.pattern == .stepUpReward {
+                for step in Self.rewardSteps(on: chunkFrame) {
+                    solidRects.append(step)
+                    rootNode.addChild(EndlessStepVisualBuilder.build(rect: step, theme: theme))
+                }
             }
         } else if seqType == .roof {
             var usedXs: [CGFloat] = []
@@ -1266,7 +1290,9 @@ public final class LevelBuilder {
         if (seqType == .roof || seqType == .hallway) && !isTrafficChunk {
             let seed = currentSeed &+ UInt64(curIndex &* 7919)
             let obstacleRects = obstacles.map(\.rect)
-            if let placement = RoofCollectiblePlanner.plan(seed: seed, chunkRect: chunkFrame, roofY: topY, obstacles: obstacleRects, city: modifiers.city, featured: curIndex % 5 == 0) {
+            let rewardY = activeEndlessPlan?.pattern == .stepUpReward ? topY + Self.endlessStepHeight : topY
+            let rewardRoof = chunkFrame.offsetBy(dx: 0, dy: rewardY - topY)
+            if let placement = RoofCollectiblePlanner.plan(seed: seed, chunkRect: rewardRoof, roofY: rewardY, obstacles: obstacleRects, city: modifiers.city, featured: curIndex % 5 == 0) {
                 let frames = AssetManifest.shared.sliceHorizontalSheet(named: "flight-pickup", frameWidth: 12, frameHeight: 12)
                 let texture = frames.isEmpty ? nil : frames[Int(seed % UInt64(frames.count))]
                 let node = RoofCollectibleVisualBuilder.make(
@@ -1279,7 +1305,7 @@ public final class LevelBuilder {
         }
 
         // Flocks of pixel doves perched along rooftops & billboard tops.
-        if seqType != .hallway && rng.bool(chance: 0.42) {
+        if seqType != .hallway && activeEndlessPlan?.pattern != .stepUpReward && rng.bool(chance: 0.42) {
             let doveY = (seqType == .billboard) ? (topY + billboardPanelHeight) : topY
             let count = max(3, min(22, Int((width / 120.0) * rng.cgFloat(in: 2.0...4.5))))
             for _ in 0..<count {

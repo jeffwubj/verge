@@ -1904,6 +1904,7 @@ public final class GameScene: SKScene {
             isPlayerOnFloor: controller.isOnFloor,
             distanceMeters: controller.distanceMeters,
             chunks: levelBuilder.chunks.map { PigeonChunkSnapshot(chunk: $0) },
+            nextBossWorldX: levelBuilder.nextBossWorldX,
             attentionBusy: hud.coachCue != nil || hud.districtBanner != nil || controller.isFlying,
             cameraLeftX: cameraLeftX
         )

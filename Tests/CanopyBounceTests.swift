@@ -300,6 +300,13 @@ final class CanopyBounceTests: XCTestCase {
         XCTAssertEqual(pads.map(\.id), [placement.chunkIndex])
         XCTAssertTrue(live.system.armedPads(speed: placement.maxSafeSpeed + 40).isEmpty, "a run too fast to land safely disarms the pad")
 
+        XCTAssertTrue(live.canopy.padNode.isHidden)
+        XCTAssertEqual(live.system.armedPads(speed: 260), pads)
+        XCTAssertFalse(live.canopy.padNode.isHidden)
+        let latest = try XCTUnwrap(pads.first?.maxX)
+        XCTAssertTrue(CanopyBouncePlanner.landingFits(launchX: latest, speed: placement.maxSafeSpeed - 1,
+                                                     gravity: GameConfig.gravity, roofMaxX: placement.roofMaxX))
+
         live.system.noteLaunch(padID: placement.chunkIndex, reduceMotion: true)
         XCTAssertTrue(live.system.armedPads(speed: 260).isEmpty, "a canopy launches only once")
 

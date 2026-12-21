@@ -58,8 +58,8 @@ enum CanopyTuning {
     static func planChance(for city: GameCity) -> Double {
         switch city {
         // Bangkok awnings and Barcelona courtyard canvases are the signature roofs for this move.
-        case .bangkok, .barcelona: return 0.6
-        default: return 0.3
+        case .bangkok, .barcelona: return 0.85
+        default: return 0.45
         }
     }
 }
@@ -222,7 +222,8 @@ enum CanopyBouncePlanner {
         let padMinX = roofMinX + CanopyTuning.approachRunway
         let padMaxX = padMinX + CanopyTuning.padWidth
         // The runner may launch from anywhere across the pad, so size the runway for its far edge.
-        guard landingFits(launchX: padMaxX, speed: speed, gravity: gravity, roofMaxX: roofMaxX) else {
+        let latestLaunchX = padMaxX + CanopyTuning.launchSlack
+        guard landingFits(launchX: latestLaunchX, speed: speed, gravity: gravity, roofMaxX: roofMaxX) else {
             return .failure(.tooNarrow)
         }
 
@@ -259,7 +260,7 @@ enum CanopyBouncePlanner {
         guard roll(seed: seed, chunkIndex: chunk.index) < planChance(city) else { return .failure(.chance) }
 
         // Largest speed whose bounce from the pad's far edge still lands on the roof.
-        let runway = roofMaxX - padMaxX - GameConfig.playerWidth * 0.5 - CanopyTuning.landingMargin
+        let runway = roofMaxX - latestLaunchX - GameConfig.playerWidth * 0.5 - CanopyTuning.landingMargin
         let maxSafeSpeed = runway * max(gravity, 1) / (2 * CanopyTuning.bounceVelocity(gravity: gravity))
         return .success(CanopyPlacement(
             chunkIndex: chunk.index,
@@ -361,7 +362,7 @@ final class CanopyBounceSystem {
 
     /// Tickets can outlast the generation exclusion zone on a late or fast approach.
     func setSuspended(_ suspended: Bool) {
-        for canopy in active.values {
+        for canopy in active.values where canopy.rewardNode.isHidden != suspended {
             canopy.padNode.isHidden = suspended
             canopy.rewardNode.isHidden = suspended
         }
@@ -371,15 +372,13 @@ final class CanopyBounceSystem {
     /// speed keeps the bounce on the roof.
     func armedPads(speed: CGFloat) -> [CanopyBouncePad] {
         active.values.compactMap { canopy in
-            guard !canopy.padNode.isHidden, !canopy.launched else { return nil }
+            guard !canopy.rewardNode.isHidden, !canopy.launched else { return nil }
             let placement = canopy.placement
-            guard speed <= placement.maxSafeSpeed,
-                  CanopyBouncePlanner.landingFits(
-                    launchX: placement.padRect.maxX,
-                    speed: speed,
-                    gravity: gravity,
-                    roofMaxX: placement.roofMaxX
-                  ) else { return nil }
+            // Keep the high pickup available to a double jump, but don't hint at
+            // a launch when the runner has accelerated beyond its safe runway.
+            let canLaunch = speed <= placement.maxSafeSpeed
+            canopy.padNode.isHidden = !canLaunch
+            guard canLaunch else { return nil }
             return CanopyBouncePad(
                 id: placement.chunkIndex,
                 minX: placement.padRect.minX - CanopyTuning.launchSlack,
@@ -503,14 +502,16 @@ enum CanopyVisualBuilder {
         reward.addChild(halo)
         // A dotted guide from pad to reward shows the bounce line. Parented to the pad so it
         // is removed together with the canopy and stays still when the reward bobs.
-        var guideY = placement.roofY + 30
-        while guideY < placement.rewardRect.minY - 6 {
-            let dot = SKSpriteNode(color: gold.withAlphaComponent(0.7), size: CGSize(width: 2, height: 4))
-            dot.position = CGPoint(x: placement.rewardRect.midX - placement.padRect.minX, y: guideY - placement.roofY)
+        let reach = placement.rewardRect.midX - placement.padRect.midX
+        let rise = placement.rewardRect.midY - placement.roofY - 18
+        for i in 1...9 {
+            let t = CGFloat(i) / 10
+            let dot = SKSpriteNode(color: gold.withAlphaComponent(0.85), size: CGSize(width: 3, height: 3))
+            dot.position = CGPoint(x: (width * 0.5 + reach * t).rounded(),
+                                   y: (18 + rise * t * (2 - t)).rounded())
             dot.zPosition = 0.3
             dot.name = "canopy.guide"
             pad.addChild(dot)
-            guideY += 10
         }
         if !MotionEffectsPolicy.prefersReducedMotion {
             reward.run(.repeatForever(.sequence([

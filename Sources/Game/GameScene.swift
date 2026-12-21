@@ -14,6 +14,10 @@ public final class GameScene: SKScene {
 
     public let hud: HUDState
     private let audio = AudioManager.shared
+    private let telemetry = RunTelemetry.shared
+    private var telemetryRunID: UUID?
+    private var telemetryRunSeed: UInt64 = 0
+    private var telemetryDeathDate: Date?
 
     // MARK: - Scene Graph
 
@@ -103,6 +107,7 @@ public final class GameScene: SKScene {
     private var flightCueShownThisRun = false
     private var flightCueTimer: TimeInterval = 0
     private var fumbleHintShownThisRun = false
+    private var stumbleCount = 0
     private var fumbleHintTimer: TimeInterval = 0
     #if DEBUG
     /// `--show-coach=slide|dash|flight` pins a cue on screen for screenshots.
@@ -531,6 +536,7 @@ public final class GameScene: SKScene {
         // Don't stomp an active lesson cue; the hint can wait for a later run.
         guard hud.coachCue == nil else { return }
         fumbleHintShownThisRun = true
+        stumbleCount += 1
         fumbleHintTimer = Self.fumbleHintDuration
         hud.showCoachCue(.fumble)
     }
@@ -548,6 +554,9 @@ public final class GameScene: SKScene {
     // MARK: - Run Reset Helpers
 
     private func beginFreshRun() {
+        if let runID = telemetryRunID, let deathDate = telemetryDeathDate {
+            _ = telemetry.markRestarted(runID: runID, at: Date(), after: deathDate)
+        }
         clearInputs()
         hud.resetForNewRun()
         hud.phase = .playing
@@ -580,6 +589,10 @@ public final class GameScene: SKScene {
         lastDistanceMeters = 0
         paidDistanceSalary = 0
         runElapsed = 0
+        stumbleCount = 0
+        telemetryDeathDate = nil
+        telemetryRunID = UUID()
+        telemetryRunSeed = hud.runMode.makeSeed()
         milestones.reset()
         pendingScoreMilestone = nil
         pendingScoreMilestoneDelay = 0
@@ -599,7 +612,7 @@ public final class GameScene: SKScene {
         weather?.windFactor = 0
         spotlightOverlay.isHidden = !activeModifiers.isSpotlightNight
         spotlightOverlay.alpha = activeModifiers.isSpotlightNight ? 0.72 : 0.0
-        levelBuilder.reset(theme: palette, seed: hud.runMode.makeSeed(), modifiers: activeModifiers)
+        levelBuilder.reset(theme: palette, seed: telemetryRunSeed, modifiers: activeModifiers)
         hud.missions.startNewRun()
         missionToastTimer = 0
         lastMissionUpdateDistance = 0
@@ -1817,6 +1830,16 @@ public final class GameScene: SKScene {
             hud.triggerCallout(L10n.milestoneNewRecord, kind: .newRecord)
         }
         hud.phase = .gameOver
+        telemetryDeathDate = Date()
+        let recentPattern = levelBuilder.chunks.last(where: { $0.frame.minX <= controller.position.x }).map { String($0.type.rawValue) }
+        let snapshot = RunTelemetrySnapshot(
+            id: telemetryRunID ?? UUID(), seed: telemetryRunSeed, mode: hud.runMode,
+            city: hud.selectedCity, theme: hud.selectedTheme, distance: controller.distanceMeters,
+            deathReason: controller.deathReason?.rawValue ?? reasonKey, directorPhase: hud.phase.rawValue,
+            recentPatternIdentifier: recentPattern, stumbleCount: stumbleCount
+        )
+        telemetryRunID = snapshot.id
+        _ = telemetry.record(snapshot)
     }
 
     private func updateBeatAndMissionToasts(dt: TimeInterval) {

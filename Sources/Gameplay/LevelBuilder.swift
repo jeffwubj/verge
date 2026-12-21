@@ -1111,12 +1111,12 @@ public final class LevelBuilder {
         let facadeSeed = Int(truncatingIfNeeded: currentSeed &+ UInt64(curIndex) &* 7919)
         switch seqType {
         case .crane:
-            let res = CraneVisualBuilder.buildCrane(frame: chunkFrame, theme: theme)
+            let res = CraneVisualBuilder.buildCrane(frame: chunkFrame, theme: theme, city: modifiers.city)
             rootNode.addChild(res.node)
             tintableSprites.append(contentsOf: res.tintableSprites)
 
         case .billboard:
-            let res = BillboardVisualBuilder.buildBillboard(frame: chunkFrame, panelHeight: billboardPanelHeight, theme: theme)
+            let res = BillboardVisualBuilder.buildBillboard(frame: chunkFrame, panelHeight: billboardPanelHeight, theme: theme, city: modifiers.city)
             rootNode.addChild(res.node)
             tintableSprites.append(contentsOf: res.tintableSprites)
 
@@ -1135,7 +1135,8 @@ public final class LevelBuilder {
                 wallType: wallType,
                 windowType: windowType,
                 theme: theme,
-                isLaunchOffice: curIndex == 0
+                isLaunchOffice: curIndex == 0,
+                city: modifiers.city
             )
             rootNode.addChild(hallRes.node)
             tintableSprites.append(contentsOf: hallRes.tintableSprites)

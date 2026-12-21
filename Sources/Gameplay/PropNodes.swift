@@ -633,7 +633,8 @@ public enum HallVisualBuilder {
         wallType: Int,
         windowType: Int,
         theme: ThemePalette,
-        isLaunchOffice: Bool = false
+        isLaunchOffice: Bool = false,
+        city: GameCity = .newYork
     ) -> BuildResult {
         let root = SKNode()
         var tintable: [SKSpriteNode] = []
@@ -714,6 +715,13 @@ public enum HallVisualBuilder {
                 named: name, frame: rowRect, zPosition: 1, theme: theme, tintCollector: &tintable
             ))
         }
+        root.addChild(CitySceneBuilders.buildHallUpperExterior(
+            frame: CGRect(x: floorFrame.minX, y: ceilingY, width: floorFrame.width, height: facadeHeight), city: city, theme: theme
+        ))
+        root.addChild(CitySpecialArt.hallInterior(
+            frame: CGRect(x: floorFrame.minX, y: floorY, width: floorFrame.width, height: hallHeight),
+            city: city, launch: isLaunchOffice
+        ))
 
         // Crisp subtle ceiling lip so the runner easily reads hallway clearance height.
         let lip = SKSpriteNode(
@@ -828,7 +836,8 @@ public enum CraneVisualBuilder {
 
     public static func buildCrane(
         frame: CGRect,
-        theme: ThemePalette
+        theme: ThemePalette,
+        city: GameCity = .newYork
     ) -> BuildResult {
         let root = SKNode()
         var tintable: [SKSpriteNode] = []
@@ -924,6 +933,7 @@ public enum CraneVisualBuilder {
             ))
         }
 
+        root.addChild(CitySpecialArt.crane(frame: frame, city: city))
         return BuildResult(node: root, tintableSprites: tintable)
     }
 }
@@ -941,7 +951,8 @@ public enum BillboardVisualBuilder {
     public static func buildBillboard(
         frame: CGRect,
         panelHeight: CGFloat,
-        theme: ThemePalette
+        theme: ThemePalette,
+        city: GameCity = .newYork
     ) -> BuildResult {
         let root = SKNode()
         var tintable: [SKSpriteNode] = []
@@ -1071,6 +1082,7 @@ public enum BillboardVisualBuilder {
             zPosition: 2, theme: theme, tintCollector: &tintable
         ))
 
+        root.addChild(CitySpecialArt.billboard(frame: frame, panelHeight: safePanelH, city: city))
         return BuildResult(node: root, tintableSprites: tintable)
     }
 }

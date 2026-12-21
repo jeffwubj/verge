@@ -117,6 +117,14 @@ public enum CitySceneBuilders {
         addColorRect(band, color: hex(city.profile.skyAccentHex, alpha: 0.78), z: 2, to: root)
     }
 
+    /// Matching upper exterior for a window hallway. The lower exterior is the
+    /// regular city facade built by LevelBuilder behind the glass corridor.
+    static func buildHallUpperExterior(frame: CGRect, city: GameCity, theme: ThemePalette) -> SKNode {
+        let facade = buildCityFacade(frame: frame, city: city, theme: theme, seed: 0x996)
+        facade.rootNode.zPosition = 1.2
+        return facade.rootNode
+    }
+
     static func addCollapseCracks(frame: CGRect, to root: SKNode) {
         let path = CGMutablePath()
         for x in stride(from: frame.minX + 22, to: frame.maxX - 10, by: 56) {

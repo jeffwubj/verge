@@ -174,6 +174,8 @@ public struct LegState {
     public var preSoundPlayed: Bool
     /// Nodes hidden/crushed when the leg stomps the roof facade.
     public var crushableNodes: [SKNode]
+    /// Set once the stamp has caught the runner, so the crush only fires a single time.
+    public var crushedPlayer: Bool
 
     public init(
         phase: Phase = .waiting,
@@ -183,7 +185,8 @@ public struct LegState {
         targetBottomY: CGFloat,
         velocityY: CGFloat = -1600,
         preSoundPlayed: Bool = false,
-        crushableNodes: [SKNode] = []
+        crushableNodes: [SKNode] = [],
+        crushedPlayer: Bool = false
     ) {
         self.phase = phase
         self.legBottomNode = legBottomNode
@@ -193,6 +196,7 @@ public struct LegState {
         self.velocityY = velocityY
         self.preSoundPlayed = preSoundPlayed
         self.crushableNodes = crushableNodes
+        self.crushedPlayer = crushedPlayer
     }
 }
 

@@ -15,6 +15,7 @@ public enum PatternActionType: Equatable {
 public enum PatternFamily: String, CaseIterable, Equatable, Hashable {
     case wideRoof, shortJump, singleBeam, stepDown, doubleCross
     case jumpSlide, slideOpen, doubleBeam, vehicleRhythm, billboard
+    case crane, leg
 }
 
 public struct RhythmPattern: Equatable {
@@ -88,7 +89,9 @@ public struct PatternDirector {
         RhythmPattern(name: "slide-open", actionType: .slideThenRun, intensity: 1, family: .slideOpen),
         RhythmPattern(name: "double-beam", actionType: .slide, intensity: 2, family: .doubleBeam),
         RhythmPattern(name: "vehicle-rhythm", actionType: .jump, intensity: 2, family: .vehicleRhythm),
-        RhythmPattern(name: "billboard", actionType: .jump, intensity: 1, family: .billboard)
+        RhythmPattern(name: "billboard", actionType: .jump, intensity: 1, family: .billboard),
+        RhythmPattern(name: "crane", actionType: .run, intensity: 1, family: .crane),
+        RhythmPattern(name: "reject-stamp", actionType: .jump, intensity: 2, family: .leg)
     ]
 
     public private(set) var phase: RhythmPhase = .buildUp

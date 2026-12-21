@@ -1258,6 +1258,15 @@ public final class GameScene: SKScene {
                 quake(0.065)
                 mediumHaptic.impactOccurred()
 
+            case .giantLegCrushedPlayer:
+                if controller.smashBombIfInvulnerable() {
+                    flashAlpha = max(flashAlpha, 0.28)
+                    handlePlayerEvents([.smashedObstacle])
+                } else {
+                    let events = controller.kill(reason: .wall)
+                    handlePlayerEvents(events)
+                }
+
             case .dovesFlushed:
                 audio.playFlap()
 

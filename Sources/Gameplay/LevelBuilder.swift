@@ -19,6 +19,7 @@ public final class LevelBuilder {
         case bombExploded(at: CGPoint)
         case bombKilledPlayer
         case giantLegStomp(at: CGPoint)
+        case giantLegCrushedPlayer
         case dovesFlushed
         case enteredCrane(Bool)
         case edgePassed
@@ -72,6 +73,9 @@ public final class LevelBuilder {
     private static let buildingFloorBottomY: CGFloat = -280
     private static let recycleBehindMargin: CGFloat = 240
     private static let spawnAheadMargin: CGFloat = 460
+    /// Half-width of the REJECT stamp face that crushes anyone beneath it (sprite is 128 wide).
+    private static let stampCrushHalfWidth: CGFloat = 56
+    private static let stampCrushMinHeight: CGFloat = 30
     private static let initialFillRightX: CGFloat = 1560
 
     // MARK: - Init
@@ -381,6 +385,20 @@ public final class LevelBuilder {
                     }
                 case .stomped:
                     break
+                }
+                // Anyone still on the stamped roof, or caught under the stamp face, is crushed.
+                if !leg.crushedPlayer, leg.phase != .waiting {
+                    let faceBottomY = leg.legBottomNode.position.y
+                    let crushZone = CGRect(
+                        x: leg.anchorX - Self.stampCrushHalfWidth,
+                        y: faceBottomY,
+                        width: Self.stampCrushHalfWidth * 2,
+                        height: max(Self.stampCrushMinHeight, chunk.baseFrame.maxY + Self.stampCrushMinHeight - faceBottomY)
+                    )
+                    if playerRect.intersects(crushZone) {
+                        leg.crushedPlayer = true
+                        events.append(.giantLegCrushedPlayer)
+                    }
                 }
                 // Match original Leg.m parallax drift on upper leg section.
                 let dxFromPlayer = leg.anchorX - playerPosition.x
@@ -728,12 +746,10 @@ public final class LevelBuilder {
         let estimatedMeters = max(0, Int((originX / 10.0).rounded()))
         let currentDistrict = CityDistrictCatalog.district(for: modifiers.city, distanceMeters: estimatedMeters)
 
-        // Solid collision rects matching Sequence.m.
+        // Solid collision rects matching Sequence.m. The REJECT-stamp (leg) roof is a full
+        // building like any other roof: the drawn rooftop must hold the runner. The stamp
+        // itself is the hazard (see the crush zone in `update`).
         switch seqType {
-        case .leg:
-            let legWidth: CGFloat = 120
-            let legX = originX + (width - legWidth) / 2
-            solidRects.append(CGRect(x: legX, y: bottomY, width: legWidth + 20, height: fullHeight))
         case .crane, .billboard:
             solidRects.append(CGRect(x: originX, y: topY - tile * 2, width: width + 10, height: tile * 2))
         default:
@@ -941,7 +957,7 @@ public final class LevelBuilder {
         }
 
         // Glowing takeoff edge marker flush with the actual runnable right edge.
-        let edgeX: CGFloat = (seqType == .leg) ? (solidRects.first?.maxX ?? chunkFrame.maxX) : chunkFrame.maxX
+        let edgeX: CGFloat = chunkFrame.maxX
         let edgeMarker = TakeoffEdgeMarkerBuilder.buildMarker(edgeX: edgeX, roofY: topY, theme: theme)
         rootNode.addChild(edgeMarker.container)
 
@@ -1070,6 +1086,8 @@ public final class LevelBuilder {
         case .singleBeam, .doubleBeam: return setPiecePool.firstIndex(of: .hallway) ?? 0
         case .jumpSlide, .vehicleRhythm: return setPiecePool.firstIndex(of: .bomb) ?? 0
         case .billboard: return setPiecePool.firstIndex(of: .billboard) ?? 0
+        case .crane: return setPiecePool.firstIndex(of: .crane) ?? 0
+        case .leg: return setPiecePool.firstIndex(of: .leg) ?? 0
         }
         /*
         let weights = setPiecePool.map { setPieceWeight(for: $0) }

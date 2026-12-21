@@ -88,12 +88,22 @@ public struct GameHUDView: View {
             .opacity(hud.phase == .paused ? 0.35 : 1.0)
             .allowsHitTesting(hud.phase == .playing)
 
-            // Top-center celebrations: milestone banner, with "+N" popups just beneath it.
-            // Drawn above the HUD row; the banner is short-lived and never hit-testable.
+            // Top-center celebrations: milestone banner, with "+N" popups just beneath it,
+            // plus the transient district transition pill when no milestone banner occupies the slot.
+            // Drawn above the HUD row; none of these layers are hit-testable.
             if hud.phase == .playing {
                 celebrationOverlay
                     .padding(.top, 50)
                     .frame(maxHeight: .infinity, alignment: .top)
+
+                if let district = hud.districtBanner, !district.isEmpty, hud.milestoneBanner == nil {
+                    districtBannerPill(title: district)
+                        .id(hud.districtBannerID)
+                        .padding(.top, hud.missionToast == nil ? 50 : 82)
+                        .frame(maxHeight: .infinity, alignment: .top)
+                        .transition(.move(edge: .top).combined(with: .opacity))
+                        .allowsHitTesting(false)
+                }
             }
 
             // Pause modal card
@@ -103,6 +113,8 @@ public struct GameHUDView: View {
             }
         }
         .animation(.spring(response: 0.26, dampingFraction: 0.82), value: hud.phase)
+        .animation(.spring(response: 0.30, dampingFraction: 0.82), value: hud.districtBanner)
+        .animation(.spring(response: 0.30, dampingFraction: 0.82), value: hud.districtBannerID)
         .onChange(of: hud.calloutID) { _, _ in
             showCalloutToast()
         }
@@ -143,6 +155,35 @@ public struct GameHUDView: View {
             }
         }
         .frame(maxWidth: .infinity)
+        .allowsHitTesting(false)
+    }
+
+    private func districtBannerPill(title: String) -> some View {
+        let cityAccent = Color(hex: hud.selectedCity.profile.skyAccentHex)
+        return HStack(spacing: 6) {
+            Image(systemName: "mappin.and.ellipse")
+                .font(.system(size: 11, weight: .bold))
+                .foregroundStyle(cityAccent)
+            Text(title)
+                .font(.system(size: 12, weight: .heavy, design: .rounded))
+                .tracking(0.4)
+                .foregroundStyle(.white.opacity(0.96))
+                .lineLimit(1)
+                .minimumScaleFactor(0.8)
+        }
+        .padding(.horizontal, 13)
+        .padding(.vertical, 5)
+        .background(
+            Capsule()
+                .fill(.ultraThinMaterial)
+                .overlay(Capsule().fill(palette.hudBgColor.opacity(0.76)))
+        )
+        .overlay(
+            Capsule()
+                .stroke(cityAccent.opacity(0.62), lineWidth: 1.0)
+        )
+        .shadow(color: cityAccent.opacity(0.28), radius: 8, x: 0, y: 2)
+        .shadow(color: .black.opacity(0.28), radius: 4, x: 0, y: 1)
         .allowsHitTesting(false)
     }
 
@@ -294,8 +335,8 @@ public struct GameHUDView: View {
 
     private var topHUDRow: some View {
         HStack(alignment: .top, spacing: 10) {
-            // Top-left utility buttons
-            HStack(spacing: 7) {
+            // Top-left utility buttons + compact non-interactive status pills
+            HStack(alignment: .center, spacing: 7) {
                 hudIconButton(
                     systemName: hud.phase == .paused ? "play.fill" : "pause.fill",
                     accessibilityLabel: hud.phase == .paused ? L10n.resumeAction : L10n.pauseAction,
@@ -307,6 +348,8 @@ public struct GameHUDView: View {
                     isDimmed: hud.isMuted,
                     action: onToggleMute
                 )
+                statusMicroPills
+                    .allowsHitTesting(false)
             }
 
             Spacer(minLength: 4)
@@ -326,6 +369,76 @@ public struct GameHUDView: View {
                 .layoutPriority(2)
                 .allowsHitTesting(false)
         }
+    }
+
+    private var statusMicroPills: some View {
+        HStack(spacing: 5) {
+            cityCodeBadge
+
+            if hud.shieldActive {
+                shieldStatusBadge
+                    .transition(.scale(scale: 0.8).combined(with: .opacity))
+            }
+
+            if hud.windDirection != 0 {
+                windStatusBadge
+                    .transition(.scale(scale: 0.8).combined(with: .opacity))
+            }
+        }
+        .animation(.spring(response: 0.24, dampingFraction: 0.8), value: hud.shieldActive)
+        .animation(.spring(response: 0.24, dampingFraction: 0.8), value: hud.windDirection)
+    }
+
+    private var cityCodeBadge: some View {
+        let accent = Color(hex: hud.selectedCity.profile.skyAccentHex)
+        return HStack(spacing: 4) {
+            Circle()
+                .fill(accent)
+                .frame(width: 6, height: 6)
+            Text(hud.selectedCity.profile.shortCode)
+                .font(.system(size: 9.5, weight: .black, design: .rounded))
+                .foregroundStyle(.white.opacity(0.92))
+        }
+        .padding(.horizontal, 7)
+        .padding(.vertical, 4)
+        .background(Capsule().fill(palette.hudBgColor.opacity(0.76)))
+        .overlay(Capsule().stroke(.white.opacity(0.18), lineWidth: 0.7))
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(L10n.cityLabel(for: hud.selectedCity))
+    }
+
+    private var shieldStatusBadge: some View {
+        let shieldCyan = Color(hex: 0x3DF2C8)
+        return Image(systemName: "shield.fill")
+            .font(.system(size: 10, weight: .black))
+            .foregroundStyle(shieldCyan)
+            .padding(.horizontal, 7)
+            .padding(.vertical, 4)
+            .background(
+                Capsule()
+                    .fill(palette.hudBgColor.opacity(0.84))
+                    .overlay(Capsule().fill(shieldCyan.opacity(0.18)))
+            )
+            .overlay(Capsule().stroke(shieldCyan.opacity(0.82), lineWidth: 1.0))
+            .shadow(color: shieldCyan.opacity(0.55), radius: 6, x: 0, y: 0)
+            .accessibilityLabel(L10n.shieldSavedCallout)
+    }
+
+    private var windStatusBadge: some View {
+        let isTailwind = hud.windDirection > 0
+        let windTint = isTailwind ? Color(hex: 0x7EC8FF) : Color(hex: 0xFF9F43)
+        return HStack(spacing: 3) {
+            Image(systemName: "wind")
+            Image(systemName: isTailwind ? "arrow.right" : "arrow.left")
+        }
+        .font(.system(size: 9.5, weight: .black))
+        .foregroundStyle(windTint)
+        .padding(.horizontal, 7)
+        .padding(.vertical, 4)
+        .background(Capsule().fill(palette.hudBgColor.opacity(0.84)))
+        .overlay(Capsule().stroke(windTint.opacity(0.72), lineWidth: 0.9))
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(isTailwind ? L10n.windTailwindLabel : L10n.windHeadwindLabel)
     }
 
     private func hudIconButton(
@@ -943,6 +1056,15 @@ private struct HUDPressStyle: ButtonStyle {
             .scaleEffect(configuration.isPressed ? 0.92 : 1.0)
             .brightness(configuration.isPressed ? 0.08 : 0)
             .animation(.spring(response: 0.14, dampingFraction: 0.7), value: configuration.isPressed)
+    }
+}
+
+private extension Color {
+    init(hex: UInt32, alpha: Double = 1.0) {
+        let r = Double((hex >> 16) & 0xFF) / 255.0
+        let g = Double((hex >> 8) & 0xFF) / 255.0
+        let b = Double(hex & 0xFF) / 255.0
+        self.init(.sRGB, red: r, green: g, blue: b, opacity: alpha)
     }
 }
 

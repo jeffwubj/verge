@@ -798,18 +798,164 @@ public enum L10n {
 
     public static func themeLabel(for theme: GameTheme) -> String {
         switch theme {
-        case .classic: return pick(zh: "阴天早八", ja: "曇りの朝8時", ko: "흐린 아침 8시", en: "MORNING", fr: "MATIN", es: "MAÑANA")
-        case .dusk: return pick(zh: "晚六点下班", ja: "18時の退社", ko: "오후 6시 퇴근", en: "6:00 PM", fr: "18 H", es: "18:00")
-        case .cyber: return pick(zh: "深夜通宵", ja: "深夜の残業", ko: "심야 야근", en: "OVERTIME", fr: "HEURES SUP'", es: "HORAS EXTRA")
-        case .rain: return pick(zh: "台风通勤", ja: "台風の通勤", ko: "태풍 출근", en: "TYPHOON", fr: "TYPHON", es: "TIFÓN")
-        case .aurora: return pick(zh: "带薪休假", ja: "有給休暇", ko: "유급 휴가", en: "PTO DAY", fr: "CONGÉ PAYÉ", es: "DÍA LIBRE")
-        case .crimson: return pick(zh: "DDL 警报", ja: "締切アラート", ko: "마감 경보", en: "DEADLINE", fr: "ÉCHÉANCE", es: "FECHA LÍMITE")
-        case .abyss: return pick(zh: "凌晨三点", ja: "午前3時", ko: "새벽 3시", en: "3:00 AM", fr: "3 H", es: "3:00")
+        case .sunny: return pick(zh: "晴天", ja: "晴れ", ko: "맑음", en: "SUNNY", fr: "SOLEIL", es: "SOLEADO")
+        case .day: return pick(zh: "白天", ja: "昼", ko: "낮", en: "DAY", fr: "JOUR", es: "DÍA")
+        case .night: return pick(zh: "晚上", ja: "夜", ko: "밤", en: "NIGHT", fr: "NUIT", es: "NOCHE")
+        case .rain: return pick(zh: "雨", ja: "雨", ko: "비", en: "RAIN", fr: "PLUIE", es: "LLUVIA")
+        case .snow: return pick(zh: "雪", ja: "雪", ko: "눈", en: "SNOW", fr: "NEIGE", es: "NIEVE")
         }
     }
 
     public static func themeDisplayName(for theme: GameTheme) -> String {
         themeLabel(for: theme)
+    }
+
+    public static func themeEffectLabel(for theme: GameTheme) -> String {
+        switch theme {
+        case .sunny:
+            return pick(zh: "充能+25% · 轻松起飞", ja: "充電+25% · 爽快ダッシュ", ko: "충전+25% · 가벼운 대시", en: "+25% energy · easy dash", fr: "+25 % énergie · élan facile", es: "+25 % energía · impulso ágil")
+        case .day:
+            return pick(zh: "标准平衡", ja: "標準バランス", ko: "표준 밸런스", en: "Balanced baseline", fr: "Équilibre standard", es: "Equilibrio base")
+        case .night:
+            return pick(zh: "速度+8% · 踩点回能 · 探照夜航", ja: "速度+8% · ビート充電 · 夜灯", ko: "속도+8% · 비트 충전 · 야간 조명", en: "+8% speed · beat · spotlight", fr: "+8 % vitesse · rythme · phare", es: "+8 % veloc. · pulso · foco")
+        case .rain:
+            return pick(zh: "低重力阵风 · 薪水+15%", ja: "低重力と突風 · 給料+15%", ko: "저중력 돌풍 · 급여+15%", en: "Wind gusts · +15% pay", fr: "Rafales · +15 % paie", es: "Ráfagas · +15 % sueldo")
+        case .snow:
+            return pick(zh: "缓落+10% · 飞币+20% · 薪水+20%", ja: "緩降下 · 飛コイン+20% · 給料+20%", ko: "완만한 낙하 · 비행+20% · 급여+20%", en: "Soft fall · +20% coins & pay", fr: "Chute douce · +20 % pièces/paie", es: "Caída suave · +20 % monedas/pago")
+        }
+    }
+
+    // MARK: - Cities
+
+    public static func cityLabel(for city: GameCity) -> String {
+        switch city {
+        case .newYork: return pick(zh: "纽约", ja: "ニューヨーク", ko: "뉴욕", en: "New York", fr: "New York", es: "Nueva York")
+        case .losAngeles: return pick(zh: "洛杉矶", ja: "ロサンゼルス", ko: "로스앤젤레스", en: "Los Angeles", fr: "Los Angeles", es: "Los Ángeles")
+        case .sanFrancisco: return pick(zh: "旧金山", ja: "サンフランシスコ", ko: "샌프란시스코", en: "San Francisco", fr: "San Francisco", es: "San Francisco")
+        case .tokyo: return pick(zh: "东京", ja: "東京", ko: "도쿄", en: "Tokyo", fr: "Tokyo", es: "Tokio")
+        case .london: return pick(zh: "伦敦", ja: "ロンドン", ko: "런던", en: "London", fr: "Londres", es: "Londres")
+        case .barcelona: return pick(zh: "巴塞罗那", ja: "バルセロナ", ko: "바르셀로나", en: "Barcelona", fr: "Barcelone", es: "Barcelona")
+        case .beijing: return pick(zh: "北京", ja: "北京", ko: "베이징", en: "Beijing", fr: "Pékin", es: "Pekín")
+        case .shanghai: return pick(zh: "上海", ja: "上海", ko: "상하이", en: "Shanghai", fr: "Shanghai", es: "Shanghái")
+        case .bangkok: return pick(zh: "曼谷", ja: "バンコク", ko: "방콕", en: "Bangkok", fr: "Bangkok", es: "Bangkok")
+        }
+    }
+
+    public static func cityTagline(for city: GameCity) -> String {
+        switch city {
+        case .newYork: return pick(zh: "高空广告牌", ja: "高層ビルの看板", ko: "고층 빌보드", en: "High billboards", fr: "Hauts panneaux", es: "Altas vallas")
+        case .losAngeles: return pick(zh: "快节奏吊车", ja: "高速クレーン", ko: "고속 크레인", en: "Fast cranes", fr: "Grues rapides", es: "Grúas rápidas")
+        case .sanFrancisco: return pick(zh: "高差大长坡", ja: "高低差と大脚", ko: "높낮이 구간", en: "Big drops", fr: "Grands écarts", es: "Grandes saltos")
+        case .tokyo: return pick(zh: "霓虹电车 rush", ja: "ネオン電車", ko: "네온 전철", en: "Neon rail rush", fr: "Néons & rails", es: "Neón y tren")
+        case .london: return pick(zh: "绵密缓落", ja: "ゆるやか降下", ko: "부드러운 낙하", en: "Soft float", fr: "Chute douce", es: "Caída suave")
+        case .barcelona: return pick(zh: "短屋顶节奏", ja: "短い屋上連続", ko: "짧은 옥상 리듬", en: "Short roofs", fr: "Toits courts", es: "Techos cortos")
+        case .beijing: return pick(zh: "经典早高峰", ja: "王道ラッシュ", ko: "정통 출근길", en: "Balanced rush", fr: "Rush classique", es: "Hora pico pura")
+        case .shanghai: return pick(zh: "高密连廊", ja: "連廊ラッシュ", ko: "긴 회랑 구간", en: "Long hallways", fr: "Longs couloirs", es: "Pasillos largos")
+        case .bangkok: return pick(zh: "密集横梁", ja: "低い梁が連続", ko: "연속 낮은 보", en: "Low beams", fr: "Poutres basses", es: "Vigas bajas")
+        }
+    }
+
+    // MARK: - Districts
+
+    public static func districtTitle(key: String) -> String {
+        switch key {
+        case "ny_brownstone":
+            return pick(zh: "格林威治红砖", ja: "グリニッジのレンガ街", ko: "그리니치 벽돌 골목", en: "Brownstone Alley", fr: "Ruelle en grès brun", es: "Callejón brownstone")
+        case "ny_bridge":
+            return pick(zh: "黄车堵桥", ja: "イエローキャブ渋滞橋", ko: "옐로캡 정체 다리", en: "Yellow Cab Jam", fr: "Bouchon de taxis jaunes", es: "Atasco de taxis amarillos")
+        case "ny_times":
+            return pick(zh: "时代广场", ja: "タイムズスクエア", ko: "타임스 스퀘어", en: "Times Square", fr: "Times Square", es: "Times Square")
+        case "ny_spire":
+            return pick(zh: "曼哈顿尖塔", ja: "ミッドタウンの尖塔", ko: "미드타운 첨탑", en: "Midtown Spires", fr: "Flèches de Midtown", es: "Agujas de Midtown")
+        case "la_studio":
+            return pick(zh: "好莱坞影棚", ja: "ハリウッド撮影所", ko: "할리우드 스튜디오", en: "Studio Backlot", fr: "Studios de cinéma", es: "Estudios de cine")
+        case "la_freeway":
+            return pick(zh: "405 高速堵车", ja: "405号線大渋滞", ko: "405 고속도로 정체", en: "405 Freeway Jam", fr: "Bouchon sur la 405", es: "Atasco en la 405")
+        case "la_sunset":
+            return pick(zh: "日落大道", ja: "サンセット大通り", ko: "선셋 대로", en: "Sunset Boulevard", fr: "Sunset Boulevard", es: "Sunset Boulevard")
+        case "la_coast":
+            return pick(zh: "圣莫尼卡海岸", ja: "サンタモニカ海岸", ko: "산타모니카 해변", en: "Pacific Coast", fr: "Côte Pacifique", es: "Costa del Pacífico")
+        case "sf_ladies":
+            return pick(zh: "彩绘女士街", ja: "ペインテッド・レディース", ko: "페인티드 레이디스", en: "Painted Ladies", fr: "Painted Ladies", es: "Painted Ladies")
+        case "sf_cable":
+            return pick(zh: "坡道叮当车", ja: "坂道のケーブルカー", ko: "언덕 케이블카", en: "Cable Car Hill", fr: "Colline du tramway", es: "Colina del tranvía")
+        case "sf_bridge":
+            return pick(zh: "金门大桥", ja: "ゴールデンゲート橋", ko: "금문교", en: "Golden Gate", fr: "Golden Gate", es: "Golden Gate")
+        case "sf_fog":
+            return pick(zh: "雾夜海湾", ja: "霧のベイエリア", ko: "안개 낀 만", en: "Bay Fog Run", fr: "Brume de la baie", es: "Niebla de la bahía")
+        case "tyo_shibuya":
+            return pick(zh: "涩谷十字路口", ja: "渋谷スクランブル", ko: "시부야 스크램블", en: "Shibuya Crossing", fr: "Carrefour de Shibuya", es: "Cruce de Shibuya")
+        case "tyo_traffic":
+            return pick(zh: "首都高夜潮", ja: "首都高ナイト", ko: "수도고속도로 밤길", en: "Shuto Expressway", fr: "Autoroute Shuto", es: "Autopista Shuto")
+        case "tyo_rail":
+            return pick(zh: "山手线高架", ja: "山手線ガード下", ko: "야마노테선 고가", en: "Yamanote Viaduct", fr: "Viaduc Yamanote", es: "Viaducto Yamanote")
+        case "tyo_tower":
+            return pick(zh: "东京塔霓虹", ja: "東京タワーの夜", ko: "도쿄타워 네온", en: "Tokyo Tower Glow", fr: "Lueurs de Tokyo Tower", es: "Brillo de la Torre")
+        case "ldn_brick":
+            return pick(zh: "维多利亚砖巷", ja: "ビクトリア朝の路地", ko: "빅토리아 벽돌 골목", en: "Victorian Lane", fr: "Ruelle victorienne", es: "Callejón victoriano")
+        case "ldn_bus":
+            return pick(zh: "红巴士车潮", ja: "赤い二階建てバス", ko: "붉은 버스 행렬", en: "Red Bus Rush", fr: "Trafic de bus rouges", es: "Atasco de buses rojos")
+        case "ldn_tube":
+            return pick(zh: "伦敦地铁高架", ja: "地下鉄高架ライン", ko: "런던 지하철 고가", en: "Tube Viaduct", fr: "Viaduc du métro", es: "Viaducto del metro")
+        case "ldn_bigben":
+            return pick(zh: "大本钟暮雨", ja: "ビッグベンの雨夜", ko: "빅벤의 빗속", en: "Big Ben Rain", fr: "Pluie sur Big Ben", es: "Lluvia en el Big Ben")
+        case "bcn_gothic":
+            return pick(zh: "哥特老城区", ja: "ゴシック地区", ko: "고딕 지구", en: "Gothic Quarter", fr: "Quartier gothique", es: "Barrio Gótico")
+        case "bcn_cabs":
+            return pick(zh: "黑黄出租街", ja: "黒黄タクシー通り", ko: "흑황 택시 거리", en: "Diagonal Jam", fr: "Bouchon Diagonal", es: "Atasco en Diagonal")
+        case "bcn_mosaic":
+            return pick(zh: "马赛克步道", ja: "モザイク遊歩道", ko: "모자이크 산책로", en: "Mosaic Promenade", fr: "Promenade mosaïque", es: "Paseo de mosaico")
+        case "bcn_coast":
+            return pick(zh: "地中海日落", ja: "地中海の夕暮れ", ko: "지중해 노을", en: "Med Seafront", fr: "Front de mer", es: "Paseo marítimo")
+        case "bj_hutong":
+            return pick(zh: "胡同早高峰", ja: "胡同の朝ラッシュ", ko: "후퉁 아침 러시", en: "Hutong Morning", fr: "Matin dans les hutongs", es: "Mañana en el hutong")
+        case "bj_ring2":
+            return pick(zh: "二环车潮", ja: "第二環状線ラッシュ", ko: "2환순환도로 정체", en: "2nd Ring Traffic", fr: "Trafic du 2e périph'", es: "Tráfico del 2.º anillo")
+        case "bj_cbd":
+            return pick(zh: "国贸 CBD", ja: "国貿 CBD", ko: "궈마오 CBD", en: "Guomao CBD", fr: "CBD de Guomao", es: "CBD de Guomao")
+        case "bj_changan":
+            return pick(zh: "深夜长安街", ja: "深夜の長安街", ko: "심야의 창안제", en: "Midnight Avenue", fr: "Avenue de minuit", es: "Avenida de medianoche")
+        case "sh_shikumen":
+            return pick(zh: "石库门里弄", ja: "石庫門の路地", ko: "석고문 골목", en: "Shikumen Lanes", fr: "Ruelles Shikumen", es: "Callejones Shikumen")
+        case "sh_elevated":
+            return pick(zh: "延安高架", ja: "延安高架ラッシュ", ko: "옌안 고가도로", en: "Yan'an Elevated", fr: "Viaduc Yan'an", es: "Viaducto Yan'an")
+        case "sh_lujiazui":
+            return pick(zh: "陆家嘴霓虹", ja: "陸家嘴ネオン", ko: "루자쭈이 네온", en: "Lujiazui Skyline", fr: "Skyline de Lujiazui", es: "Horizonte de Lujiazui")
+        case "sh_bund":
+            return pick(zh: "外滩江风", ja: "外灘の川風", ko: "와이탄 강바람", en: "The Bund Night", fr: "Nuit sur le Bund", es: "Noche en el Bund")
+        case "bkk_traffic":
+            return pick(zh: "素坤逸大堵车", ja: "スクンビット大渋滞", ko: "수쿰빗 대정체", en: "Sukhumvit Gridlock", fr: "Embouteillage Sukhumvit", es: "Atasco en Sukhumvit")
+        case "bkk_bts":
+            return pick(zh: "BTS 轻轨高架", ja: "BTS 高架鉄道", ko: "BTS 고가철도", en: "BTS Skytrain", fr: "Skytrain BTS", es: "Skytrain BTS")
+        case "bkk_market":
+            return pick(zh: "霓虹夜市", ja: "ネオン夜市", ko: "네온 야시장", en: "Neon Night Market", fr: "Marché nocturne néon", es: "Mercado nocturno neón")
+        case "bkk_river":
+            return pick(zh: "湄南河畔天灯", ja: "チャオプラヤー川ランタン", ko: "짜오프라야 강 등불", en: "River Lantern Run", fr: "Lanternes sur le fleuve", es: "Faroles junto al río")
+        default:
+            return key
+        }
+    }
+
+    // MARK: - Modifier Callouts
+
+    public static var shieldSavedCallout: String {
+        pick(zh: "护盾挡下！", ja: "シールド発動！", ko: "보호막 방어!", en: "SHIELD SAVED!", fr: "BOUCLIER !", es: "¡ESCUDO!")
+    }
+
+    public static var windTailwindLabel: String {
+        pick(zh: "顺风加速", ja: "追い風", ko: "순풍", en: "TAILWIND", fr: "VENT ARRIÈRE", es: "VIENTO A FAVOR")
+    }
+
+    public static var windHeadwindLabel: String {
+        pick(zh: "逆风减速", ja: "向かい風", ko: "역풍", en: "HEADWIND", fr: "VENT DE FACE", es: "VIENTO EN CONTRA")
+    }
+
+    public static var beatBonusCallout: String {
+        pick(zh: "卡点回能!", ja: "ビート回復!", ko: "비트 충전!", en: "BEAT BOOST!", fr: "RYTHME + !", es: "¡PULSO +!")
+    }
+
+    public static var artComingSoonTag: String {
+        pick(zh: "美术筹备中", ja: "アート準備中", ko: "아트 준비 중", en: "Art soon", fr: "Visuel bientôt", es: "Arte pronto")
     }
 
     // MARK: - Trail Skins

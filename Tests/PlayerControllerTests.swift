@@ -539,4 +539,173 @@ final class PlayerControllerTests: XCTestCase {
         XCTAssertTrue(sawBump)
         XCTAssertGreaterThan(controller.flightWallBumpTimer, 0)
     }
+
+    // MARK: - Run Modifiers & One-Time Shield
+
+    func testWindSpeedBiasIsClampedAndSpeedScaleAffectsVelocity() {
+        let floor = CGRect(x: -100, y: 0, width: 50_000, height: 100)
+        let start = CGPoint(x: 0, y: floor.maxY + GameConfig.playerHeight * 0.5)
+
+        let baseline = PlayerController(startPosition: start)
+        baseline.advance(dt: dt, input: PlayerInput(), solidRects: [floor], isNearTakeoffEdge: false)
+
+        let fast = PlayerController(startPosition: start)
+        fast.modifiers = RunModifiers(city: .losAngeles, theme: .night, speedScale: 1.18)
+        fast.reset(at: start)
+        fast.windSpeedBias = 0.99
+        XCTAssertEqual(fast.windSpeedBias, 0.18, accuracy: 0.0001)
+        fast.windSpeedBias = -0.99
+        XCTAssertEqual(fast.windSpeedBias, -0.18, accuracy: 0.0001)
+        fast.windSpeedBias = 0.10
+
+        for _ in 0..<120 {
+            baseline.advance(dt: dt, input: PlayerInput(), solidRects: [floor], isNearTakeoffEdge: false)
+            fast.advance(dt: dt, input: PlayerInput(), solidRects: [floor], isNearTakeoffEdge: false)
+        }
+        XCTAssertGreaterThan(fast.velocity.x, baseline.velocity.x)
+    }
+
+    func testFallSpeedScaleSlowsNormalFallButNotFastFall() {
+        let start = CGPoint(x: 0, y: 200)
+
+        let normal = PlayerController(startPosition: start)
+        let london = PlayerController(startPosition: start)
+        london.modifiers = RunModifiers(city: .london, theme: .day, fallSpeedScale: 0.88)
+        london.reset(at: start)
+
+        for _ in 0..<60 {
+            normal.advance(dt: dt, input: PlayerInput(), solidRects: [], isNearTakeoffEdge: false)
+            london.advance(dt: dt, input: PlayerInput(), solidRects: [], isNearTakeoffEdge: false)
+        }
+
+        // Falling in London must be gentler (less negative velocity.y and higher position.y).
+        XCTAssertGreaterThan(london.velocity.y, normal.velocity.y)
+        XCTAssertGreaterThan(london.position.y, normal.position.y)
+        XCTAssertEqual(london.velocity.y, -GameConfig.maxJumpSpeed * 0.88, accuracy: 0.5)
+
+        // Fast fall overrides umbrella float speed immediately.
+        london.advance(dt: dt, input: PlayerInput(slideHeld: true, slideJustPressed: true), solidRects: [], isNearTakeoffEdge: false)
+        XCTAssertTrue(london.isFastFalling)
+        XCTAssertEqual(london.velocity.y, GameConfig.fastFallVelocity, accuracy: 0.5)
+    }
+
+    func testGravityScaleAndPerfectEdgeWindowScale() {
+        let start = CGPoint(x: 0, y: 200)
+        let normal = PlayerController(startPosition: start)
+        let floaty = PlayerController(startPosition: start)
+        floaty.modifiers = RunModifiers(city: .newYork, theme: .rain, gravityScale: 0.90, perfectEdgeWindowScale: 1.15)
+        floaty.reset(at: start)
+
+        XCTAssertEqual(floaty.effectivePerfectEdgeWindow, GameConfig.perfectEdgeWindow * 1.15, accuracy: 0.001)
+
+        for _ in 0..<10 {
+            normal.advance(dt: dt, input: PlayerInput(), solidRects: [], isNearTakeoffEdge: false)
+            floaty.advance(dt: dt, input: PlayerInput(), solidRects: [], isNearTakeoffEdge: false)
+        }
+        XCTAssertGreaterThan(floaty.velocity.y, normal.velocity.y)
+    }
+
+    func testEnergyGainScaleAndSmashEnergyRefund() {
+        let floor = CGRect(x: -100, y: 0, width: 10_000, height: 100)
+        let start = CGPoint(x: 0, y: floor.maxY + GameConfig.playerHeight * 0.5)
+
+        let normal = PlayerController(startPosition: start)
+        let boosted = PlayerController(startPosition: start)
+        boosted.modifiers = RunModifiers(city: .bangkok, theme: .night, energyGainScale: 1.40, smashEnergyRefund: 0.20)
+        boosted.reset(at: start)
+
+        normal.advance(dt: dt, input: PlayerInput(), solidRects: [floor], isNearTakeoffEdge: false)
+        boosted.advance(dt: dt, input: PlayerInput(), solidRects: [floor], isNearTakeoffEdge: false)
+        XCTAssertGreaterThan(boosted.energy, normal.energy)
+
+        // Perfect jump energy gain scales by energyGainScale.
+        let beforeNormalJump = normal.energy
+        let beforeBoostedJump = boosted.energy
+        normal.advance(dt: dt, input: PlayerInput(jumpHeld: true, jumpJustPressed: true), solidRects: [floor], isNearTakeoffEdge: true)
+        boosted.advance(dt: dt, input: PlayerInput(jumpHeld: true, jumpJustPressed: true), solidRects: [floor], isNearTakeoffEdge: true)
+        let normalGain = normal.energy - beforeNormalJump
+        let boostedGain = boosted.energy - beforeBoostedJump
+        XCTAssertGreaterThan(boostedGain, normalGain)
+
+        // Dash smash refunds smashEnergyRefund clamped to 0...1.
+        boosted.addEnergy(1.0)
+        boosted.advance(dt: dt, input: PlayerInput(dashJustPressed: true), solidRects: [floor], isNearTakeoffEdge: false)
+        let energyAfterDashStart = boosted.energy
+        let smashEvents = boosted.applyObstacleClip(kind: .low)
+        XCTAssertEqual(smashEvents, [.smashedObstacle])
+        XCTAssertEqual(boosted.energy, min(1.0, energyAfterDashStart + 0.20), accuracy: 0.001)
+    }
+
+    func testOneTimeShieldSavesFromAbyssFallThenExpires() {
+        let controller = PlayerController(startPosition: CGPoint(x: 0, y: 0))
+        controller.modifiers = RunModifiers(city: .beijing, theme: .snow, hasOneTimeShield: true)
+        controller.reset(at: CGPoint(x: 0, y: 0))
+        XCTAssertEqual(controller.shieldCharges, 1)
+
+        var saved = false
+        for _ in 0..<240 {
+            let events = controller.advance(dt: dt, input: PlayerInput(), solidRects: [], isNearTakeoffEdge: false)
+            if events.contains(.shieldSaved) {
+                saved = true
+                XCTAssertFalse(controller.isDead)
+                XCTAssertEqual(controller.shieldCharges, 0)
+                XCTAssertGreaterThanOrEqual(controller.position.y, 120)
+                // Because advance() sub-steps high-speed motion, one sub-step may tick after shield save.
+                XCTAssertGreaterThan(controller.velocity.y, GameConfig.maxJumpSpeed * 1.25)
+                XCTAssertLessThanOrEqual(controller.velocity.y, GameConfig.maxJumpSpeed * 1.35 + 0.01)
+                XCTAssertGreaterThan(controller.shieldInvulnTimer, 0.80)
+                XCTAssertLessThanOrEqual(controller.shieldInvulnTimer, 0.85)
+                XCTAssertEqual(controller.airJumpsRemaining, 1)
+                break
+            }
+        }
+        XCTAssertTrue(saved)
+
+        // Confirm timer ticks down and a second fall kills normally.
+        let initialInvuln = controller.shieldInvulnTimer
+        controller.advance(dt: dt, input: PlayerInput(), solidRects: [], isNearTakeoffEdge: false)
+        XCTAssertLessThan(controller.shieldInvulnTimer, initialInvuln)
+
+        var died = false
+        for _ in 0..<300 {
+            let events = controller.advance(dt: dt, input: PlayerInput(), solidRects: [], isNearTakeoffEdge: false)
+            if events.contains(.died(reason: .fall)) {
+                died = true
+                break
+            }
+        }
+        XCTAssertTrue(died)
+        XCTAssertTrue(controller.isDead)
+    }
+
+    func testOneTimeShieldSavesFromFatalWallCollision() {
+        let floor = CGRect(x: -100, y: 0, width: 120, height: 100)
+        let wall = CGRect(x: 20, y: 0, width: 80, height: 220)
+        let start = CGPoint(x: 0, y: floor.maxY + GameConfig.playerHeight * 0.5)
+        let controller = PlayerController(startPosition: start)
+        controller.modifiers = RunModifiers(city: .beijing, theme: .snow, hasOneTimeShield: true)
+        controller.reset(at: start)
+        XCTAssertEqual(controller.shieldCharges, 1)
+
+        var saved = false
+        for _ in 0..<40 {
+            let events = controller.advance(dt: dt, input: PlayerInput(), solidRects: [floor, wall], isNearTakeoffEdge: false)
+            if events.contains(.shieldSaved) {
+                saved = true
+                XCTAssertFalse(controller.isDead)
+                XCTAssertEqual(controller.shieldCharges, 0)
+                XCTAssertGreaterThanOrEqual(controller.velocity.y, GameConfig.maxJumpSpeed * 0.95 - 0.5)
+                XCTAssertGreaterThanOrEqual(controller.hitbox.minY, wall.maxY - 0.5)
+                XCTAssertEqual(controller.shieldInvulnTimer, 0.85, accuracy: 0.001)
+                break
+            }
+        }
+        XCTAssertTrue(saved)
+
+        // Player stays alive running forward after the shield vault.
+        for _ in 0..<10 {
+            controller.advance(dt: dt, input: PlayerInput(), solidRects: [floor, wall], isNearTakeoffEdge: false)
+            XCTAssertFalse(controller.isDead)
+        }
+    }
 }

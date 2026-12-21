@@ -8,6 +8,7 @@ public enum WeatherKind: String, Equatable {
     case embers
     case neon
     case rain
+    case snow
 }
 
 public struct ThemePalette {
@@ -74,36 +75,117 @@ public struct ThemePalette {
     }
 }
 
-public enum GameTheme: String, CaseIterable, Identifiable {
-    case classic
-    case dusk
-    case cyber
+public struct ThemeModifier: Equatable, Sendable {
+    public let speedScale: Double
+    public let gravityScale: Double
+    public let fallSpeedScale: Double
+    public let energyGainScale: Double
+    public let comboDecayScale: Double
+    public let salaryMultiplier: Double
+    public let overheadRateScale: Double
+    public let collapseBombWeightScale: Double
+    public let flightPickupValueScale: Double
+    public let hasWindCycles: Bool
+    public let windSpeedAmplitude: Double
+    public let hasBeatBonus: Bool
+    public let beatBonusEnergy: Double
+    public let hasOneTimeShield: Bool
+    public let smashEnergyRefund: Double
+    public let isSpotlightNight: Bool
+
+    public init(
+        speedScale: Double = 1.0,
+        gravityScale: Double = 1.0,
+        fallSpeedScale: Double = 1.0,
+        energyGainScale: Double = 1.0,
+        comboDecayScale: Double = 1.0,
+        salaryMultiplier: Double = 1.0,
+        overheadRateScale: Double = 1.0,
+        collapseBombWeightScale: Double = 1.0,
+        flightPickupValueScale: Double = 1.0,
+        hasWindCycles: Bool = false,
+        windSpeedAmplitude: Double = 0.0,
+        hasBeatBonus: Bool = false,
+        beatBonusEnergy: Double = 0.0,
+        hasOneTimeShield: Bool = false,
+        smashEnergyRefund: Double = 0.0,
+        isSpotlightNight: Bool = false
+    ) {
+        self.speedScale = speedScale
+        self.gravityScale = gravityScale
+        self.fallSpeedScale = fallSpeedScale
+        self.energyGainScale = energyGainScale
+        self.comboDecayScale = comboDecayScale
+        self.salaryMultiplier = salaryMultiplier
+        self.overheadRateScale = overheadRateScale
+        self.collapseBombWeightScale = collapseBombWeightScale
+        self.flightPickupValueScale = flightPickupValueScale
+        self.hasWindCycles = hasWindCycles
+        self.windSpeedAmplitude = windSpeedAmplitude
+        self.hasBeatBonus = hasBeatBonus
+        self.beatBonusEnergy = beatBonusEnergy
+        self.hasOneTimeShield = hasOneTimeShield
+        self.smashEnergyRefund = smashEnergyRefund
+        self.isSpotlightNight = isSpotlightNight
+    }
+}
+
+public enum GameTheme: String, CaseIterable, Identifiable, Sendable {
+    case sunny
+    case day
+    case night
     case rain
-    case aurora
-    case crimson
-    case abyss
+    case snow
 
     private static let storageKey = "verge.selectedTheme"
 
     public var id: String { rawValue }
 
-    public var requiredLevel: Int {
+    public var requiredLevel: Int { 1 }
+
+    /// Future IAP identifier metadata (not enforced yet during TestFlight preview).
+    public var iapProductID: String? { nil }
+
+    /// All 5 themes are unlocked for play.
+    public var isUnlockedForPlay: Bool { true }
+
+    public var modifier: ThemeModifier {
         switch self {
-        case .classic, .dusk, .cyber, .rain:
-            return 1
-        case .aurora:
-            return 2
-        case .crimson:
-            return 3
-        case .abyss:
-            return 4
+        case .sunny:
+            return ThemeModifier(
+                energyGainScale: 1.25
+            )
+        case .day:
+            return ThemeModifier()
+        case .night:
+            return ThemeModifier(
+                speedScale: 1.08,
+                flightPickupValueScale: 1.20,
+                hasBeatBonus: true,
+                beatBonusEnergy: 0.10,
+                isSpotlightNight: true
+            )
+        case .rain:
+            return ThemeModifier(
+                gravityScale: 0.94,
+                salaryMultiplier: 1.15,
+                hasWindCycles: true,
+                windSpeedAmplitude: 0.12
+            )
+        case .snow:
+            return ThemeModifier(
+                gravityScale: 0.95,
+                fallSpeedScale: 0.90,
+                salaryMultiplier: 1.20,
+                flightPickupValueScale: 1.20
+            )
         }
     }
 
     public static func loadSaved() -> GameTheme {
         guard let raw = UserDefaults.standard.string(forKey: storageKey),
               let theme = GameTheme(rawValue: raw) else {
-            return .classic
+            return .day
         }
         return theme
     }
@@ -114,12 +196,30 @@ public enum GameTheme: String, CaseIterable, Identifiable {
 
     public var palette: ThemePalette {
         switch self {
-        case .classic:
+        case .sunny:
             return ThemePalette(
-                displayName: "阴天早八",
-                shortName: "MORNING",
-                skyTop: UIColor(hex: 0xA9ACB2),
-                skyBottom: UIColor(hex: 0xDCE0E5),
+                displayName: "晴天",
+                shortName: "SUNNY",
+                skyTop: UIColor(hex: 0x4FA3E3),
+                skyBottom: UIColor(hex: 0xFFF0C2),
+                farFog: UIColor(hex: 0xF5E5B8),
+                midTint: UIColor(hex: 0x6E8399),
+                buildingTint: UIColor(hex: 0x3B4C5E),
+                tintStrength: 0.18,
+                accent: UIColor(hex: 0xFFD24D),
+                secondaryAccent: UIColor(hex: 0xFF9B42),
+                calloutColor: UIColor(hex: 0xFFE380),
+                weatherKind: .ash,
+                vignetteAlpha: 0.14,
+                scanlines: false,
+                hudBg: UIColor(hex: 0x1D2E3F, alpha: 0.62)
+            )
+        case .day:
+            return ThemePalette(
+                displayName: "白天",
+                shortName: "DAY",
+                skyTop: UIColor(hex: 0x9CA6B2),
+                skyBottom: UIColor(hex: 0xE0E5EC),
                 farFog: UIColor(hex: 0xC6CBD2),
                 midTint: UIColor(hex: 0x6F747D),
                 buildingTint: UIColor(hex: 0x3A3D45),
@@ -128,117 +228,63 @@ public enum GameTheme: String, CaseIterable, Identifiable {
                 secondaryAccent: UIColor(hex: 0xD0D4DC),
                 calloutColor: UIColor(hex: 0xFFFFFF),
                 weatherKind: .ash,
-                vignetteAlpha: 0.22,
+                vignetteAlpha: 0.18,
                 scanlines: false,
                 hudBg: UIColor(hex: 0x1D1F24, alpha: 0.62)
             )
-        case .dusk:
+        case .night:
             return ThemePalette(
-                displayName: "晚六点下班",
-                shortName: "6:00 PM",
-                skyTop: UIColor(hex: 0x2F1E3A),
-                skyBottom: UIColor(hex: 0xE88D48),
-                farFog: UIColor(hex: 0xB85D43),
-                midTint: UIColor(hex: 0x4A2B36),
-                buildingTint: UIColor(hex: 0x241724),
-                tintStrength: 0.42,
-                accent: UIColor(hex: 0xFFB84D),
-                secondaryAccent: UIColor(hex: 0xFF6B4A),
-                calloutColor: UIColor(hex: 0xFFD27D),
-                weatherKind: .embers,
-                vignetteAlpha: 0.34,
-                scanlines: false,
-                hudBg: UIColor(hex: 0x23141E, alpha: 0.66)
-            )
-        case .cyber:
-            return ThemePalette(
-                displayName: "深夜通宵",
-                shortName: "OVERTIME",
-                skyTop: UIColor(hex: 0x09061B),
-                skyBottom: UIColor(hex: 0x281349),
-                farFog: UIColor(hex: 0x4C1D6F),
-                midTint: UIColor(hex: 0x1D1A42),
-                buildingTint: UIColor(hex: 0x0E0D22),
+                displayName: "晚上",
+                shortName: "NIGHT",
+                skyTop: UIColor(hex: 0x080B1F),
+                skyBottom: UIColor(hex: 0x24174A),
+                farFog: UIColor(hex: 0x3F1F6B),
+                midTint: UIColor(hex: 0x1B1840),
+                buildingTint: UIColor(hex: 0x0C0B22),
                 tintStrength: 0.56,
                 accent: UIColor(hex: 0x00F5FF),
                 secondaryAccent: UIColor(hex: 0xFF2EA6),
                 calloutColor: UIColor(hex: 0x5EFBFF),
                 weatherKind: .neon,
-                vignetteAlpha: 0.42,
+                vignetteAlpha: 0.36,
                 scanlines: true,
-                hudBg: UIColor(hex: 0x0B0820, alpha: 0.72)
+                hudBg: UIColor(hex: 0x0A0820, alpha: 0.72)
             )
         case .rain:
             return ThemePalette(
-                displayName: "台风通勤",
-                shortName: "TYPHOON",
-                skyTop: UIColor(hex: 0x0D1621),
-                skyBottom: UIColor(hex: 0x2C4154),
-                farFog: UIColor(hex: 0x3A5066),
-                midTint: UIColor(hex: 0x1C2B3A),
-                buildingTint: UIColor(hex: 0x101822),
-                tintStrength: 0.48,
+                displayName: "雨",
+                shortName: "RAIN",
+                skyTop: UIColor(hex: 0x0E1A26),
+                skyBottom: UIColor(hex: 0x344E63),
+                farFog: UIColor(hex: 0x3E586E),
+                midTint: UIColor(hex: 0x1D2F40),
+                buildingTint: UIColor(hex: 0x101A24),
+                tintStrength: 0.46,
                 accent: UIColor(hex: 0x7EC8FF),
                 secondaryAccent: UIColor(hex: 0xB8E4FF),
                 calloutColor: UIColor(hex: 0xA8DCFF),
                 weatherKind: .rain,
-                vignetteAlpha: 0.38,
+                vignetteAlpha: 0.30,
                 scanlines: false,
-                hudBg: UIColor(hex: 0x0C1520, alpha: 0.70)
+                hudBg: UIColor(hex: 0x0C1722, alpha: 0.70)
             )
-        case .aurora:
+        case .snow:
             return ThemePalette(
-                displayName: "带薪休假",
-                shortName: "PTO DAY",
-                skyTop: UIColor(hex: 0x6BAEC9),
-                skyBottom: UIColor(hex: 0xE2F7F5),
-                farFog: UIColor(hex: 0xB8E0DF),
-                midTint: UIColor(hex: 0x4E8394),
-                buildingTint: UIColor(hex: 0x24424F),
-                tintStrength: 0.28,
-                accent: UIColor(hex: 0x3DF2C8),
-                secondaryAccent: UIColor(hex: 0xB5F3FF),
-                calloutColor: UIColor(hex: 0x8CFCE3),
-                weatherKind: .ash,
-                vignetteAlpha: 0.20,
+                displayName: "雪",
+                shortName: "SNOW",
+                skyTop: UIColor(hex: 0x6B8FAD),
+                skyBottom: UIColor(hex: 0xE4F2FC),
+                farFog: UIColor(hex: 0xCBE2F2),
+                midTint: UIColor(hex: 0x5A768F),
+                buildingTint: UIColor(hex: 0x2F4458),
+                tintStrength: 0.24,
+                accent: UIColor(hex: 0xFFFFFF),
+                secondaryAccent: UIColor(hex: 0x8CE6FF),
+                calloutColor: UIColor(hex: 0xDFF6FF),
+                weatherKind: .snow,
+                vignetteAlpha: 0.18,
                 scanlines: false,
-                hudBg: UIColor(hex: 0x102731, alpha: 0.64)
-            )
-        case .crimson:
-            return ThemePalette(
-                displayName: "DDL 警报",
-                shortName: "DEADLINE",
-                skyTop: UIColor(hex: 0x16070B),
-                skyBottom: UIColor(hex: 0x5B131E),
-                farFog: UIColor(hex: 0x7A1C26),
-                midTint: UIColor(hex: 0x381219),
-                buildingTint: UIColor(hex: 0x1B090C),
-                tintStrength: 0.54,
-                accent: UIColor(hex: 0xFF334B),
-                secondaryAccent: UIColor(hex: 0xFFA229),
-                calloutColor: UIColor(hex: 0xFF7B59),
-                weatherKind: .embers,
-                vignetteAlpha: 0.44,
-                scanlines: true,
-                hudBg: UIColor(hex: 0x1A0609, alpha: 0.72)
-            )
-        case .abyss:
-            return ThemePalette(
-                displayName: "凌晨三点",
-                shortName: "3:00 AM",
-                skyTop: UIColor(hex: 0x040B1A),
-                skyBottom: UIColor(hex: 0x142C52),
-                farFog: UIColor(hex: 0x1D3B6B),
-                midTint: UIColor(hex: 0x102240),
-                buildingTint: UIColor(hex: 0x071022),
-                tintStrength: 0.50,
-                accent: UIColor(hex: 0x2AF5E5),
-                secondaryAccent: UIColor(hex: 0x9B6BFF),
-                calloutColor: UIColor(hex: 0x7DFCF0),
-                weatherKind: .rain,
-                vignetteAlpha: 0.40,
-                scanlines: false,
-                hudBg: UIColor(hex: 0x050E20, alpha: 0.72)
+                hudBg: UIColor(hex: 0x1A2E40, alpha: 0.64)
             )
         }
     }

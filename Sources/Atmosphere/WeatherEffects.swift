@@ -30,6 +30,9 @@ public final class WeatherEffects: SKNode {
         var alphaScale: CGFloat
     }
 
+    /// Horizontal wind factor in `-1...1` (negative = headwind pushing left, positive = tailwind).
+    public var windFactor: CGFloat = 0
+
     // MARK: - State
 
     private var viewportSize: CGSize
@@ -49,6 +52,7 @@ public final class WeatherEffects: SKNode {
     private let streakTexture: SKTexture
     private let glowDotTexture: SKTexture
     private let ashFlakeTexture: SKTexture
+    private let snowFlakeTexture: SKTexture
     private let speedLineTexture: SKTexture
 
     // MARK: - Init
@@ -60,6 +64,7 @@ public final class WeatherEffects: SKNode {
         self.streakTexture = Self.makeStreakTexture(width: 2, height: 22)
         self.glowDotTexture = Self.makeGlowDotTexture(diameter: 14)
         self.ashFlakeTexture = Self.makeAshFlakeTexture(size: 10)
+        self.snowFlakeTexture = Self.makeGlowDotTexture(diameter: 12)
         self.speedLineTexture = Self.makeSpeedLineTexture(width: 96, height: 3)
 
         super.init()
@@ -198,6 +203,8 @@ public final class WeatherEffects: SKNode {
             count = 50
         case .ash:
             count = 48
+        case .snow:
+            count = 64
         }
 
         particles.reserveCapacity(count)
@@ -300,6 +307,28 @@ public final class WeatherEffects: SKNode {
                 baseAlpha: alpha,
                 depth: depth
             )
+
+        case .snow:
+            sprite.texture = snowFlakeTexture
+            let t = max(0, min(1, (depth - 0.45) / 0.55))
+            let size = 2.0 + t * 2.8
+            sprite.size = CGSize(width: size, height: size)
+            sprite.color = (index % 4 == 0)
+                ? palette.secondaryAccent
+                : UIColor.white
+            sprite.colorBlendFactor = 1.0
+            let alpha = 0.45 + t * 0.45
+            sprite.alpha = alpha
+            return WeatherParticle(
+                sprite: sprite,
+                vx: -20 - t * 32,
+                vy: -26 - t * 30,
+                wobblePhase: CGFloat.random(in: 0...(2 * .pi)),
+                wobbleAmp: CGFloat.random(in: 12...28),
+                wobbleFreq: CGFloat.random(in: 1.0...2.2),
+                baseAlpha: alpha,
+                depth: depth
+            )
         }
     }
 
@@ -385,6 +414,8 @@ public final class WeatherEffects: SKNode {
         let spanW = halfW * 2
         let spanH = halfH * 2
         let windPush = max(0, min(320, worldSpeedX * 0.34))
+        let clampedWind = max(-1, min(1, windFactor))
+        let typhoonDrift = clampedWind * 260
 
         for i in particles.indices {
             let depth = particles[i].depth
@@ -396,21 +427,27 @@ public final class WeatherEffects: SKNode {
                 wobble = 0
             }
 
-            let dx = (particles[i].vx - windPush * depth) * dt
-            let dy = (particles[i].vy + wobble * 0.35) * dt
+            let isSnow = palette.weatherKind == .snow
+            let effectiveVX = particles[i].vx + (typhoonDrift - windPush) * depth + (isSnow ? wobble : 0)
+            let dx = effectiveVX * dt
+            let dy = (particles[i].vy + (isSnow ? wobble * 0.15 : wobble * 0.35)) * dt
             particles[i].sprite.position.x += dx
             particles[i].sprite.position.y += dy
 
             if palette.weatherKind == .rain {
-                // Angle streaks subtly into the wind as runner accelerates.
-                let slope = abs(particles[i].vx - windPush * depth) / max(1, abs(particles[i].vy))
-                particles[i].sprite.zRotation = min(0.75, atan(slope))
+                // Angle streaks with net horizontal wind so headwinds lean steeply back
+                // and tailwinds ease vertical or tip forward.
+                let slope = -effectiveVX / max(1, abs(particles[i].vy))
+                particles[i].sprite.zRotation = max(-0.85, min(0.95, atan(slope)))
             } else if palette.weatherKind == .embers {
                 let twinkle = 0.72 + 0.28 * sin(particles[i].wobblePhase * 1.9)
                 particles[i].sprite.alpha = particles[i].baseAlpha * twinkle
             } else if palette.weatherKind == .neon {
                 let flicker = 0.65 + 0.35 * sin(CGFloat(elapsed) * particles[i].wobbleFreq + particles[i].wobblePhase)
                 particles[i].sprite.alpha = particles[i].baseAlpha * flicker
+            } else if isSnow {
+                let shimmer = 0.85 + 0.15 * sin(particles[i].wobblePhase * 1.3)
+                particles[i].sprite.alpha = particles[i].baseAlpha * shimmer
             }
 
             if particles[i].sprite.position.x < -halfW {
@@ -418,6 +455,7 @@ public final class WeatherEffects: SKNode {
                 particles[i].sprite.position.y = CGFloat.random(in: -halfH...halfH)
             } else if particles[i].sprite.position.x > halfW {
                 particles[i].sprite.position.x -= spanW
+                particles[i].sprite.position.y = CGFloat.random(in: -halfH...halfH)
             }
 
             if particles[i].sprite.position.y < -halfH {

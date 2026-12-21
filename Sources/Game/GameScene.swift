@@ -22,6 +22,13 @@ public final class GameScene: SKScene {
     private let foregroundLayer = SKNode()
     private let playerNode = PlayerNode()
     private let flashOverlay = SKSpriteNode(color: .white, size: CGSize(width: 1200, height: 600))
+    private let spotlightOverlay = SKSpriteNode()
+    private var activeModifiers = RunModifiers.combine(city: .beijing, theme: .day)
+    private var windCycleElapsed: TimeInterval = 0
+    private var currentWindDirection: Int = 0
+    private var currentWindFactor: CGFloat = 0
+    private var lastDistrictGlobalIndex: Int = 0
+    private var districtBannerTimer: TimeInterval = 0
 
     private var parallax: ParallaxBackground!
     private var weather: WeatherEffects!
@@ -178,6 +185,9 @@ public final class GameScene: SKScene {
     // MARK: - Setup
 
     private func setupSceneGraph() {
+        AssetManifest.shared.setActiveCity(hud.selectedCity)
+        activeModifiers = RunModifiers.combine(city: hud.selectedCity, theme: hud.selectedTheme)
+        controller.modifiers = activeModifiers
         let palette = hud.selectedTheme.palette
 
         worldLayer.zPosition = 0
@@ -202,6 +212,13 @@ public final class GameScene: SKScene {
             self?.audio.playFlyby()
         }
         cameraNode.addChild(parallax)
+
+        spotlightOverlay.zPosition = 95
+        spotlightOverlay.texture = Self.makeSpotlightTexture(size: CGSize(width: 512, height: 256))
+        spotlightOverlay.size = CGSize(width: viewportSize.width * 1.15, height: viewportSize.height * 1.15)
+        spotlightOverlay.alpha = activeModifiers.isSpotlightNight ? 0.72 : 0.0
+        spotlightOverlay.isHidden = !activeModifiers.isSpotlightNight
+        cameraNode.addChild(spotlightOverlay)
 
         weather = WeatherEffects(viewportSize: viewportSize, theme: palette)
         weather.zPosition = 100
@@ -284,6 +301,11 @@ public final class GameScene: SKScene {
             debugForcedSurgeEnergy = Double(min(max(percent, 0), 100)) / 100.0
         }
         #endif
+        if let cityFlagIdx = args.firstIndex(of: "--city"),
+           cityFlagIdx + 1 < args.count,
+           let requestedCity = GameCity(rawValue: args[cityFlagIdx + 1]) ?? GameCity.allCases.first(where: { $0.rawValue.lowercased() == args[cityFlagIdx + 1].lowercased() }) {
+            applyCity(requestedCity, recommendTheme: true)
+        }
         if let themeFlagIdx = args.firstIndex(of: "--theme"),
            themeFlagIdx + 1 < args.count,
            let requestedTheme = GameTheme(rawValue: args[themeFlagIdx + 1].lowercased()) {
@@ -315,6 +337,7 @@ public final class GameScene: SKScene {
             self.size = newSize
             parallax?.resize(to: newSize)
             weather?.resize(to: newSize)
+            spotlightOverlay.size = CGSize(width: newSize.width * 1.15, height: newSize.height * 1.15)
             flashOverlay.size = CGSize(width: newSize.width * 1.4, height: newSize.height * 1.4)
             #if DEBUG
             perfLabel.position = CGPoint(x: 0, y: -newSize.height * 0.5 + 8)
@@ -388,6 +411,26 @@ public final class GameScene: SKScene {
         audio.resumeMusic()
     }
 
+    public func applyCity(_ city: GameCity, recommendTheme: Bool = true) {
+        if hud.selectedCity != city {
+            hud.selectedCity = city
+        }
+        AssetManifest.shared.setActiveCity(city)
+        flightPickupFrames.removeAll()
+        levelBuilder?.reloadCityTextures()
+        playerNode.reloadCityTextures()
+        parallax?.reloadCityTextures()
+
+        if recommendTheme {
+            applyTheme(city.recommendedTheme)
+        } else {
+            refreshActiveModifiers()
+        }
+        if hud.phase == .menu {
+            resetMenuBackdrop()
+        }
+    }
+
     public func applyTheme(_ theme: GameTheme) {
         if hud.selectedTheme != theme {
             hud.selectedTheme = theme
@@ -397,6 +440,23 @@ public final class GameScene: SKScene {
         parallax?.applyTheme(palette)
         weather?.applyTheme(palette)
         levelBuilder?.applyTheme(palette)
+        refreshActiveModifiers()
+    }
+
+    private func refreshActiveModifiers() {
+        activeModifiers = RunModifiers.combine(city: hud.selectedCity, theme: hud.selectedTheme)
+        controller.modifiers = activeModifiers
+        spotlightOverlay.isHidden = !activeModifiers.isSpotlightNight
+        spotlightOverlay.alpha = activeModifiers.isSpotlightNight ? 0.72 : 0.0
+        if !activeModifiers.hasWindCycles {
+            windCycleElapsed = 0
+            currentWindDirection = 0
+            currentWindFactor = 0
+            controller.windSpeedBias = 0
+            weather?.windFactor = 0
+            hud.windDirection = 0
+        }
+        hud.shieldActive = activeModifiers.hasOneTimeShield && (hud.phase == .menu || controller.shieldCharges > 0)
     }
 
     public func cycleTheme() {
@@ -528,7 +588,18 @@ public final class GameScene: SKScene {
         lastPushedComboRatio = 0
 
         let palette = hud.selectedTheme.palette
-        levelBuilder.reset(theme: palette, seed: hud.runMode.makeSeed())
+        activeModifiers = RunModifiers.combine(city: hud.selectedCity, theme: hud.selectedTheme)
+        controller.modifiers = activeModifiers
+        windCycleElapsed = 0
+        currentWindDirection = 0
+        currentWindFactor = 0
+        lastDistrictGlobalIndex = 0
+        districtBannerTimer = 0
+        hud.districtBanner = nil
+        weather?.windFactor = 0
+        spotlightOverlay.isHidden = !activeModifiers.isSpotlightNight
+        spotlightOverlay.alpha = activeModifiers.isSpotlightNight ? 0.72 : 0.0
+        levelBuilder.reset(theme: palette, seed: hud.runMode.makeSeed(), modifiers: activeModifiers)
         hud.missions.startNewRun()
         missionToastTimer = 0
         lastMissionUpdateDistance = 0
@@ -540,6 +611,8 @@ public final class GameScene: SKScene {
 
         let startPos = levelBuilder.startingPlayerPosition
         controller.reset(at: startPos)
+        hud.shieldActive = controller.shieldCharges > 0
+        hud.windDirection = 0
         #if DEBUG
         applyDebugSurgePinIfNeeded()
         #endif
@@ -570,7 +643,13 @@ public final class GameScene: SKScene {
     private func resetMenuBackdrop() {
         foregroundLayer.removeAllChildren()
         let palette = hud.selectedTheme.palette
-        levelBuilder.reset(theme: palette)
+        activeModifiers = RunModifiers.combine(city: hud.selectedCity, theme: hud.selectedTheme)
+        levelBuilder.reset(theme: palette, seed: hud.runMode.makeSeed(), modifiers: activeModifiers)
+        spotlightOverlay.isHidden = !activeModifiers.isSpotlightNight
+        spotlightOverlay.alpha = activeModifiers.isSpotlightNight ? 0.72 : 0.0
+        weather?.windFactor = 0
+        hud.shieldActive = activeModifiers.hasOneTimeShield
+        hud.windDirection = 0
         parallax.reset()
         weather.setSpeedIntensity(0)
 
@@ -756,11 +835,18 @@ public final class GameScene: SKScene {
 
         // Decay combo timer.
         if combo > 0 && !controller.isDead {
-            comboTimer -= dt
+            comboTimer -= dt * activeModifiers.comboDecayScale
             if comboTimer <= 0 {
                 combo = 0
                 comboTimer = 0
             }
+        }
+
+        // Typhoon wind gusts cycle smoothly between tailwind (+1) and headwind (-1).
+        updateWindCycle(dt: dt)
+        if activeModifiers.isSpotlightNight {
+            let pulse = 0.68 + 0.06 * sin(runElapsed * 2.2)
+            spotlightOverlay.alpha = CGFloat(pulse)
         }
 
         // Check takeoff-edge proximity before physics step.
@@ -816,6 +902,22 @@ public final class GameScene: SKScene {
             if due > paidDistanceSalary {
                 score += due - paidDistanceSalary
                 paidDistanceSalary = due
+            }
+            let globalIdx = CityDistrictCatalog.districtIndex(for: lastDistanceMeters)
+            if globalIdx > lastDistrictGlobalIndex {
+                lastDistrictGlobalIndex = globalIdx
+                let district = CityDistrictCatalog.district(for: hud.selectedCity, distanceMeters: lastDistanceMeters)
+                let lap = CityDistrictCatalog.lap(for: lastDistanceMeters)
+                let baseTitle = L10n.districtTitle(key: district.nameKey)
+                hud.showDistrictBanner(lap >= 2 ? "\(baseTitle) · L\(lap)" : baseTitle)
+                districtBannerTimer = 2.8
+                audio.playPerfect()
+            }
+        }
+        if districtBannerTimer > 0 {
+            districtBannerTimer -= dt
+            if districtBannerTimer <= 0 {
+                hud.districtBanner = nil
             }
         }
         updateMilestones(dt: dt)
@@ -938,10 +1040,16 @@ public final class GameScene: SKScene {
                     hud.missions.recordPerfectJump()
                     let onBeat = audio.isInBeatWindow()
                     incrementCombo()
-                    if onBeat { incrementCombo() }
+                    if onBeat {
+                        incrementCombo()
+                        if activeModifiers.hasBeatBonus {
+                            controller.addEnergy(activeModifiers.beatBonusEnergy)
+                        }
+                    }
                     awardBonus(GameConfig.perfectJumpPay * combo)
                     quake(0.014)
-                    hud.triggerCallout(onBeat ? L10n.calloutBeatPerfect : L10n.calloutPerfect, kind: .perfect)
+                    let callout = (onBeat && activeModifiers.hasBeatBonus) ? L10n.beatBonusCallout : (onBeat ? L10n.calloutBeatPerfect : L10n.calloutPerfect)
+                    hud.triggerCallout(callout, kind: .perfect)
                     let feet = CGPoint(x: controller.position.x, y: controller.hitbox.minY)
                     playerNode.spawnJumpRing(at: feet, in: self, color: palette.accent)
                     playerNode.spawnDustPuff(at: feet, count: 6, in: self, color: palette.accent)
@@ -987,13 +1095,19 @@ public final class GameScene: SKScene {
                 dashesCount += 1
                 let onBeat = audio.isInBeatWindow()
                 incrementCombo()
-                if onBeat { incrementCombo() }
+                if onBeat {
+                    incrementCombo()
+                    if activeModifiers.hasBeatBonus {
+                        controller.addEnergy(activeModifiers.beatBonusEnergy)
+                    }
+                }
                 awardBonus(GameConfig.dashPay * combo)
                 dashZoomPunch = -0.028
                 flashAlpha = max(flashAlpha, 0.22)
                 quake(0.028)
                 weather.setSpeedIntensity(1.0)
-                hud.triggerCallout(onBeat ? L10n.calloutBeatSurge : L10n.calloutSurge, kind: .surge)
+                let dashCallout = (onBeat && activeModifiers.hasBeatBonus) ? L10n.beatBonusCallout : (onBeat ? L10n.calloutBeatSurge : L10n.calloutSurge)
+                hud.triggerCallout(dashCallout, kind: .surge)
                 rigidHaptic.impactOccurred()
                 if hud.isDashing != true {
                     hud.isDashing = true
@@ -1060,6 +1174,18 @@ public final class GameScene: SKScene {
             case .outfitShed:
                 // Visual tumbling item + callout are triggered via PlayerNode.onOutfitShed.
                 mediumHaptic.impactOccurred()
+                pushHUDStats(force: true)
+
+            case .shieldSaved:
+                audio.playPerfect()
+                quake(0.032)
+                flashAlpha = max(flashAlpha, 0.36)
+                mediumHaptic.impactOccurred()
+                hud.shieldActive = controller.shieldCharges > 0
+                hud.triggerCallout(L10n.shieldSavedCallout, kind: .surge)
+                let shieldColor = UIColor(red: 0.24, green: 0.95, blue: 0.78, alpha: 0.95)
+                playerNode.spawnJumpRing(at: controller.position, in: foregroundLayer, color: shieldColor)
+                playerNode.spawnDustPuff(at: controller.position, count: 10, in: foregroundLayer, color: shieldColor)
                 pushHUDStats(force: true)
 
             case .died(let reason):
@@ -1177,7 +1303,7 @@ public final class GameScene: SKScene {
                         hud.missions.recordOverheadSlide()
                         incrementCombo()
                         awardBonus(GameConfig.slidePay * combo)
-                        controller.addEnergy(GameConfig.slideEnergyGain)
+                        controller.addEnergy(GameConfig.slideEnergyGain * activeModifiers.energyGainScale)
                         hud.triggerCallout(L10n.calloutSlide, kind: .slide)
                         lightHaptic.impactOccurred()
                         pushHUDStats(force: true)
@@ -1424,7 +1550,7 @@ public final class GameScene: SKScene {
         if controller.isFlying && controller.flightTimer > 0.45 {
             flightPickupSpawnTimer -= dt
             if flightPickupSpawnTimer <= 0 {
-                flightPickupSpawnTimer = 0.14
+                flightPickupSpawnTimer = 0.14 / activeModifiers.flightPickupDensityScale
                 spawnFlightPickup(atX: controller.position.x + viewportSize.width * 0.55)
             }
         }
@@ -1437,8 +1563,10 @@ public final class GameScene: SKScene {
 
         for node in flightPickupNodes {
             if collectRect.contains(node.position) {
-                score += GameConfig.flightPickupScore * max(1, combo)
-                hud.addScorePopup(GameConfig.flightPickupScore * max(1, combo), multiplier: max(1, combo))
+                let rawPickup = Double(GameConfig.flightPickupScore * max(1, combo))
+                let pickupAward = max(1, Int((rawPickup * activeModifiers.flightPickupValueScale * activeModifiers.salaryMultiplier).rounded()))
+                score += pickupAward
+                hud.addScorePopup(pickupAward, multiplier: max(1, combo))
                 audio.playPerfect()
                 lightHaptic.impactOccurred()
                 playerNode.spawnDustPuff(
@@ -1480,10 +1608,76 @@ public final class GameScene: SKScene {
 
     // MARK: - Score Popups & Milestones
 
-    /// Adds a trick bonus and shows it as a "+N" popup under the top HUD.
+    /// Adds a trick bonus scaled by the active theme salary multiplier and shows it as "+N".
     private func awardBonus(_ amount: Int) {
-        score += amount
-        hud.addScorePopup(amount, multiplier: combo)
+        let scaled = max(1, Int((Double(amount) * activeModifiers.salaryMultiplier).rounded()))
+        score += scaled
+        hud.addScorePopup(scaled, multiplier: combo)
+    }
+
+    private func updateWindCycle(dt: TimeInterval) {
+        guard activeModifiers.hasWindCycles else {
+            if currentWindDirection != 0 || abs(currentWindFactor) > 0.001 {
+                currentWindDirection = 0
+                currentWindFactor = 0
+                controller.windSpeedBias = 0
+                weather?.windFactor = 0
+                hud.windDirection = 0
+            }
+            return
+        }
+        windCycleElapsed += dt
+        let period: TimeInterval = 13.0
+        let phase = Int(windCycleElapsed / period) % 2
+        let targetDir = (phase == 0) ? 1 : -1
+        let targetFactor = CGFloat(targetDir)
+        let blend = CGFloat(min(1.0, dt * 1.8))
+        currentWindFactor += (targetFactor - currentWindFactor) * blend
+        weather?.windFactor = currentWindFactor
+        controller.windSpeedBias = currentWindFactor * CGFloat(activeModifiers.windSpeedAmplitude)
+
+        if targetDir != currentWindDirection {
+            currentWindDirection = targetDir
+            hud.windDirection = targetDir
+            if windCycleElapsed > 1.0 {
+                let label = targetDir > 0 ? L10n.windTailwindLabel : L10n.windHeadwindLabel
+                hud.triggerCallout(label, kind: .warning)
+            }
+        }
+    }
+
+    private static func makeSpotlightTexture(size: CGSize) -> SKTexture {
+        let format = UIGraphicsImageRendererFormat.default()
+        format.scale = 1.0
+        format.opaque = false
+        let renderer = UIGraphicsImageRenderer(size: size, format: format)
+        let image = renderer.image { ctx in
+            let cg = ctx.cgContext
+            let center = CGPoint(x: size.width * 0.36, y: size.height * 0.50)
+            let colors = [
+                UIColor(red: 0.02, green: 0.05, blue: 0.14, alpha: 0.0).cgColor,
+                UIColor(red: 0.02, green: 0.05, blue: 0.14, alpha: 0.12).cgColor,
+                UIColor(red: 0.02, green: 0.05, blue: 0.14, alpha: 0.56).cgColor,
+                UIColor(red: 0.01, green: 0.03, blue: 0.10, alpha: 0.86).cgColor
+            ] as CFArray
+            if let gradient = CGGradient(
+                colorsSpace: CGColorSpaceCreateDeviceRGB(),
+                colors: colors,
+                locations: [0.0, 0.38, 0.72, 1.0]
+            ) {
+                cg.drawRadialGradient(
+                    gradient,
+                    startCenter: center,
+                    startRadius: size.height * 0.16,
+                    endCenter: center,
+                    endRadius: size.width * 0.62,
+                    options: [.drawsAfterEndLocation]
+                )
+            }
+        }
+        let tex = SKTexture(image: image)
+        tex.filteringMode = .linear
+        return tex
     }
 
     private func updateMilestones(dt: TimeInterval) {
@@ -1770,6 +1964,10 @@ public final class GameScene: SKScene {
         let visibleStage = debugForcedOutfitStageValue ?? controller.outfitStage
         if hud.outfitStage != visibleStage {
             hud.outfitStage = visibleStage
+        }
+        let hasShield = controller.shieldCharges > 0
+        if hud.shieldActive != hasShield {
+            hud.shieldActive = hasShield
         }
         if force || abs(comboRatio - lastPushedComboRatio) > 0.015 {
             lastPushedComboRatio = comboRatio

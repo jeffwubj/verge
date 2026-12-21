@@ -29,6 +29,7 @@ public struct GameContainerView: View {
                         hud: holder.hud,
                         onStart: { holder.scene.startRun() },
                         onSelectTheme: { holder.scene.applyTheme($0) },
+                        onSelectCity: { holder.scene.applyCity($0) },
                         onSelectTrack: { holder.scene.selectTrack($0) },
                         onToggleMute: { holder.scene.toggleMute() }
                     )

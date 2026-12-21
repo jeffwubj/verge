@@ -13,6 +13,9 @@ import UIKit
 public final class AssetManifest {
     public static let shared = AssetManifest()
 
+    /// Active city used to resolve optional per-city art overrides under `images/city/<rawValue>/`.
+    public private(set) var activeCity: GameCity = GameCity.loadSaved()
+
     private var textureCache: [String: SKTexture] = [:]
     private var uiImageCache: [String: UIImage] = [:]
     private var tiledCache: [String: SKTexture] = [:]
@@ -20,6 +23,14 @@ public final class AssetManifest {
     private var sliceCache: [String: [SKTexture]] = [:]
 
     private init() {}
+
+    /// Switches the active city art pack. If changed, clears all texture caches so city
+    /// sprites and base fallbacks reload cleanly without stale textures.
+    public func setActiveCity(_ city: GameCity) {
+        guard city != activeCity else { return }
+        activeCity = city
+        clearAllCaches()
+    }
 
     // MARK: - Typed Sprite Sheet Accessors
 
@@ -102,10 +113,10 @@ public final class AssetManifest {
         return texture
     }
 
-    /// Checks whether an image file exists in the bundled `images/` folder.
+    /// Checks whether an image file exists in the active city pack or base `images/` folder.
     public func hasImage(named name: String) -> Bool {
         let key = normalizedName(name)
-        return Bundle.main.url(forResource: key, withExtension: "png", subdirectory: "images") != nil
+        return imageURL(forKey: key) != nil
     }
 
     // MARK: - Sprite Sheet Slicing
@@ -299,6 +310,15 @@ public final class AssetManifest {
         superTileCache.removeAll()
     }
 
+    /// Clears all cached textures, UI images, tiled textures, and sprite-sheet slices.
+    public func clearAllCaches() {
+        textureCache.removeAll()
+        uiImageCache.removeAll()
+        tiledCache.removeAll()
+        superTileCache.removeAll()
+        sliceCache.removeAll()
+    }
+
     /// Preloads all gameplay sprite sheets and prop textures once after the first frame
     /// so spawning a bomb, hallway, crane, billboard, giant leg, or glass shatter never
     /// triggers synchronous image generation mid-run.
@@ -385,8 +405,16 @@ public final class AssetManifest {
         return generated
     }
 
+    private func imageURL(forKey key: String) -> URL? {
+        let citySubdirectory = "images/\(activeCity.assetSubdirectory)"
+        if let cityURL = Bundle.main.url(forResource: key, withExtension: "png", subdirectory: citySubdirectory) {
+            return cityURL
+        }
+        return Bundle.main.url(forResource: key, withExtension: "png", subdirectory: "images")
+    }
+
     private func loadBundledImage(named key: String) -> UIImage? {
-        guard let url = Bundle.main.url(forResource: key, withExtension: "png", subdirectory: "images") else {
+        guard let url = imageURL(forKey: key) else {
             return nil
         }
         return UIImage(contentsOfFile: url.path)

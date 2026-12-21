@@ -52,14 +52,14 @@ public final class ParallaxBackground: SKNode {
 
     // MARK: - Textures
 
-    private let backgroundTexture: SKTexture
-    private let midground1Texture: SKTexture
-    private let midground2Texture: SKTexture
-    private let mothershipTexture: SKTexture
-    private let darkTowerTexture: SKTexture
-    private let walkerFrames: [SKTexture]
-    private let smokeFrames: [SKTexture]
-    private let jetTexture: SKTexture
+    private var backgroundTexture: SKTexture
+    private var midground1Texture: SKTexture
+    private var midground2Texture: SKTexture
+    private var mothershipTexture: SKTexture
+    private var darkTowerTexture: SKTexture
+    private var walkerFrames: [SKTexture]
+    private var smokeFrames: [SKTexture]
+    private var jetTexture: SKTexture
 
     // MARK: - Layer Nodes
 
@@ -129,12 +129,16 @@ public final class ParallaxBackground: SKNode {
         self.backgroundTexture = assets.texture(named: "background-trimmed")
         self.midground1Texture = assets.texture(named: "midground1-trimmed")
         self.midground2Texture = assets.texture(named: "midground2-trimmed")
-        self.mothershipTexture = assets.hasImage(named: "mothership")
-            ? assets.texture(named: "mothership")
-            : assets.texture(named: "mothership-filled")
-        self.darkTowerTexture = assets.hasImage(named: "dark_tower")
-            ? assets.texture(named: "dark_tower")
-            : assets.texture(named: "dark_tower-filled")
+        self.mothershipTexture = Self.loadCityAwareLandmarkTexture(
+            assets: assets,
+            filledName: "mothership-filled",
+            baseName: "mothership"
+        )
+        self.darkTowerTexture = Self.loadCityAwareLandmarkTexture(
+            assets: assets,
+            filledName: "dark_tower-filled",
+            baseName: "dark_tower"
+        )
         self.walkerFrames = assets.walkerFrames
         self.smokeFrames = assets.smokeFrames
         self.jetTexture = assets.texture(named: "jet")
@@ -176,6 +180,74 @@ public final class ParallaxBackground: SKNode {
         self.palette = theme
         rebuildAtmosphereTextures()
         applyPaletteVisuals()
+    }
+
+    /// Re-fetches skyline, landmark, walker, smoke, and jet textures from `AssetManifest.shared`
+    /// after switching cities so active city overrides take effect immediately.
+    public func reloadCityTextures() {
+        let assets = AssetManifest.shared
+        backgroundTexture = assets.texture(named: "background-trimmed")
+        midground1Texture = assets.texture(named: "midground1-trimmed")
+        midground2Texture = assets.texture(named: "midground2-trimmed")
+        mothershipTexture = Self.loadCityAwareLandmarkTexture(
+            assets: assets,
+            filledName: "mothership-filled",
+            baseName: "mothership"
+        )
+        darkTowerTexture = Self.loadCityAwareLandmarkTexture(
+            assets: assets,
+            filledName: "dark_tower-filled",
+            baseName: "dark_tower"
+        )
+        walkerFrames = assets.walkerFrames
+        smokeFrames = assets.smokeFrames
+        jetTexture = assets.texture(named: "jet")
+
+        mothershipSprite.texture = mothershipTexture
+        darkTowerSprite.texture = darkTowerTexture
+
+        let jetScale: CGFloat = 0.28
+        let jetSize = CGSize(width: jetTexture.size().width * jetScale, height: jetTexture.size().height * jetScale)
+        jetSprite.texture = jetTexture
+        jetSprite.size = jetSize
+        jetContrail.position = CGPoint(x: jetSize.width * 0.34, y: -2.0)
+        jetAfterburner.position = CGPoint(x: jetSize.width * 0.36, y: -1.8)
+
+        if !walkerFrames.isEmpty {
+            for i in walkers.indices {
+                let safeIdx = min(max(walkers[i].frameIndex, 0), walkerFrames.count - 1)
+                walkers[i].sprite.texture = walkerFrames[safeIdx]
+            }
+        }
+        if !smokeFrames.isEmpty {
+            for i in smokePlumes.indices {
+                let t = CGFloat(smokePlumes[i].age / smokePlumes[i].lifetime)
+                let frameIdx = min(smokeFrames.count - 1, Int(t * CGFloat(smokeFrames.count)))
+                smokePlumes[i].sprite.texture = smokeFrames[frameIdx]
+            }
+        }
+
+        rebuildTiledLayers()
+        applyPaletteVisuals()
+        layoutStaticLayers()
+        updateParallaxPositions(cameraX: lastCameraX, cameraY: lastCameraY)
+    }
+
+    /// Prefers `<filledName>.png` when it exists inside the active city's asset pack so base
+    /// `<baseName>.png` never shadows city-specific landmarks (e.g. Bangkok sky lanterns or
+    /// New York's ape tower).
+    private static func loadCityAwareLandmarkTexture(
+        assets: AssetManifest,
+        filledName: String,
+        baseName: String
+    ) -> SKTexture {
+        let citySubdirectory = "images/\(assets.activeCity.assetSubdirectory)"
+        if Bundle.main.url(forResource: filledName, withExtension: "png", subdirectory: citySubdirectory) != nil {
+            return assets.texture(named: filledName)
+        }
+        return assets.hasImage(named: baseName)
+            ? assets.texture(named: baseName)
+            : assets.texture(named: filledName)
     }
 
     public func update(dt: TimeInterval, cameraX: CGFloat, cameraY: CGFloat, worldSpeedX: CGFloat) {
@@ -470,7 +542,7 @@ public final class ParallaxBackground: SKNode {
         let farHazeTex = Self.makeVerticalGradientTexture(
             size: CGSize(width: 8, height: 128),
             topColor: palette.farFog.withAlphaComponent(0.0),
-            bottomColor: palette.farFog.withAlphaComponent(palette.weatherKind == .ash ? 0.28 : 0.34)
+            bottomColor: palette.farFog.withAlphaComponent((palette.weatherKind == .ash || palette.weatherKind == .snow) ? 0.28 : 0.34)
         )
         farHazeSprite.texture = farHazeTex
 

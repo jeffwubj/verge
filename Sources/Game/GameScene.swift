@@ -897,7 +897,7 @@ public final class GameScene: SKScene {
         let playerEvents = controller.advance(
             dt: dt,
             input: frameInput,
-            solidRects: levelBuilder.allSolidRects,
+            solidRects: levelBuilder.solidRects(nearX: controller.position.x),
             isNearTakeoffEdge: nearEdge
         )
         handlePlayerEvents(playerEvents)
@@ -1052,7 +1052,7 @@ public final class GameScene: SKScene {
             controller.advance(
                 dt: dt,
                 input: PlayerInput(),
-                solidRects: levelBuilder.allSolidRects,
+                solidRects: levelBuilder.solidRects(nearX: controller.position.x),
                 isNearTakeoffEdge: false
             )
             playerNode.sync(with: controller, theme: hud.selectedTheme.palette, dt: dt, distanceMeters: lastDistanceMeters, forcedOutfitStage: debugForcedOutfitStageValue)
@@ -1360,7 +1360,10 @@ public final class GameScene: SKScene {
     private func evaluateObstacles() {
         let playerRect = controller.hitbox
 
+        let playerX = controller.position.x
         for chunk in levelBuilder.chunks {
+            // A beam just behind the runner still needs its clean-slide check.
+            if chunk.frame.maxX < playerX - 80 || chunk.frame.minX > playerX + 320 { continue }
             for obstacle in chunk.obstacles {
                 if !obstacle.triggered && playerRect.intersects(obstacle.rect) {
                     let clipEvents = controller.applyObstacleClip(kind: obstacle.kind)

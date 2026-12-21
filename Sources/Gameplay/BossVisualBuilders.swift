@@ -19,8 +19,15 @@ public enum BossVisualMetrics {
     /// Suggested hit rect size for the projectile; the core owns the actual collision rules.
     public static let projectileHitSize = CGSize(width: 20, height: 16)
 
+    /// How far ahead of the runner the play roof stays visible. The right side of the
+    /// screen is skyline, so a figure past this distance is off the roof the player sees.
+    public static let visibleAhead: CGFloat = 260
+
     public static func bossPosition(in frame: CGRect, scale: CGFloat = 1) -> CGPoint {
-        CGPoint(x: frame.midX, y: frame.maxY + bossCenterAboveRoof * scale)
+        // Stand just inside the near lip. The play roof only stays on screen for about
+        // 280pt ahead of the runner, so a figure set back on the roof throws from off camera.
+        let inset = min(frame.width * 0.5, (silhouetteSize.width * 0.5 + 16) * scale)
+        return CGPoint(x: frame.minX + inset, y: frame.maxY + bossCenterAboveRoof * scale)
     }
 
     public static func handPosition(bossPosition: CGPoint, scale: CGFloat = 1) -> CGPoint {
@@ -126,7 +133,8 @@ public enum BossVisualBuilders {
         let silhouette = SKSpriteNode(texture: texture, size: BossVisualMetrics.silhouetteSize)
         silhouette.name = NodeName.silhouette
         silhouette.zPosition = 0
-        applyTint(to: silhouette, theme: theme, strengthScale: 0.28)
+        // City colours have to survive the theme wash, or every boss reads as the same figure.
+        applyTint(to: silhouette, theme: theme, strengthScale: 0.08)
         container.addChild(silhouette)
 
         // Idle menace: slow breathing bob, phase fixed by the style seed (deterministic).
@@ -344,7 +352,7 @@ public enum BossVisualBuilders {
     /// Re-tints boss sprites and effect colours after a theme change.
     public static func applyTheme(_ theme: ThemePalette, style: BossCityStyle, bossNode: SKNode, projectileNode: SKNode, tintable: [SKSpriteNode]) {
         for sprite in tintable {
-            applyTint(to: sprite, theme: theme, strengthScale: sprite.name == NodeName.silhouette ? 0.28 : 0.6)
+            applyTint(to: sprite, theme: theme, strengthScale: sprite.name == NodeName.silhouette ? 0.08 : 0.6)
         }
         if let ring = bossNode.childNode(withName: NodeName.telegraphRing) as? SKShapeNode {
             ring.strokeColor = effectColor(style.effects.telegraph, theme: theme, alpha: 0.95)

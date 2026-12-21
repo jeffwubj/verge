@@ -49,6 +49,20 @@ public final class LevelBuilder {
         return solidRectsCache
     }
 
+    /// Collision rects the runner can touch this frame. Far roofs never affect the step,
+    /// and scanning them was showing up as physics hitches once several chunks were alive.
+    public func solidRects(nearX x: CGFloat, margin: CGFloat = 280) -> [CGRect] {
+        let minX = x - margin
+        let maxX = x + margin
+        solidRectsCache.removeAll(keepingCapacity: true)
+        for chunk in chunks where chunk.frame.maxX >= minX && chunk.frame.minX <= maxX {
+            for rect in chunk.solidRects where rect.maxX >= minX && rect.minX <= maxX {
+                solidRectsCache.append(rect)
+            }
+        }
+        return solidRectsCache
+    }
+
     /// Only nearby geometry matters when choosing a flight reward's vertical slot.
     public func rewardBlockers(atX x: CGFloat) -> [CGRect] {
         let minX = x - 10
@@ -224,6 +238,13 @@ public final class LevelBuilder {
         var anyDoveFlushed = false
 
         for chunk in chunks {
+            // Chunks far behind or far ahead have nothing to simulate. Set pieces stay live
+            // until they finish, and a boss stays live once its roof is on the approach.
+            let setPieceLive = chunk.collapseState != nil || chunk.bombState != nil
+                || chunk.legState != nil || chunk.bossState != nil
+            if !setPieceLive && (chunk.frame.maxX < playerPosition.x - 160 || chunk.frame.minX > playerPosition.x + 1200) {
+                continue
+            }
             // Track progression for contextual epitaphs.
             if !chunk.passed && playerPosition.x > chunk.frame.minX {
                 chunk.passed = true
@@ -451,7 +472,9 @@ public final class LevelBuilder {
             if var boss = chunk.bossState {
                 switch boss.phase {
                 case .waiting:
-                    if playerPosition.x > chunk.frame.minX - 500 {
+                    // Wait until the figure is on the visible roof. Starting 500pt before
+                    // the chunk let the throw land while the boss was still off camera.
+                    if playerPosition.x > boss.bossNode.position.x - BossVisualMetrics.visibleAhead {
                         boss.phase = .telegraphing
                         boss.telegraphTimer = 0
                         BossVisualBuilders.showTelegraph(on: boss.bossNode, style: modifiers.city.bossStyle, theme: theme)

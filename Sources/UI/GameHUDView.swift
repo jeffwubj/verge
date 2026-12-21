@@ -175,7 +175,7 @@ public struct GameHUDView: View {
         .padding(.vertical, 5)
         .background(
             Capsule()
-                .fill(.ultraThinMaterial)
+                .fill(palette.hudBgColor.opacity(0.92))
                 .overlay(Capsule().fill(palette.hudBgColor.opacity(0.76)))
         )
         .overlay(
@@ -526,7 +526,7 @@ public struct GameHUDView: View {
             .padding(.vertical, 8)
             .background(
                 RoundedRectangle(cornerRadius: 12, style: .continuous)
-                    .fill(.ultraThinMaterial)
+                    .fill(palette.hudBgColor.opacity(0.92))
                     .overlay(
                         RoundedRectangle(cornerRadius: 12, style: .continuous)
                             .fill(palette.hudBgColor.opacity(0.76))
@@ -639,7 +639,7 @@ public struct GameHUDView: View {
             .padding(.vertical, 5)
             .background(
                 Capsule()
-                    .fill(.ultraThinMaterial)
+                    .fill(palette.hudBgColor.opacity(0.92))
                     .overlay(Capsule().fill(palette.hudBgColor.opacity(0.72)))
             )
             .overlay(
@@ -714,55 +714,39 @@ public struct GameHUDView: View {
         return HStack(spacing: 7) {
             ZStack {
                 if flightReady {
-                    Circle()
-                        .stroke(Self.flightGold.opacity(0.22 + 0.18 * flightPulse), lineWidth: 5)
-                        .frame(width: 42, height: 42)
-                        .blur(radius: 0.4)
-                    Circle()
-                        .stroke(Self.flightAmber.opacity(0.28 + 0.22 * flightPulse), lineWidth: 2.4)
-                        .frame(width: 40, height: 40)
-                } else if dashReady {
-                    Circle()
-                        .fill(palette.secondaryAccentColor.opacity(beatPulse ? 0.28 : 0.14))
-                        .frame(width: 40, height: 40)
-                        .blur(radius: 3)
-                }
+                    // Full charge burns instead of ringing the gauge.
+                    SurgeFlame(now: now, pulse: flightPulse)
+                        .frame(width: 34, height: 40)
+                        .offset(y: -2)
+                } else {
+                    if dashReady {
+                        Circle()
+                            .fill(palette.secondaryAccentColor.opacity(beatPulse ? 0.28 : 0.14))
+                            .frame(width: 40, height: 40)
+                            .opacity(0.9)
+                    }
 
-                Circle()
-                    .stroke(
-                        flightReady
-                            ? Self.flightGold.opacity(0.35)
-                            : .white.opacity(dashReady ? 0.28 : 0.16),
-                        lineWidth: 3.2
-                    )
+                    Circle()
+                        .stroke(.white.opacity(dashReady ? 0.28 : 0.16), lineWidth: 3.2)
 
-                Circle()
-                    .trim(from: 0, to: energy)
-                    .stroke(
-                        flightReady
-                            ? AngularGradient(
-                                colors: [Self.flightGold, Self.flightAmber, Self.flightGold],
-                                center: .center
-                            )
-                            : (dashReady
+                    Circle()
+                        .trim(from: 0, to: energy)
+                        .stroke(
+                            dashReady
                                 ? AngularGradient(
                                     colors: [palette.accentColor, palette.secondaryAccentColor, palette.accentColor],
                                     center: .center
                                 )
-                                : AngularGradient(colors: [Self.surgeCool.opacity(0.7), Self.surgeCool], center: .center)),
-                        style: StrokeStyle(lineWidth: 3.2, lineCap: .round)
-                    )
-                    .rotationEffect(.degrees(-90))
-                    .animation(.linear(duration: 0.08), value: energy)
+                                : AngularGradient(colors: [Self.surgeCool.opacity(0.7), Self.surgeCool], center: .center),
+                            style: StrokeStyle(lineWidth: 3.2, lineCap: .round)
+                        )
+                        .rotationEffect(.degrees(-90))
+                        .animation(.linear(duration: 0.08), value: energy)
 
-                Image(systemName: flightReady ? "paperplane.fill" : "bolt.fill")
-                    .font(.system(size: 13, weight: .black))
-                    .foregroundStyle(
-                        flightReady
-                            ? Self.flightGold
-                            : (dashReady ? palette.secondaryAccentColor : Self.surgeCool.opacity(0.8))
-                    )
-                    .shadow(color: flightReady ? Self.flightGold.opacity(0.7) : .clear, radius: 4)
+                    Image(systemName: "bolt.fill")
+                        .font(.system(size: 13, weight: .black))
+                        .foregroundStyle(dashReady ? palette.secondaryAccentColor : Self.surgeCool.opacity(0.8))
+                }
             }
             .frame(width: 34, height: 34)
             .scaleEffect(ringScale)
@@ -834,11 +818,9 @@ public struct GameHUDView: View {
                         .frame(width: 1.2, height: 9)
                         .offset(x: barWidth * 0.5 - 0.6)
                     if flightReady {
-                        Circle()
-                            .fill(Self.flightGold)
-                            .frame(width: 7, height: 7)
-                            .offset(x: barWidth - 7)
-                            .shadow(color: Self.flightGold.opacity(0.8), radius: 3)
+                        SurgeFlame(now: now, pulse: flightPulse)
+                            .frame(width: 12, height: 16)
+                            .offset(x: barWidth - 10, y: -4)
                     }
                 }
                 .frame(width: barWidth, height: 9)
@@ -847,6 +829,56 @@ public struct GameHUDView: View {
         }
         .fixedSize()
         .opacity(dashReady || flightReady ? 1.0 : 0.92)
+    }
+
+    /// Rising flame used when the surge bar is full. No ring.
+    private struct SurgeFlame: View {
+        let now: TimeInterval
+        let pulse: Double
+
+        var body: some View {
+            ZStack(alignment: .bottom) {
+                flame(width: 1.0, height: 1.0, color: Color(red: 0.95, green: 0.28, blue: 0.05), sway: 0)
+                flame(width: 0.72, height: 0.78, color: Color(red: 1.0, green: 0.55, blue: 0.08), sway: 1.7)
+                flame(width: 0.38, height: 0.48, color: Color(red: 1.0, green: 0.92, blue: 0.45), sway: 3.1)
+            }
+            .shadow(color: Color(red: 1.0, green: 0.45, blue: 0.05).opacity(0.55 + 0.25 * pulse), radius: 5)
+        }
+
+        private func flame(width: CGFloat, height: CGFloat, color: Color, sway: Double) -> some View {
+            let flicker = 0.86 + 0.14 * sin(now * 11 + sway)
+            let lean = CGFloat(sin(now * 7 + sway)) * 1.4
+            return FlameShape()
+                .fill(color)
+                .frame(width: 22 * width, height: 34 * height * flicker)
+                .offset(x: lean)
+        }
+    }
+
+    private struct FlameShape: Shape {
+        func path(in rect: CGRect) -> Path {
+            var path = Path()
+            let mid = rect.midX
+            path.move(to: CGPoint(x: mid, y: rect.minY))
+            path.addQuadCurve(
+                to: CGPoint(x: rect.maxX, y: rect.maxY * 0.72),
+                control: CGPoint(x: rect.maxX, y: rect.minY + rect.height * 0.38)
+            )
+            path.addQuadCurve(
+                to: CGPoint(x: mid, y: rect.maxY),
+                control: CGPoint(x: rect.maxX, y: rect.maxY)
+            )
+            path.addQuadCurve(
+                to: CGPoint(x: rect.minX, y: rect.maxY * 0.72),
+                control: CGPoint(x: rect.minX, y: rect.maxY)
+            )
+            path.addQuadCurve(
+                to: CGPoint(x: mid, y: rect.minY),
+                control: CGPoint(x: rect.minX, y: rect.minY + rect.height * 0.38)
+            )
+            path.closeSubpath()
+            return path
+        }
     }
 
     private func flashBlockedFlightMeter() {
@@ -980,7 +1012,7 @@ public struct GameHUDView: View {
             .padding(.vertical, 20)
             .background(
                 RoundedRectangle(cornerRadius: 20, style: .continuous)
-                    .fill(.ultraThinMaterial)
+                    .fill(palette.hudBgColor.opacity(0.92))
                     .overlay(
                         RoundedRectangle(cornerRadius: 20, style: .continuous)
                             .fill(palette.hudBgColor.opacity(0.86))

@@ -111,6 +111,8 @@ public final class HighlightDirector {
     public func resultCardWillAppear() {
         guard isRecordingRun else { return }
         resultCardTime = now
+        // The card is SwiftUI, so the last seconds of the clip draw it over the frozen scene.
+        recorder.capturesResultCard = true
         hud.highlightCard = .preparing
         let gen = generation
         stopTask?.cancel()

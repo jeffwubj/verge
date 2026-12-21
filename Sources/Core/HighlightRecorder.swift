@@ -1,6 +1,7 @@
 import AVFoundation
 import CoreMedia
 import Foundation
+import SpriteKit
 import UIKit
 #if DEBUG
 import os
@@ -44,12 +45,14 @@ public final class HighlightRecorder: NSObject, @unchecked Sendable {
 #endif
     public static let maxRunDuration: TimeInterval = 600
     public static let minimumFreeBytes: Int64 = 500 * 1024 * 1024
-    public static let targetFrameRate: Double = 15
+    public static let targetFrameRate: Double = 10
     /// Longest edge of the recorded frame in pixels; bigger screens are scaled down.
-    public static let maxFrameEdge: CGFloat = 480
-    private static let captureBudgetMs: Double = 18
+    public static let maxFrameEdge: CGFloat = 360
+    private static let captureBudgetMs: Double = 10
     /// Capture rate used after a few slow draws, so recording continues without stealing the frame.
-    private static let reducedFrameRate: Double = 8
+    private static let reducedFrameRate: Double = 6
+    /// Skip the opening beat: the first window snapshot was landing as a 50ms hitch at run start.
+    private static let captureWarmup: TimeInterval = 0.7
     public static let videoBitRate = 5_000_000
     public static let audioBitRate = 128_000
 
@@ -138,6 +141,12 @@ public final class HighlightRecorder: NSObject, @unchecked Sendable {
     private var cappedOut = false
     private var displayLink: CADisplayLink?
     private weak var captureWindow: UIWindow?
+    /// SpriteKit view inside the window. Snapshotting it skips the SwiftUI overlay pass.
+    private weak var captureView: SKView?
+    /// Gameplay frames are the SpriteKit snapshot only. Drawing the SwiftUI HUD on top
+    /// cost 140ms a frame. The result card is the one stretch that needs the overlay.
+    public var capturesResultCard = false
+    private var captureBeganHostTime: TimeInterval = 0
     /// Pixel size of recorded frames, fixed by the first frame.
     private var frameSize = CGSize.zero
     /// Set while a captured frame waits to be encoded, so the next tick skips instead of queueing.
@@ -186,6 +195,9 @@ public final class HighlightRecorder: NSObject, @unchecked Sendable {
         resetState()
         outputURL = url
         captureWindow = window
+        captureView = Self.spriteView(in: window)
+        capturesResultCard = false
+        captureBeganHostTime = CACurrentMediaTime()
         frameSize = Self.frameSize(for: window)
         isCapturing = true
         isPausedCapture = false
@@ -274,6 +286,12 @@ public final class HighlightRecorder: NSObject, @unchecked Sendable {
 
     @objc private func displayLinkFired(_ link: CADisplayLink) {
         guard isCapturing, !isPausedCapture, let window = captureWindow else { return }
+        if CACurrentMediaTime() - captureBeganHostTime < Self.captureWarmup { return }
+        // The run can start before SwiftUI has attached the SpriteKit view. Look again
+        // until it is in the window, otherwise every frame falls back to drawHierarchy.
+        if captureView?.window == nil {
+            captureView = Self.spriteView(in: window)
+        }
         busyLock.lock()
         let busy = encoderBusy
         busyLock.unlock()
@@ -286,11 +304,11 @@ public final class HighlightRecorder: NSObject, @unchecked Sendable {
         // Copy the pixels now: the renderer's image can share storage that the next draw overwrites,
         // and the encoder reads this frame later on the writer queue.
         let drawStart = CACurrentMediaTime()
-        guard let image = Self.draw(window: window, pixelSize: frameSize)?.copy() else { return }
+        guard let image = Self.draw(window: window, spriteView: captureView, pixelSize: frameSize, includeOverlays: capturesResultCard)?.copy() else { return }
         let drawMs = (CACurrentMediaTime() - drawStart) * 1000
         #if DEBUG
         if drawMs > 6 {
-            Self.perfLog.notice("[CAPTURE] draw=\(drawMs, format: .fixed(precision: 1))ms")
+            Self.perfLog.notice("[CAPTURE] draw=\(drawMs, format: .fixed(precision: 1))ms tex=\(Self.lastTextureMs, format: .fixed(precision: 1)) overlay=\(Self.lastOverlayMs, format: .fixed(precision: 1))")
         }
         #endif
         consecutiveSlowCaptures = drawMs > Self.captureBudgetMs ? consecutiveSlowCaptures + 1 : 0
@@ -319,8 +337,16 @@ public final class HighlightRecorder: NSObject, @unchecked Sendable {
         }
     }
 
-    /// Draws the window, SwiftUI overlays included, into a BGRA image of `pixelSize`.
-    private static func draw(window: UIWindow, pixelSize: CGSize) -> CGImage? {
+    /// Draws the game into a BGRA image of `pixelSize`.
+    /// Snapshotting the SpriteKit view avoids re-rendering the SwiftUI HUD, which was
+    /// costing 20–90ms on the main thread. The HUD is drawn on top only when it can be
+    /// separated from the game view; otherwise the game frame is kept.
+    #if DEBUG
+    private static var lastTextureMs: Double = 0
+    private static var lastOverlayMs: Double = 0
+    #endif
+
+    private static func draw(window: UIWindow, spriteView: SKView?, pixelSize: CGSize, includeOverlays: Bool) -> CGImage? {
         let bounds = window.bounds
         guard bounds.width > 0, bounds.height > 0 else { return nil }
         let format = UIGraphicsImageRendererFormat()
@@ -328,11 +354,53 @@ public final class HighlightRecorder: NSObject, @unchecked Sendable {
         format.opaque = true
         format.preferredRange = .standard
         let renderer = UIGraphicsImageRenderer(size: bounds.size, format: format)
+        if let spriteView, spriteView.bounds.width > 1, spriteView.scene != nil {
+            // `texture(from:)` plus `cgImage()` read the full scene back from the GPU and
+            // cost ~100ms on the main thread. Drawing the view that is already on screen
+            // into the small frame stays inside the capture budget.
+            let frame = spriteView.convert(spriteView.bounds, to: window)
+            let texStart = CACurrentMediaTime()
+            let image = renderer.image { ctx in
+                UIColor.black.setFill()
+                ctx.fill(bounds)
+                spriteView.drawHierarchy(in: frame, afterScreenUpdates: false)
+            }
+            #if DEBUG
+            lastTextureMs = (CACurrentMediaTime() - texStart) * 1000
+            #endif
+            let overlayStart = CACurrentMediaTime()
+            if includeOverlays {
+                // The result card is frozen gameplay, so one window draw is enough to keep the card.
+                let card = renderer.image { _ in
+                    window.drawHierarchy(in: bounds, afterScreenUpdates: false)
+                }
+                #if DEBUG
+                lastOverlayMs = (CACurrentMediaTime() - overlayStart) * 1000
+                #endif
+                return card.cgImage ?? image.cgImage
+            }
+            #if DEBUG
+            lastOverlayMs = 0
+            #endif
+            return image.cgImage
+        }
+        #if DEBUG
+        lastTextureMs = -1
+        lastOverlayMs = -1
+        #endif
         // `afterScreenUpdates: false` reads the frame already on screen instead of forcing a layout.
         let image = renderer.image { _ in
             window.drawHierarchy(in: bounds, afterScreenUpdates: false)
         }
         return image.cgImage
+    }
+
+    private static func spriteView(in view: UIView) -> SKView? {
+        if let skView = view as? SKView { return skView }
+        for subview in view.subviews {
+            if let found = spriteView(in: subview) { return found }
+        }
+        return nil
     }
 
     /// Even pixel dimensions that fit inside `maxFrameEdge`, keeping the window's aspect ratio.

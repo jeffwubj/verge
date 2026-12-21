@@ -150,7 +150,8 @@ final class BossCityStyleTests: XCTestCase {
         XCTAssertEqual(BossVisualMetrics.silhouetteSize, CGSize(width: 70, height: 110))
         let frame = CGRect(x: 100, y: -280, width: 200, height: 400)
         let boss = BossVisualMetrics.bossPosition(in: frame)
-        XCTAssertEqual(boss, CGPoint(x: 200, y: 190))
+        // Near-edge inset is half the silhouette plus a small margin, inside this 200pt roof.
+        XCTAssertEqual(boss, CGPoint(x: 151, y: 190))
         let hand = BossVisualMetrics.handPosition(bossPosition: boss)
         XCTAssertGreaterThan(hand.x, boss.x, "throwing hand is on the runner-facing side")
         XCTAssertGreaterThan(hand.y, frame.maxY)

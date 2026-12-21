@@ -22,6 +22,8 @@ public final class LevelBuilder {
         case stampRaised
         case giantLegCrushedPlayer
         case routeWallHit
+        case icedCoffeeCollected(percent: Int)
+        case paidLeaveCollected(pay: Int)
         case bossTelegraph
         case bossProjectileLaunched
         case bossProjectileMissed(at: CGPoint)
@@ -306,7 +308,8 @@ public final class LevelBuilder {
                 continue
             }
             if let route = chunk.splitRoute, route.kind != .stamp, !isPlayerFlying {
-                events += route.update(rect: playerRect, previous: previousPickupRect, feet: groundedFeetY, dashing: isPlayerDashing)
+                events += route.update(rect: playerRect, previous: previousPickupRect, feet: groundedFeetY,
+                                       dashing: isPlayerDashing, sliding: isPlayerSliding)
             }
             // Track progression for contextual epitaphs.
             if !chunk.passed && playerPosition.x > chunk.frame.minX {
@@ -1384,7 +1387,8 @@ public final class LevelBuilder {
         )
 
         if let kind = splitKind, !isTrafficChunk {
-            let route = SplitRoute(kind: kind, roof: chunkFrame, id: curIndex, root: rootNode)
+            let route = SplitRoute(kind: kind, roof: chunkFrame, id: curIndex, root: rootNode,
+                                          modifiers: modifiers, obstacles: obstacles.map(\.rect))
             chunk.splitRoute = route
             CityInterior.install(on: route, city: modifiers.city, district: currentDistrict, theme: theme)
             lastSplitIndex = curIndex

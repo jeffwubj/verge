@@ -1460,6 +1460,28 @@ public final class GameScene: SKScene {
             case .edgePassed:
                 break
 
+            case .icedCoffeeCollected(let percent):
+                guard !hud.runMode.isDaily else { break }
+                // The preceding collectible already supplied the salary popup, sound and haptic.
+                let before = controller.energy
+                controller.addEnergy(Double(percent) / 100)
+                if !MotionEffectsPolicy.prefersReducedMotion {
+                    let gained = Int(((controller.energy - before) * 100).rounded())
+                    hud.triggerCallout(RoutePerks.coffee(gained), kind: .surge)
+                }
+                pushHUDStats(force: true)
+
+            case .paidLeaveCollected(let pay):
+                guard !hud.runMode.isDaily else { break }
+                score += pay
+                if !MotionEffectsPolicy.prefersReducedMotion {
+                    hud.addScorePopup(pay, multiplier: 1)
+                    hud.triggerCallout(RoutePerks.leave(pay), kind: .slide)
+                }
+                audio.playPerfect()
+                lightHaptic.impactOccurred()
+                pushHUDStats(force: true)
+
             case .stampInkCollected(let at):
                 // Endless-only wet ink. Energy only: no speed change, no compulsory follow-up.
                 guard !hud.runMode.isDaily else { break }

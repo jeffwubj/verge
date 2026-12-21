@@ -19,6 +19,12 @@ final class SplitRouteTests: XCTestCase {
                                    isPlayerDashing: false, cameraLeftX: 0, cameraRightX: 12_000)
                 let routes = builder.chunks.compactMap(\.splitRoute).filter { $0.deck.minX < 12_000 }
                 totals.append(routes.count)
+                for chunk in builder.chunks {
+                    guard let route = chunk.splitRoute, let perks = route.perks else { continue }
+                    let offer = try XCTUnwrap(route.sign.children.compactMap { $0 as? SKLabelNode }
+                        .first { $0.text == perks.slideOffer })
+                    XCTAssertFalse(chunk.obstacles.contains { $0.rect.intersects(offer.frame.insetBy(dx: -5, dy: -4)) })
+                }
                 for route in routes {
                     counts[route.kind, default: 0] += 1
                     XCTAssertGreaterThanOrEqual(route.roof.maxX - route.deck.maxX, 190)
@@ -33,20 +39,63 @@ final class SplitRouteTests: XCTestCase {
         for kind in SplitRoute.Kind.allCases { XCTAssertGreaterThan(counts[kind, default: 0], 0) }
     }
 
+    func testPerkPreviewAndExclusiveSettlement() throws {
+        let world = SKNode(), front = SKNode()
+        let builder = LevelBuilder(worldLayer: world, foregroundLayer: front, theme: GameTheme.day.palette)
+        let mods = RunModifiers(city: .beijing, theme: .day, energyGainScale: 1.30, salaryMultiplier: 1.20)
+        for upper in [true, false] {
+            builder.reset(theme: GameTheme.day.palette, seed: 1, modifiers: mods, mode: .endless)
+            let route = try XCTUnwrap(builder.chunks[1].splitRoute)
+            let labels = route.sign.children.compactMap { ($0 as? SKLabelNode)?.text }
+            XCTAssertTrue(labels.contains(RoutePerks.coffee(13)))
+            XCTAssertTrue(labels.contains(try XCTUnwrap(route.perks).slideOffer))
+            XCTAssertFalse(route.sign.isHidden)
+            func step(_ high: Bool, slide: Bool = false, flying: Bool = false) -> [LevelBuilder.LevelEvent] {
+                let feet = high ? route.deck.maxY : route.roof.maxY
+                return builder.update(dt: 1/60, playerPosition: CGPoint(x: route.deck.midX, y: feet + 9),
+                                      playerVelocityX: 300, isPlayerDashing: false, isPlayerSliding: slide,
+                                      cameraLeftX: 0, cameraRightX: route.deck.maxX,
+                                      groundedFeetY: feet, isPlayerFlying: flying).filter {
+                    switch $0 {
+                    case .icedCoffeeCollected, .paidLeaveCollected, .collectibleCollected: return true
+                    default: return false
+                    }
+                }
+            }
+            XCTAssertTrue(step(true, flying: true).isEmpty)
+            XCTAssertTrue(step(false).isEmpty)
+            if upper {
+                XCTAssertEqual(step(true), [.collectibleCollected(value: 10, at: CGPoint(x: route.deck.midX, y: route.deck.maxY + 9)),
+                                            .icedCoffeeCollected(percent: 13)])
+            } else {
+                XCTAssertEqual(step(false, slide: true), [.paidLeaveCollected(pay: 5)])
+            }
+            XCTAssertTrue(route.sign.isHidden)
+            XCTAssertTrue(step(false, slide: true).isEmpty)
+            XCTAssertTrue(step(true).isEmpty)
+        }
+        XCTAssertNil(RoutePerks(kind: .stamp, modifiers: mods))
+        withExtendedLifetime((world, front)) {}
+    }
+
     func testChooseUpperRouteAndRejoin() {
         for fps in [30, 60, 120] {
             for kind in SplitRoute.Kind.allCases where kind != .stamp {
                 traverse(kind, fps: fps, upper: true)
                 traverse(kind, fps: fps, upper: false)
                 traverse(kind, fps: fps, upper: true, cruise: true)
+                if [.gallery, .vent, .canopy].contains(kind) {
+                    traverse(kind, fps: fps, upper: false, cruise: true, slide: true)
+                }
             }
         }
     }
 
-    private func traverse(_ kind: SplitRoute.Kind, fps: Int, upper: Bool, cruise: Bool = false) {
+    private func traverse(_ kind: SplitRoute.Kind, fps: Int, upper: Bool, cruise: Bool = false, slide: Bool = false) {
         let root = SKNode()
         let floor = CGRect(x: 0, y: 0, width: 864, height: 120)
-        let route = SplitRoute(kind: kind, roof: floor, id: 3, root: root)
+        let route = SplitRoute(kind: kind, roof: floor, id: 3, root: root,
+                               modifiers: RunModifiers(city: .beijing, theme: .day))
         let runner = PlayerController(startPosition: CGPoint(x: cruise ? -16000 : 14, y: floor.maxY + 9))
         runner.endlessPacingEnabled = true
         if cruise {
@@ -60,6 +109,7 @@ final class SplitRouteTests: XCTestCase {
         runner.addEnergy(1)
         var onDeck = false, jumped = false, dashed = false, dropped = false
         var held = 0, payouts = 0
+        var perks: [LevelBuilder.LevelEvent] = []
         let dt = 1.0 / Double(fps)
         let label = "\(kind) \(fps) upper=\(upper) cruise=\(cruise)"
         for _ in 0..<(fps * 7) {
@@ -80,18 +130,30 @@ final class SplitRouteTests: XCTestCase {
                 input.dashJustPressed = true
                 dashed = true
             }
+            if slide && x >= route.deck.midX - 40 { input.slideHeld = true }
             let previous = runner.hitbox
             runner.advance(dt: dt, input: input, solidRects: [floor], isNearTakeoffEdge: false)
             let feet = runner.isOnFloor ? runner.hitbox.minY : nil
             if feet == route.deck.maxY { onDeck = true }
-            let events = route.update(rect: runner.hitbox, previous: previous, feet: feet, dashing: runner.isDashing)
-            for event in events { if case .collectibleCollected = event { payouts += 1 } }
+            let events = route.update(rect: runner.hitbox, previous: previous, feet: feet, dashing: runner.isDashing, sliding: runner.isSliding)
+            for event in events {
+                switch event {
+                case .collectibleCollected: payouts += 1
+                case .icedCoffeeCollected, .paidLeaveCollected: perks.append(event)
+                default: break
+                }
+            }
             XCTAssertFalse(events.contains(.routeWallHit), label)
             if runner.position.x > floor.maxX - 50 { break }
         }
         XCTAssertGreaterThan(runner.position.x, floor.maxX - 50, label)
         XCTAssertEqual(onDeck, upper, label)
         XCTAssertEqual(payouts, upper ? 1 : 0, label)
+        if upper && [.gallery, .vent, .canopy].contains(kind) {
+            XCTAssertEqual(perks, [.icedCoffeeCollected(percent: 10)], label)
+        } else {
+            XCTAssertEqual(perks, slide ? [.paidLeaveCollected(pay: 4)] : [], label)
+        }
         XCTAssertEqual(runner.hitbox.minY, floor.maxY, accuracy: 0.1, label)
         XCTAssertFalse(runner.isDead, label)
     }

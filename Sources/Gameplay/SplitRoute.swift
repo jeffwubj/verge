@@ -10,6 +10,7 @@ final class SplitRoute {
     let entry: CGRect
     let panel: CGRect
     let id: Int
+    let perks: RoutePerks?
     let platform = SKNode()
     let sign = SKNode()
     let glass = SKNode()
@@ -22,7 +23,9 @@ final class SplitRoute {
     var isOpen: Bool { kind != .stamp || lift >= 1 }
 
     @MainActor
-    init(kind: Kind, roof: CGRect, id: Int, root: SKNode) {
+    init(kind: Kind, roof: CGRect, id: Int, root: SKNode,
+         modifiers: RunModifiers? = nil, obstacles: [CGRect] = []) {
+        perks = modifiers.flatMap { RoutePerks(kind: kind, modifiers: $0) }
         self.kind = kind
         self.roof = roof
         self.id = id
@@ -34,7 +37,7 @@ final class SplitRoute {
         panel = kind == .wall ? CGRect(x: roof.midX + 44, y: deck.maxY, width: 14, height: 40)
             : CGRect(x: deck.minX + 240, y: deck.minY, width: 96, height: 6)
         for node in [platform, approach, glass, sign] { node.zPosition = 12; root.addChild(node) }
-        draw()
+        draw(obstacles: obstacles)
     }
 
     /// The press hangs above the bridge after returning. Use distance as a deadline during boosts.
@@ -55,7 +58,7 @@ final class SplitRoute {
     }
 
     @MainActor
-    func update(rect: CGRect, previous: CGRect?, feet: CGFloat?, dashing: Bool) -> [LevelBuilder.LevelEvent] {
+    func update(rect: CGRect, previous: CGRect?, feet: CGFloat?, dashing: Bool, sliding: Bool = false) -> [LevelBuilder.LevelEvent] {
         var events: [LevelBuilder.LevelEvent] = []
         if kind == .wall && !broken && PickupContact.intersects(panel, from: previous ?? rect, to: rect) {
             broken = true
@@ -74,20 +77,25 @@ final class SplitRoute {
             events.append(.windowShattered(at: CGPoint(x: panel.midX, y: panel.midY)))
             reward = 18
         case .gallery, .vent, .canopy:
-            guard !paid, let feet, abs(feet - deck.maxY) < 0.5,
-                  rect.maxX >= deck.midX, rect.minX < deck.maxX else { return events }
+            guard !paid, let feet, rect.maxX >= deck.midX, rect.minX < deck.maxX else { return events }
+            if let perks, sliding, abs(feet - roof.maxY) < 0.5 {
+                closeReward()
+                return [.paidLeaveCollected(pay: perks.leavePay)]
+            }
+            guard abs(feet - deck.maxY) < 0.5 else { return events }
             reward = kind == .gallery ? 10 : 14
         case .stamp: return events
         }
         if !paid {
             closeReward()
             events.append(.collectibleCollected(value: reward, at: CGPoint(x: rect.midX, y: rect.midY)))
+            if let perks { events.append(.icedCoffeeCollected(percent: perks.coffeePercent)) }
         }
         return events
     }
 
     @MainActor
-    private func draw() {
+    private func draw(obstacles: [CGRect]) {
         let dark = UIColor(red: 0.06, green: 0.10, blue: 0.17, alpha: 1)
         let mint = UIColor(red: 0.28, green: 0.96, blue: 0.88, alpha: 1)
         let gold = UIColor(red: 1, green: 0.79, blue: 0.23, alpha: 1)
@@ -98,11 +106,12 @@ final class SplitRoute {
             node.position = CGPoint(x: x, y: y)
             parent.addChild(node)
         }
-        func label(_ parent: SKNode, _ text: String, _ x: CGFloat, _ y: CGFloat, _ color: UIColor) {
+        func label(_ parent: SKNode, _ text: String, _ x: CGFloat, _ y: CGFloat, _ color: UIColor, maxWidth: CGFloat? = nil) {
             let node = SKLabelNode(fontNamed: "Menlo-Bold")
             node.fontSize = 12
             node.fontColor = color
             node.text = text
+            if let maxWidth, node.frame.width > maxWidth { node.setScale(maxWidth / node.frame.width) }
             node.position = CGPoint(x: x, y: y)
             node.zPosition = 2
             block(parent, x - node.frame.width / 2 - 5, y - 4, node.frame.width + 10, 18, dark)
@@ -128,7 +137,7 @@ final class SplitRoute {
             for x in [deck.minX, deck.maxX - 4] {
                 block(platform, x, floor, 4, top - floor - 6, dark.withAlphaComponent(0.55))
             }
-            label(platform, "→", deck.minX + 12, floor + 9, mint)
+            if perks == nil { label(platform, "→", deck.minX + 12, floor + 9, mint) }
         }
         switch kind {
         case .stamp:
@@ -163,10 +172,18 @@ final class SplitRoute {
                 ? L10n.pick(zh: "借风跳", ja: "風で跳ぶ", ko: "바람 점프", en: "JUMP ↑", fr: "SAUTE ↑", es: "SALTA ↑")
                 : L10n.pick(zh: "下砸弹跳", ja: "急降下で跳ぶ", ko: "급강하 반동", en: "DIVE ↓", fr: "PLONGE ↓", es: "BAJA ↓")
             label(approach, cue, entry.midX, floor + 32, mint)
-            label(sign, "$14", deck.midX, top + 10, gold)
+            label(sign, "$14", perks == nil ? deck.midX : deck.minX + 68, top + 10, gold)
         case .gallery:
             let cue = L10n.pick(zh: "长按跳上层", ja: "長押しで上へ", ko: "길게 눌러 점프", en: "HOLD ↑", fr: "MAINTIENS ↑", es: "MANTÉN ↑")
             label(sign, "\(cue) $10", deck.minX + 68, top + 10, gold)
+        }
+        if let perks {
+            label(sign, RoutePerks.coffee(perks.coffeePercent), deck.midX + 40, top + 10, mint)
+            // Keep the lower offer ahead of the first box or hanging bar inside the gallery.
+            let obstacleX = obstacles.filter { $0.maxX > deck.minX }.map(\.minX).min() ?? deck.maxX
+            let right = min(deck.midX + 80, obstacleX - 12)
+            let width = min(180, max(120, right - deck.minX - 8))
+            label(sign, perks.slideOffer, right - width / 2, floor + 8, gold, maxWidth: width)
         }
         if kind != .stamp { label(platform, "↗", deck.minX - 10, top + 4, gold) }
     }

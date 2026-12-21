@@ -85,6 +85,7 @@ public struct MenuOverlayView: View {
             HStack(spacing: 8) {
                 drawerButton
                 trackSelector
+                highlightToggleButton
                 muteButton
             }
         }
@@ -224,6 +225,24 @@ public struct MenuOverlayView: View {
         .padding(3)
         .background(capsuleSurface)
         .overlay(capsuleBorder(highlighted: false))
+    }
+
+    /// Turns highlight clip recording on or off; persisted in UserDefaults, default on.
+    private var highlightToggleButton: some View {
+        let enabled = hud.highlightRecordingEnabled
+        return Button {
+            hud.highlightRecordingEnabled.toggle()
+        } label: {
+            Image(systemName: enabled ? "video.fill" : "video.slash.fill")
+                .font(.system(size: 13, weight: .semibold))
+                .foregroundStyle(enabled ? .white : .white.opacity(0.55))
+                .frame(width: 32, height: 32)
+                .background(circleSurface)
+                .overlay(Circle().stroke(enabled ? palette.accentColor.opacity(0.55) : .white.opacity(0.2), lineWidth: 0.8))
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel(L10n.highlightToggle)
+        .accessibilityValue(enabled ? "1" : "0")
     }
 
     private var muteButton: some View {

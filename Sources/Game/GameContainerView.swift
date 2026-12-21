@@ -51,7 +51,8 @@ public struct GameContainerView: View {
                     GameOverView(
                         hud: holder.hud,
                         onRestart: { holder.scene.restartRun() },
-                        onReturnToMenu: { holder.scene.returnToMenu() }
+                        onReturnToMenu: { holder.scene.returnToMenu() },
+                        onSaveHighlight: { holder.scene.highlights.saveClipToPhotos() }
                     )
                     .transition(.opacity)
                 }
@@ -87,6 +88,8 @@ public struct GameContainerView: View {
         holder = SceneHolder(hud: hud, scene: scene)
         await Task.yield()
         scene.warmAudioAfterFirstFrame()
+        // Temp highlight files never outlive a session; saved Photos copies are elsewhere.
+        HighlightDirector.cleanUpAtLaunch()
     }
 }
 

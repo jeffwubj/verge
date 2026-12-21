@@ -1,6 +1,7 @@
 import Foundation
 import Observation
 import QuartzCore
+import UIKit
 
 // MARK: - Core Game Enums
 
@@ -227,6 +228,30 @@ public enum CoachStore {
     }
 }
 
+// MARK: - Highlight Clip State
+
+/// What the result card shows in its highlight area.
+public enum HighlightCardState: Equatable {
+    /// Recording is off or this run was not recorded; the card shows nothing extra.
+    case none
+    case skippedLowStorage
+    /// Recording finished; choosing and exporting the clip.
+    case preparing
+    /// Export progress `0...1`.
+    case exporting(progress: Double)
+    case ready
+    case failed
+}
+
+/// Save-to-Photos result shown under the highlight buttons.
+public enum HighlightSaveState: Equatable {
+    case idle
+    case saving
+    case saved
+    case denied
+    case failed
+}
+
 // MARK: - Observable HUD State
 
 @MainActor
@@ -343,6 +368,32 @@ public final class HUDState {
     public var districtBanner: String? = nil
     /// Bumped whenever a district banner is shown so the HUD restarts its transition.
     public var districtBannerID: Int = 0
+    /// Title-screen setting: record each run for a highlight clip.
+    public var highlightRecordingEnabled: Bool {
+        didSet {
+            HighlightRecorder.isEnabled = highlightRecordingEnabled
+        }
+    }
+    /// True while the current run is being recorded (drives the small HUD indicator).
+    public var isHighlightRecording: Bool = false
+    public var highlightCard: HighlightCardState = .none
+    /// Exported clip on the result card; nil until export finishes.
+    public var highlightClipURL: URL?
+    public var highlightClipDuration: TimeInterval = 0
+    public var highlightThumbnail: UIImage?
+    public var highlightSaveState: HighlightSaveState = .idle
+    /// The player saved this clip to Photos; it is still deleted from temp like any other.
+    public var highlightSavedToPhotos: Bool = false
+
+    /// Clears the result-card highlight area for a new run or when the card is dismissed.
+    public func resetHighlightCard() {
+        highlightCard = .none
+        highlightClipURL = nil
+        highlightClipDuration = 0
+        highlightThumbnail = nil
+        highlightSaveState = .idle
+        highlightSavedToPhotos = false
+    }
 
     /// Awards inside this window merge into one popup so rapid combos read as a single number.
     private static let scorePopupMergeWindow: TimeInterval = 0.45
@@ -404,6 +455,7 @@ public final class HUDState {
         self.showSlideTipOnGameOver = false
         self.scorePopup = nil
         self.milestoneBanner = nil
+        self.highlightRecordingEnabled = HighlightRecorder.isEnabled
     }
 
     /// Shows "+amount" under the top HUD, merging into the previous popup when it landed

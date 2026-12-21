@@ -34,6 +34,8 @@ targets:
           - fr
           - es
         CADisableMinimumFrameDurationOnPhone: true
+        # Saving a highlight clip to Photos asks for add-only access.
+        NSPhotoLibraryAddUsageDescription: "Save your highlight clip to Photos."
         CFBundleShortVersionString: "$(MARKETING_VERSION)"
         CFBundleVersion: "$(CURRENT_PROJECT_VERSION)"
     sources:

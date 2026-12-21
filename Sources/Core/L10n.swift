@@ -684,6 +684,66 @@ public enum L10n {
         return "\(body) — \(title) #OffTheClock"
     }
 
+    // MARK: - Highlight Clip
+
+    public static var highlightTitle: String {
+        pick(zh: "精彩片段", ja: "ハイライト", ko: "하이라이트", en: "Highlight", fr: "Temps fort", es: "Momento destacado")
+    }
+
+    public static var highlightPreparing: String {
+        pick(zh: "正在挑选精彩片段…", ja: "ハイライトを選んでいます…", ko: "하이라이트를 고르는 중…", en: "Picking the best moment…", fr: "Sélection du meilleur moment…", es: "Eligiendo el mejor momento…")
+    }
+
+    public static var highlightExporting: String {
+        pick(zh: "正在导出片段…", ja: "クリップを書き出し中…", ko: "클립 내보내는 중…", en: "Exporting clip…", fr: "Export du clip…", es: "Exportando el clip…")
+    }
+
+    public static var highlightSave: String {
+        pick(zh: "保存", ja: "保存", ko: "저장", en: "Save", fr: "Enregistrer", es: "Guardar")
+    }
+
+    public static var highlightShareClip: String {
+        pick(zh: "分享片段", ja: "クリップをシェア", ko: "클립 공유", en: "Share clip", fr: "Partager le clip", es: "Compartir clip")
+    }
+
+    public static var highlightSaved: String {
+        pick(zh: "已保存到相册", ja: "写真に保存しました", ko: "사진에 저장했어요", en: "Saved to Photos", fr: "Enregistré dans Photos", es: "Guardado en Fotos")
+    }
+
+    public static var highlightSaveDenied: String {
+        pick(zh: "没有相册权限，可在设置中允许添加照片", ja: "写真へのアクセスがありません。設定で追加を許可してください", ko: "사진 접근 권한이 없어요. 설정에서 추가를 허용해 주세요", en: "No Photos access. Allow adding photos in Settings.", fr: "Pas d'accès aux photos. Autorisez l'ajout dans Réglages.", es: "Sin acceso a Fotos. Permite añadir fotos en Ajustes.")
+    }
+
+    public static var highlightSaveFailed: String {
+        pick(zh: "保存失败，请重试", ja: "保存できませんでした。もう一度お試しください", ko: "저장하지 못했어요. 다시 시도해 주세요", en: "Couldn't save. Please try again.", fr: "Échec de l'enregistrement. Réessayez.", es: "No se pudo guardar. Inténtalo de nuevo.")
+    }
+
+    public static var highlightFailed: String {
+        pick(zh: "这次没能生成片段", ja: "今回はクリップを作成できませんでした", ko: "이번에는 클립을 만들지 못했어요", en: "No clip this time", fr: "Pas de clip cette fois", es: "Esta vez no hay clip")
+    }
+
+    public static var highlightSkippedLowStorage: String {
+        pick(zh: "存储空间不足，本局未录制精彩片段", ja: "空き容量が少ないため、今回は録画しませんでした", ko: "저장 공간이 부족해 이번 판은 녹화하지 않았어요", en: "Recording skipped: low storage", fr: "Enregistrement ignoré : stockage insuffisant", es: "Grabación omitida: poco espacio")
+    }
+
+    public static var highlightDeleteHint: String {
+        pick(zh: "不保存就会删除", ja: "保存しないと削除されます", ko: "저장하지 않으면 삭제돼요", en: "Deleted unless you save it", fr: "Supprimé sauf si vous l'enregistrez", es: "Se borra si no lo guardas")
+    }
+
+    public static var highlightRecordingIndicator: String {
+        pick(zh: "录制中", ja: "録画中", ko: "녹화 중", en: "REC", fr: "REC", es: "REC")
+    }
+
+    public static var highlightToggle: String {
+        pick(zh: "精彩片段录制", ja: "ハイライト録画", ko: "하이라이트 녹화", en: "Highlight recording", fr: "Enregistrement des temps forts", es: "Grabación de momentos")
+    }
+
+    /// Clip length like "14 s".
+    public static func highlightDuration(_ seconds: TimeInterval) -> String {
+        let whole = max(1, Int(seconds.rounded()))
+        return pick(zh: "\(whole) 秒", ja: "\(whole)秒", ko: "\(whole)초", en: "\(whole) s", fr: "\(whole) s", es: "\(whole) s")
+    }
+
     // MARK: - Epitaphs
 
     public static var epitaphBombTitle: String {

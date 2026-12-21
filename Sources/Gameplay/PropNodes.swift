@@ -1439,7 +1439,11 @@ public enum ShardBurstEmitter {
         let shards = AssetManifest.shared.glassShards
         guard !shards.isEmpty else { return }
 
-        for _ in 0..<count {
+        let spawnCount = min(
+            MotionEffectsPolicy.scaledParticleCount(count),
+            MotionEffectsPolicy.remainingBudget(in: parent)
+        )
+        for _ in 0..<spawnCount {
             let tex = shards.randomElement()!
             let sprite = SKSpriteNode(texture: tex, size: CGSize(width: 8, height: 8))
             sprite.position = CGPoint(
@@ -1447,11 +1451,11 @@ public enum ShardBurstEmitter {
                 y: origin.y + CGFloat.random(in: -height / 2...height / 2)
             )
             sprite.zPosition = 22
-            parent.addChild(sprite)
+            guard MotionEffectsPolicy.attachTransient(sprite, to: parent) else { break }
 
             let vx = playerVelocityX * CGFloat.random(in: 0.45...1.45)
             let vy = CGFloat.random(in: -50...110)
-            let spin = CGFloat.random(in: -10...10)
+            let spin = MotionEffectsPolicy.allowsParticleSpin ? CGFloat.random(in: -10...10) : 0
             let lifetime = Double.random(in: 0.7...1.2)
             runBallisticParticle(sprite, vx: vx, vy: vy, gravity: -520, angularVelocity: spin, lifetime: lifetime)
         }
@@ -1467,7 +1471,11 @@ public enum ShardBurstEmitter {
         gravity: CGFloat = -680
     ) {
         let frames = gibFrames()
-        for _ in 0..<count {
+        let spawnCount = min(
+            MotionEffectsPolicy.scaledParticleCount(count),
+            MotionEffectsPolicy.remainingBudget(in: parent)
+        )
+        for _ in 0..<spawnCount {
             let sprite: SKSpriteNode
             if let tex = frames.randomElement() {
                 sprite = SKSpriteNode(texture: tex, size: CGSize(width: 14, height: 14))
@@ -1479,14 +1487,14 @@ public enum ShardBurstEmitter {
                 y: CGFloat.random(in: rect.minY...max(rect.minY + 1, rect.maxY))
             )
             sprite.zPosition = 21
-            parent.addChild(sprite)
+            guard MotionEffectsPolicy.attachTransient(sprite, to: parent) else { break }
 
             runBallisticParticle(
                 sprite,
                 vx: CGFloat.random(in: speedXRange),
                 vy: CGFloat.random(in: speedYRange),
                 gravity: gravity,
-                angularVelocity: CGFloat.random(in: -12...12),
+                angularVelocity: MotionEffectsPolicy.allowsParticleSpin ? CGFloat.random(in: -12...12) : 0,
                 lifetime: Double.random(in: 0.85...1.4)
             )
         }
@@ -1500,16 +1508,21 @@ public enum ShardBurstEmitter {
         into parent: SKNode,
         count: Int = 10
     ) {
-        for _ in 0..<count {
+        let spawnCount = min(
+            MotionEffectsPolicy.scaledParticleCount(count),
+            MotionEffectsPolicy.remainingBudget(in: parent)
+        )
+        for _ in 0..<spawnCount {
             let s = SKSpriteNode(color: color, size: CGSize(width: 4, height: 2))
             s.position = origin
             s.zPosition = 22
             s.blendMode = .add
-            parent.addChild(s)
+            guard MotionEffectsPolicy.attachTransient(s, to: parent) else { break }
 
             let vx = playerVelocityX * CGFloat.random(in: 0.3...1.1) + CGFloat.random(in: -60...90)
             let vy = CGFloat.random(in: 30...190)
-            runBallisticParticle(s, vx: vx, vy: vy, gravity: -480, angularVelocity: CGFloat.random(in: -14...14), lifetime: Double.random(in: 0.25...0.55))
+            let spin = MotionEffectsPolicy.allowsParticleSpin ? CGFloat.random(in: -14...14) : 0
+            runBallisticParticle(s, vx: vx, vy: vy, gravity: -480, angularVelocity: spin, lifetime: Double.random(in: 0.25...0.55))
         }
     }
 

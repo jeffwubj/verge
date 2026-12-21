@@ -335,7 +335,7 @@ public final class PlayerNode: SKNode {
 
         // Apply pose, scale, rotation, tint, and stage-specific flight overlays.
         let invulnFlicker: CGFloat = (!controller.isDead && !controller.isFlying && controller.shedInvulnTimer > 0)
-            ? (sin(controller.shedInvulnTimer * 44.0) > 0 ? 0.55 : 1.0)
+            ? MotionEffectsPolicy.blinkAlpha(timer: controller.shedInvulnTimer, frequency: 44.0, dimmed: 0.55)
             : 1.0
 
         if controller.isFlying {
@@ -370,8 +370,15 @@ public final class PlayerNode: SKNode {
 
                 if flipRemaining > 0 {
                     flipRemaining = max(0, flipRemaining - safeDt)
-                    let progress = CGFloat(1.0 - (flipRemaining / Self.flipDuration))
-                    sprite.zRotation = -progress * .pi * 2.0
+                    if MotionEffectsPolicy.allowsFullBodySpin {
+                        let progress = CGFloat(1.0 - (flipRemaining / Self.flipDuration))
+                        sprite.zRotation = -progress * .pi * 2.0
+                    } else {
+                        // Keep a short tuck so the double-jump still reads without a 360 spin.
+                        sprite.zRotation = 0
+                        sprite.xScale = 0.92
+                        sprite.yScale = 1.08
+                    }
                 } else if controller.isFastFalling {
                     sprite.zRotation = -0.22
                     sprite.xScale = 0.90
@@ -387,7 +394,8 @@ public final class PlayerNode: SKNode {
         // Spawn Surge Dash afterimages in parent space.
         if controller.isDashing, let parent {
             afterimageTimer += safeDt
-            if afterimageTimer >= Self.afterimageInterval {
+            let afterimageInterval = MotionEffectsPolicy.spawnInterval(Self.afterimageInterval)
+            if afterimageTimer >= afterimageInterval {
                 afterimageTimer = 0
                 afterimageToggle.toggle()
                 spawnTrailEffect(in: parent, theme: theme)
@@ -400,7 +408,8 @@ public final class PlayerNode: SKNode {
         // Spawn slide ground sparks in parent space.
         if controller.isSliding && controller.isOnFloor && !controller.isDead, let parent {
             slideSparkTimer += safeDt
-            if slideSparkTimer >= Self.slideSparkInterval {
+            let sparkInterval = MotionEffectsPolicy.spawnInterval(Self.slideSparkInterval)
+            if slideSparkTimer >= sparkInterval {
                 slideSparkTimer = 0
                 let sparkOrigin = CGPoint(
                     x: position.x - 6,
@@ -415,10 +424,15 @@ public final class PlayerNode: SKNode {
         // Subtle pulsing cyan shield aura while a one-time shield charge is active.
         if controller.shieldCharges > 0 && !controller.isDead {
             shieldRingNode.isHidden = false
-            shieldPulseTime += safeDt
-            let pulse = 0.5 + 0.5 * CGFloat(sin(shieldPulseTime * 4.2))
-            shieldRingNode.setScale(0.95 + pulse * 0.10)
-            shieldRingNode.alpha = 0.62 + pulse * 0.30
+            if MotionEffectsPolicy.prefersReducedMotion {
+                shieldRingNode.setScale(1.0)
+                shieldRingNode.alpha = 0.78
+            } else {
+                shieldPulseTime += safeDt
+                let pulse = 0.5 + 0.5 * CGFloat(sin(shieldPulseTime * 4.2))
+                shieldRingNode.setScale(0.95 + pulse * 0.10)
+                shieldRingNode.alpha = 0.62 + pulse * 0.30
+            }
         } else {
             shieldRingNode.isHidden = true
             shieldPulseTime = 0
@@ -431,12 +445,13 @@ public final class PlayerNode: SKNode {
     public func spawnOfficeDoorBurst(in parent: SKNode, origin: CGPoint) {
         let paperTex = AssetManifest.shared.texture(named: "shed-paper")
         paperTex.filteringMode = .nearest
-        for i in 0..<5 {
+        let paperCount = MotionEffectsPolicy.scaledParticleCount(5)
+        for i in 0..<paperCount {
             let paper = SKSpriteNode(texture: paperTex, size: CGSize(width: 8, height: 6))
             paper.position = CGPoint(x: origin.x - 10 + CGFloat.random(in: -6...2), y: origin.y + CGFloat.random(in: -4...10))
             paper.zPosition = zPosition + 1
             paper.alpha = 0.95
-            parent.addChild(paper)
+            guard addTransient(paper, to: parent) else { break }
 
             let driftX = CGFloat.random(in: 24...68)
             let driftY = CGFloat.random(in: -6...28)
@@ -444,15 +459,22 @@ public final class PlayerNode: SKNode {
             let delay = Double(i) * 0.03
             let move = SKAction.moveBy(x: driftX, y: driftY, duration: duration)
             move.timingMode = .easeOut
-            let spin = SKAction.rotate(byAngle: CGFloat.random(in: -5...5), duration: duration)
+            var motion: [SKAction] = [move]
+            if MotionEffectsPolicy.allowsParticleSpin {
+                motion.append(SKAction.rotate(byAngle: CGFloat.random(in: -5...5), duration: duration))
+            }
             let fade = SKAction.fadeOut(withDuration: 0.25)
-            paper.run(.sequence([.wait(forDuration: delay), .group([move, spin]), fade, .removeFromParent()]))
+            paper.run(.sequence([.wait(forDuration: delay), .group(motion), fade, .removeFromParent()]))
         }
         spawnDustPuff(at: CGPoint(x: origin.x - 12, y: origin.y - 4), count: 5, in: parent, color: UIColor(white: 0.95, alpha: 0.85))
     }
 
     /// Spawns a crisp pixel dust puff burst at `position` inside `parent`.
     public func spawnDustPuff(at position: CGPoint, count: Int, in parent: SKNode, color: UIColor) {
+        let count = min(
+            MotionEffectsPolicy.scaledParticleCount(count),
+            MotionEffectsPolicy.remainingBudget(in: parent)
+        )
         guard count > 0 else { return }
 
         for index in 0..<count {
@@ -464,7 +486,7 @@ public final class PlayerNode: SKNode {
             )
             speck.zPosition = max(zPosition - 1, 0)
             speck.alpha = CGFloat.random(in: 0.72...0.95)
-            parent.addChild(speck)
+            guard addTransient(speck, to: parent) else { break }
 
             let angleBase = CGFloat(index) / CGFloat(max(count, 1)) * .pi
             let driftX = cos(angleBase) * CGFloat.random(in: 12...28) - CGFloat.random(in: 6...16)
@@ -488,14 +510,28 @@ public final class PlayerNode: SKNode {
         ring.lineWidth = 2.0
         ring.alpha = 0.95
         ring.zPosition = max(zPosition - 0.5, 0)
-        ring.setScale(0.6)
-        parent.addChild(ring)
+        if MotionEffectsPolicy.allowsExpandingRings {
+            ring.setScale(0.6)
+        } else {
+            // Hold a still ring so jump / dash / bump cues remain visible without a zoom burst.
+            ring.setScale(1.0)
+        }
+        guard addTransient(ring, to: parent) else { return }
 
-        let duration: TimeInterval = 0.28
-        let expand = SKAction.scale(to: 2.6, duration: duration)
-        expand.timingMode = .easeOut
-        let fade = SKAction.fadeOut(withDuration: duration)
-        ring.run(.sequence([.group([expand, fade]), .removeFromParent()]))
+        let duration: TimeInterval = MotionEffectsPolicy.allowsExpandingRings ? 0.28 : 0.18
+        if MotionEffectsPolicy.allowsExpandingRings {
+            let expand = SKAction.scale(to: 2.6, duration: duration)
+            expand.timingMode = .easeOut
+            let fade = SKAction.fadeOut(withDuration: duration)
+            ring.run(.sequence([.group([expand, fade]), .removeFromParent()]))
+        } else {
+            ring.run(.sequence([.fadeOut(withDuration: duration), .removeFromParent()]))
+        }
+    }
+
+    @discardableResult
+    private func addTransient(_ node: SKNode, to parent: SKNode) -> Bool {
+        MotionEffectsPolicy.attachTransient(node, to: parent)
     }
 
     // MARK: - Private Animation Helpers
@@ -586,19 +622,23 @@ public final class PlayerNode: SKNode {
     ) {
         let gold = UIColor(red: 1.0, green: 0.86, blue: 0.30, alpha: 1.0)
         let warnBlink: CGFloat = controller.isFlightWarning
-            ? (sin(controller.flightTimer * 28.0) > 0 ? 0.58 : 1.0)
+            ? MotionEffectsPolicy.blinkAlpha(timer: controller.flightTimer, frequency: 28.0, dimmed: 0.58)
             : 1.0
-        let bob = CGFloat(sin(animTime * 9.0)) * 1.6
+        let bob = MotionEffectsPolicy.prefersReducedMotion ? 0 : CGFloat(sin(animTime * 9.0)) * 1.6
 
         // Takeoff burst punch (0.0 -> 0.38s): dramatic squash-stretch + upward nose pitch!
         let launchT = min(1.0, max(0.0, CGFloat(controller.flightElapsed / 0.38)))
-        let launchPop = launchT < 1.0 ? sin(launchT * .pi) : 0.0
+        let launchPop = (launchT < 1.0 && !MotionEffectsPolicy.prefersReducedMotion) ? sin(launchT * .pi) : 0.0
         // Smooth dynamic pitch responding to vertical steering (hold = nose up, release = nose down).
         let steerTilt = max(-0.26, min(0.28, controller.velocity.y / 900.0))
-        // Wall-bump recoil wobble + bright flash.
+        // Wall-bump recoil wobble + bright flash. Color stays as the bump telegraph.
         let bumpActive = controller.flightWallBumpTimer > 0
-        let bumpJitter: CGFloat = bumpActive ? CGFloat(sin(controller.flightWallBumpTimer * 58.0)) * 2.4 : 0.0
-        let bumpAlpha: CGFloat = bumpActive ? (sin(controller.flightWallBumpTimer * 44.0) > 0 ? 0.62 : 1.0) : 1.0
+        let bumpJitter: CGFloat = (bumpActive && !MotionEffectsPolicy.prefersReducedMotion)
+            ? CGFloat(sin(controller.flightWallBumpTimer * 58.0)) * 2.4
+            : 0.0
+        let bumpAlpha: CGFloat = bumpActive
+            ? MotionEffectsPolicy.blinkAlpha(timer: controller.flightWallBumpTimer, frequency: 44.0, dimmed: 0.62)
+            : 1.0
 
         // Advance exhaust flame animation.
         if !flameFrames.isEmpty {
@@ -726,16 +766,21 @@ public final class PlayerNode: SKNode {
         // Stage-flavored flight trail particles + speed lines.
         guard let parent else { return }
         flightTrailTimer += dt
-        let interval: TimeInterval = (outfitStage == 4 || outfitStage == 0) ? 0.04 : 0.058
+        let baseInterval: TimeInterval = (outfitStage == 4 || outfitStage == 0) ? 0.04 : 0.058
+        let interval = MotionEffectsPolicy.spawnInterval(baseInterval)
         if flightTrailTimer >= interval {
             flightTrailTimer = 0
             // Crisp horizontal speed streak behind the runner for exhilarating motion feel.
-            spawnFlightSpeedLine(near: position, in: parent, color: gold)
+            if MotionEffectsPolicy.allowsSpeedLines {
+                spawnFlightSpeedLine(near: position, in: parent, color: gold)
+            }
             switch outfitStage {
             case 0:
                 let p = CGPoint(x: position.x - 16, y: position.y + 4 + bob)
                 spawnSlideSpark(at: p, in: parent, color: gold)
-                if Bool.random() { spawnFlightPaper(at: p, in: parent) }
+                if MotionEffectsPolicy.allowsDecorativeTrails && Bool.random() {
+                    spawnFlightPaper(at: p, in: parent)
+                }
             case 1:
                 let p = CGPoint(x: position.x - 18, y: position.y + 8 + bob)
                 spawnSlideSpark(at: p, in: parent, color: UIColor(red: 1.0, green: 0.68, blue: 0.25, alpha: 0.95))
@@ -748,7 +793,9 @@ public final class PlayerNode: SKNode {
             default:
                 let nozzle = CGPoint(x: position.x - 24, y: position.y - 9 + bob)
                 spawnSlideSpark(at: nozzle, in: parent, color: theme.secondaryAccent)
-                spawnSlideSpark(at: nozzle, in: parent, color: gold)
+                if MotionEffectsPolicy.allowsDecorativeTrails {
+                    spawnSlideSpark(at: nozzle, in: parent, color: gold)
+                }
             }
         }
     }
@@ -761,7 +808,7 @@ public final class PlayerNode: SKNode {
             y: origin.y + CGFloat.random(in: -22...22)
         )
         line.zPosition = zPosition - 2
-        parent.addChild(line)
+        guard addTransient(line, to: parent) else { return }
         let move = SKAction.moveBy(x: -CGFloat.random(in: 85...150), y: 0, duration: 0.24)
         line.run(.sequence([.group([move, .fadeOut(withDuration: 0.24)]), .removeFromParent()]))
     }
@@ -773,11 +820,14 @@ public final class PlayerNode: SKNode {
         node.position = CGPoint(x: origin.x, y: origin.y + CGFloat.random(in: -5...5))
         node.zPosition = zPosition - 1
         node.alpha = 0.92
-        parent.addChild(node)
+        guard addTransient(node, to: parent) else { return }
         let move = SKAction.moveBy(x: CGFloat.random(in: -62 ... -34), y: CGFloat.random(in: -18...14), duration: 0.55)
         move.timingMode = .easeOut
-        let spin = SKAction.rotate(byAngle: CGFloat.random(in: -5...5), duration: 0.55)
-        node.run(.sequence([.group([move, spin, .fadeOut(withDuration: 0.55)]), .removeFromParent()]))
+        var motion: [SKAction] = [move, .fadeOut(withDuration: 0.55)]
+        if MotionEffectsPolicy.allowsParticleSpin {
+            motion.append(SKAction.rotate(byAngle: CGFloat.random(in: -5...5), duration: 0.55))
+        }
+        node.run(.sequence([.group(motion), .removeFromParent()]))
     }
 
     private func applyFrame(index: Int, force: Bool = false) {
@@ -801,6 +851,8 @@ public final class PlayerNode: SKNode {
             let node = SKSpriteNode(texture: tex, size: size)
             node.position = CGPoint(x: self.position.x + offset.x, y: self.position.y + offset.y)
             node.zPosition = self.zPosition + 1
+            // Outfit pieces stay as the shed telegraph even when the decorative budget is full.
+            MotionEffectsPolicy.markTransient(node)
             parent.addChild(node)
 
             let gravity: CGFloat = name == "shed-paper" ? -65 : -290
@@ -808,12 +860,17 @@ public final class PlayerNode: SKNode {
             let stepDt = duration / Double(steps)
             var vx = impulse.dx
             var vy = impulse.dy
+            let spinAmount = MotionEffectsPolicy.allowsParticleSpin ? spin : 0
             var actions: [SKAction] = []
             for _ in 0..<steps {
                 vy += gravity * CGFloat(stepDt)
                 let move = SKAction.moveBy(x: vx * CGFloat(stepDt), y: vy * CGFloat(stepDt), duration: stepDt)
-                let rot = SKAction.rotate(byAngle: spin * CGFloat(stepDt), duration: stepDt)
-                actions.append(.group([move, rot]))
+                if spinAmount == 0 {
+                    actions.append(move)
+                } else {
+                    let rot = SKAction.rotate(byAngle: spinAmount * CGFloat(stepDt), duration: stepDt)
+                    actions.append(.group([move, rot]))
+                }
                 if name == "shed-paper" {
                     vx *= 0.94
                 }
@@ -826,7 +883,8 @@ public final class PlayerNode: SKNode {
         case 1:
             // Briefcase + fluttering white office papers!
             launch("shed-briefcase", CGSize(width: 12, height: 10), CGPoint(x: -2, y: -1), CGVector(dx: -78, dy: 128), 9.5, 1.05)
-            for i in 0..<5 {
+            let paperCount = MotionEffectsPolicy.scaledParticleCount(5)
+            for i in 0..<paperCount {
                 let jitterX = CGFloat.random(in: -95 ... -30)
                 let jitterY = CGFloat.random(in: 75...145)
                 let spin = CGFloat.random(in: -11...11)
@@ -855,6 +913,12 @@ public final class PlayerNode: SKNode {
 
     private func spawnTrailEffect(in parent: SKNode, theme: ThemePalette) {
         let origin = parent.convert(sprite.position, from: self)
+
+        if !MotionEffectsPolicy.allowsDecorativeTrails {
+            // Keep one ghost so Surge Dash still has a readable trail without extra streaks.
+            spawnAfterimage(in: parent, color: theme.accent)
+            return
+        }
 
         switch trailSkin {
         case .classic:
@@ -899,7 +963,7 @@ public final class PlayerNode: SKNode {
         ghost.colorBlendFactor = 0.88
         ghost.alpha = alpha
         ghost.zPosition = zPosition - 1
-        parent.addChild(ghost)
+        guard addTransient(ghost, to: parent) else { return }
 
         let scale = SKAction.scaleX(to: sprite.xScale * 1.12, y: sprite.yScale * 1.06, duration: duration)
         let drift = SKAction.moveBy(x: driftX, y: 0, duration: duration)
@@ -912,7 +976,7 @@ public final class PlayerNode: SKNode {
         streak.position = origin
         streak.alpha = 0.92
         streak.zPosition = zPosition - 0.5
-        parent.addChild(streak)
+        guard addTransient(streak, to: parent) else { return }
 
         let duration: TimeInterval = 0.19
         let move = SKAction.moveBy(x: -22, y: 0, duration: duration)
@@ -933,7 +997,7 @@ public final class PlayerNode: SKNode {
             )
             spark.alpha = CGFloat.random(in: 0.80...1.0)
             spark.zPosition = zPosition - 0.5
-            parent.addChild(spark)
+            guard addTransient(spark, to: parent) else { break }
 
             let duration = TimeInterval.random(in: 0.22...0.36)
             let move = SKAction.moveBy(
@@ -968,7 +1032,7 @@ public final class PlayerNode: SKNode {
         bolt.glowWidth = 1.5
         bolt.alpha = 0.95
         bolt.zPosition = zPosition - 0.5
-        parent.addChild(bolt)
+        guard addTransient(bolt, to: parent) else { return }
 
         let duration: TimeInterval = 0.14
         let drift = SKAction.moveBy(x: -10, y: 0, duration: duration)
@@ -981,7 +1045,7 @@ public final class PlayerNode: SKNode {
         spark.position = origin
         spark.alpha = 0.95
         spark.zPosition = zPosition + 1
-        parent.addChild(spark)
+        guard addTransient(spark, to: parent) else { return }
 
         let driftX = CGFloat.random(in: -28 ... -12)
         let driftY = CGFloat.random(in: 4...14)

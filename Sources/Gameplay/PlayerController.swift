@@ -74,6 +74,12 @@ public final class PlayerController {
     private static let sweptFaceTolerance: CGFloat = 6.0
     private static let deathMaxFallSpeed: CGFloat = 1000.0
     private static let obstacleStumbleSpeedFactor: CGFloat = 0.7
+    // The first mistake and a follow-up hit during recovery should leave enough
+    // speed and control to reach the next safe landing.
+    private static let earlyObstacleStumbleSpeedFactor: CGFloat = 0.82
+    private static let recoveryObstacleStumbleSpeedFactor: CGFloat = 0.84
+    private static let earlyRecoveryStumbleDurationScale: Double = 0.75
+    private static let recoveryStumbleDurationScale: Double = 0.85
 
     // MARK: - Public Simulation State
 
@@ -318,7 +324,9 @@ public final class PlayerController {
     ///
     /// - Dashing or flying smashes right through both `.low` and `.overhead` obstacles.
     /// - Sliding passes safely underneath `.overhead` obstacles.
-    /// - Otherwise, the runner stumbles, may shed one outfit stage, and drops to 70% horizontal velocity.
+    /// - Otherwise, the runner stumbles, may shed one outfit stage, and loses a
+    ///   conservative amount of horizontal velocity. The first hit and hits while
+    ///   recovering retain extra speed so an ordinary mistake has a reachable exit.
     @discardableResult
     public func applyObstacleClip(kind: ObstacleKind) -> [PlayerEvent] {
         guard !isDead else { return [] }
@@ -334,10 +342,19 @@ public final class PlayerController {
             return []
         }
 
+        let wasRecovering = isStumbling
         var events: [PlayerEvent] = []
+        let speedFactor: CGFloat
+        if wasRecovering {
+            speedFactor = Self.recoveryObstacleStumbleSpeedFactor
+        } else if outfitStage == 0 {
+            speedFactor = Self.earlyObstacleStumbleSpeedFactor
+        } else {
+            speedFactor = Self.obstacleStumbleSpeedFactor
+        }
         velocity.x = max(
             GameConfig.initialVelocityX * 0.5 * speedMultiplier,
-            velocity.x * Self.obstacleStumbleSpeedFactor
+            velocity.x * speedFactor
         )
         triggerStumble()
         events.append(.stumbled)
@@ -1032,6 +1049,7 @@ public final class PlayerController {
     }
 
     private func triggerStumble() {
+        let wasRecovering = isStumbling
         isStumbling = true
         let fps: Double
         if velocity.x > 500 {
@@ -1043,7 +1061,10 @@ public final class PlayerController {
         } else {
             fps = 14
         }
-        stumbleTimer = Self.stumbleFrameCount / fps
+        let durationScale = wasRecovering
+            ? Self.recoveryStumbleDurationScale
+            : (outfitStage == 0 ? Self.earlyRecoveryStumbleDurationScale : 1.0)
+        stumbleTimer = Self.stumbleFrameCount / fps * durationScale
     }
 
     private func canStandUp(in solidRects: [CGRect]) -> Bool {

@@ -24,11 +24,19 @@ final class RoofCollectibleSystemTests: XCTestCase {
     func testPlacementAvoidsInflatedObstacleRects() {
         let obstacle = CGRect(x: 230, y: 190, width: 48, height: 28)
         let chunk = CGRect(x: 0, y: -300, width: 600, height: 500)
+        var placed = 0
         for seed in 1...20 {
-            guard let placement = RoofCollectiblePlanner.plan(seed: UInt64(seed), chunkRect: chunk, roofY: 180, obstacles: [obstacle], city: .beijing) else { continue }
+            guard let placement = RoofCollectiblePlanner.plan(seed: UInt64(seed), chunkRect: chunk, roofY: 180, obstacles: [obstacle], city: .beijing) else {
+                XCTFail("seed \(seed) should still place a pickup beside the obstacle")
+                continue
+            }
+            placed += 1
             XCTAssertFalse(obstacle.insetBy(dx: 12, dy: 8).intersects(placement.rect))
-            XCTAssertTrue(chunk.insetBy(dx: 44, dy: 0).contains(placement.rect))
+            let lane = chunk.insetBy(dx: 44, dy: 0)
+            XCTAssertGreaterThanOrEqual(placement.rect.minX, lane.minX)
+            XCTAssertLessThanOrEqual(placement.rect.maxX, lane.maxX)
         }
+        XCTAssertEqual(placed, 20)
     }
 
     @MainActor

@@ -73,9 +73,11 @@ final class HighlightSelectorTests: XCTestCase {
         ]
         let selection = select(events, duration: 61.8, death: 60.0)
         XCTAssertFalse(selection.endsOnDeath)
-        XCTAssertLessThanOrEqual(selection.start, 40.0)
-        XCTAssertGreaterThanOrEqual(selection.end, 40.7)
-        XCTAssertLessThan(selection.end, 48.0, "the combo clip should end on its own beat, not run to the death")
+        XCTAssertLessThanOrEqual(selection.start, 30.0)
+        XCTAssertGreaterThanOrEqual(selection.end, 30.7)
+        // Lead-in before the dash.
+        XCTAssertLessThanOrEqual(selection.start, 30.0 - 1.5)
+        XCTAssertLessThan(selection.end, 42.0, "the combo clip should end on its own beat, not run to the death")
     }
 
     func testPerfectJumpChainScoresAboveSinglePerfectJumps() {
@@ -183,18 +185,21 @@ final class HighlightSelectorTests: XCTestCase {
     }
 
     func testComboNotSplitAtWindowEdges() {
-        // Death window: a combo straddles where an 18 s window would start.
+        // Death window: a flight straddles where a plain ending window would start.
+        // duration 53.6, so an 18 s window starts at 35.6, inside the flight (34.0-37.5).
         let deathEvents: [HighlightEvent] = [
-            .init(time: 30.0, kind: .dashStarted),
-            .init(time: 30.4, kind: .smashedObstacle),
-            .init(time: 30.9, kind: .smashedObstacle),
-            .init(time: 41.0, kind: .stumbled),
-            .init(time: 41.5, kind: .shieldSaved),
-            .init(time: 48.0, kind: .died(cause: .bomb))
+            .init(time: 34.0, kind: .flightStarted),
+            .init(time: 35.2, kind: .flightWallBump),
+            .init(time: 37.5, kind: .flightEnded),
+            .init(time: 37.6, kind: .landed(hard: false)),
+            .init(time: 45.0, kind: .stumbled),
+            .init(time: 45.5, kind: .shieldSaved),
+            .init(time: 52.0, kind: .died(cause: .bomb))
         ]
-        let deathSelection = select(deathEvents, duration: 49.8, death: 48.0)
+        let deathSelection = select(deathEvents, duration: 53.6, death: 52.0)
         XCTAssertTrue(deathSelection.endsOnDeath)
-        assertNoComboSplit(deathSelection, events: deathEvents, death: 48.0)
+        assertNoComboSplit(deathSelection, events: deathEvents, death: 52.0)
+        XCTAssertLessThanOrEqual(deathSelection.start, 34.0 - 1.5, "the flight's lead-in must be inside the clip")
 
         // Mid-run window: a combo just after the best combo must not be cut by the tail.
         let midEvents: [HighlightEvent] = [

@@ -49,7 +49,11 @@ public enum RoofCollectiblePlanner {
             let x = minX + CGFloat(next() % 10_000) / 10_000 * (maxX - minX)
             let rect = CGRect(x: x - itemSize / 2, y: roofY + 12, width: itemSize, height: itemSize)
             let blocked = obstacles.contains { $0.insetBy(dx: 12, dy: 8).intersects(rect) }
-            if !blocked && chunkRect.insetBy(dx: margin, dy: 0).contains(rect) {
+            // Chunk frames end at the roof, while the pickup floats above it, so only the
+            // horizontal span decides whether the item stays on this roof.
+            let lane = chunkRect.insetBy(dx: margin, dy: 0)
+            let onRoof = rect.minX >= lane.minX && rect.maxX <= lane.maxX
+            if !blocked && onRoof {
                 return RoofCollectiblePlacement(kind: kind, itemIdentifier: itemIdentifier(city: city, kind: kind), value: featured ? 4 : 1, rect: rect)
             }
         }

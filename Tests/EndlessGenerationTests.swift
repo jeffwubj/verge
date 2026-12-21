@@ -74,10 +74,8 @@ final class EndlessGenerationTests: XCTestCase {
     }
 
     private func sample(_ chunk: SequenceChunk, previous: SequenceChunk?, builder: LevelBuilder) -> ChunkSample {
-        let isStep = Array(chunk.solidRects.dropFirst()) == LevelBuilder.rewardSteps(on: chunk.frame)
-        let traffic = chunk.type == .roof && !isStep && chunk.solidRects.dropFirst().contains { $0.maxY > chunk.frame.maxY + 1 }
         let token = (chunk.type == .roof || chunk.type == .hallway)
-            ? (traffic ? "jam:J" : LevelBuilder.endlessBuiltToken(chunk: chunk, previous: previous, isTraffic: false))
+            ? LevelBuilder.endlessBuiltToken(chunk: chunk, previous: previous)
             : "special:\(chunk.type.rawValue)"
         return ChunkSample(
             index: chunk.index, type: chunk.type, minX: chunk.frame.minX, maxX: chunk.frame.maxX, topY: chunk.frame.maxY,

@@ -10,10 +10,11 @@ final class TraversalProbeTests: XCTestCase {
     // clean landing before the next takeoff. Moving set pieces need a live update.
     func testOrdinarySeamsAndActions() throws {
         var patterns = Set<EndlessPattern>()
+        var trafficCities = Set<GameCity>()
         var checked = 0, recovered = 0
         for (city, weather, speed, seed) in [
             (GameCity.shanghai, GameTheme.day, CGFloat(300), UInt64(4)),
-            (.beijing, .day, 320, 3), (.beijing, .day, 320, 6), (.beijing, .day, 320, 9),
+            (.losAngeles, .day, 300, 17), (.beijing, .day, 320, 3), (.beijing, .day, 320, 6), (.beijing, .day, 320, 9),
             (.beijing, .rain, 300, 1), (.beijing, .day, 410, 17), (.newYork, .night, 260, 2),
             (.london, .sunny, 320, 5), (.tokyo, .snow, 420, 6),
             (.bangkok, .day, 640, 1), (.barcelona, .day, 640, 3),
@@ -49,6 +50,7 @@ final class TraversalProbeTests: XCTestCase {
                     if passed { break }
                 }
                 XCTAssertTrue(passed, label)
+                if passed && chunk.isTrafficOverpass { trafficCities.insert(city) }
             }
             withExtendedLifetime((world, foreground)) {}
         }
@@ -56,6 +58,7 @@ final class TraversalProbeTests: XCTestCase {
         for expected: EndlessPattern in [.hopSlide, .slideHop, .trafficJam, .stepUpReward, .lowHallway, .hutongHops] {
             XCTAssertTrue(patterns.contains(expected), "Missing \(expected)")
         }
+        XCTAssertEqual(trafficCities, Set(GameCity.allCases))
         XCTAssertGreaterThan(recovered, 0)
     }
 

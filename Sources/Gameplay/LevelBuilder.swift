@@ -888,11 +888,11 @@ public final class LevelBuilder {
         endlessChunkIsSpecial = false
         if generationMode == .endless {
             if curIndex >= 2, var director = endlessDirector {
-                if let special = director.nextSpecial(weights: modifiers.weights) {
+                let meters = max(0, Int(((prev?.frame.maxX ?? 0) / 10.0).rounded()))
+                if !director.needsTraffic(at: meters), let special = director.nextSpecial(weights: modifiers.weights) {
                     seqType = special
                     endlessChunkIsSpecial = true
                 } else {
-                    let meters = max(0, Int(((prev?.frame.maxX ?? 0) / 10.0).rounded()))
                     activeEndlessPlan = director.planNext(distanceMeters: meters)
                 }
                 endlessDirector = director
@@ -1137,13 +1137,15 @@ public final class LevelBuilder {
                 city: modifiers.city,
                 style: style,
                 theme: theme,
-                seed: facadeSeed
+                seed: facadeSeed,
+                fillTrafficExit: generationMode == .endless
             )
             rootNode.addChild(built.rootNode)
             tintableSprites.append(contentsOf: built.tintableSprites)
             crushableNodes.append(contentsOf: built.decorNodes)
             if style == .trafficOverpass && !built.solidRects.isEmpty {
-                isTrafficChunk = true
+                // The first contact is the road slab. Each remaining contact owns a vehicle.
+                isTrafficChunk = built.solidRects.count > 1
                 solidRects = built.solidRects
             }
         }
@@ -1223,7 +1225,7 @@ public final class LevelBuilder {
             obstacles.append(overhead)
         } else if isTrafficChunk {
             // Traffic-jam overpass vehicles ARE the jumpable streetscape — keep roofs uncluttered!
-            if curIndex >= 2 && rng.bool(chance: min(0.45, 0.25 * currentDistrict.overheadBonusScale)) {
+            if generationMode == .legacy && rng.bool(chance: min(0.45, 0.25 * currentDistrict.overheadBonusScale)) {
                 let bx = originX + width * 0.55
                 let overhead = ObstacleNodeBuilder.makeOverheadObstacle(
                     originX: bx,
@@ -1366,6 +1368,7 @@ public final class LevelBuilder {
             rootNode: rootNode,
             solidRects: solidRects,
             isCrane: seqType == .crane,
+            isTrafficOverpass: isTrafficChunk,
             obstacles: obstacles,
             collectibles: collectibles,
             windows: windows,
@@ -1393,7 +1396,7 @@ public final class LevelBuilder {
         }
         chunks.append(chunk)
         if generationMode == .endless, curIndex >= 2 {
-            recordEndlessChunk(chunk, previous: prev, isTraffic: isTrafficChunk)
+            recordEndlessChunk(chunk, previous: prev)
         }
         curIndex += 1
     }
@@ -1428,7 +1431,7 @@ public final class LevelBuilder {
             }
             return rng.bool(chance: 0.70) ? district.primaryStyle : district.secondaryStyle
         }
-        if seqType == .leg, generationMode == .endless, stampInkEnabled, district.primaryStyle == .trafficOverpass {
+        if generationMode == .endless, district.primaryStyle == .trafficOverpass {
             return .cityAccent
         }
         if seqType == .collapse || seqType == .bomb || seqType == .leg || seqType == .boss {

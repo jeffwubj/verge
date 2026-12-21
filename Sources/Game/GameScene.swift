@@ -1275,6 +1275,15 @@ public final class GameScene: SKScene {
 
             case .edgePassed:
                 break
+
+            case .collectibleCollected(let value, let at):
+                let scaled = max(1, Int((Double(value) * activeModifiers.salaryMultiplier).rounded()))
+                score += scaled
+                hud.addScorePopup(scaled, multiplier: max(1, combo))
+                hud.triggerCallout("+\(scaled)", kind: .perfect)
+                audio.playPerfect()
+                lightHaptic.impactOccurred()
+                playerNode.spawnDustPuff(at: at, count: 5, in: foregroundLayer, color: UIColor(red: 1.0, green: 0.88, blue: 0.34, alpha: 1.0))
             }
         }
     }

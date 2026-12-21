@@ -23,6 +23,7 @@ public final class LevelBuilder {
         case dovesFlushed
         case enteredCrane(Bool)
         case edgePassed
+        case collectibleCollected(value: Int, at: CGPoint)
     }
 
     // MARK: - Public State
@@ -228,6 +229,13 @@ public final class LevelBuilder {
                         count: isPlayerDashing ? 28 : 20
                     )
                     events.append(.windowShattered(at: winPos))
+                }
+            }
+
+            // Automatic roof collectible pickup; missed items are harmless.
+            for i in chunk.collectibles.indices where !chunk.collectibles[i].collected {
+                if let value = RoofCollectiblePlanner.collect(&chunk.collectibles[i], playerRect: playerRect) {
+                    events.append(.collectibleCollected(value: value, at: CGPoint(x: chunk.collectibles[i].worldRect.midX, y: chunk.collectibles[i].worldRect.midY)))
                 }
             }
 
@@ -736,6 +744,7 @@ public final class LevelBuilder {
         var tintableSprites: [SKSpriteNode] = []
         var windows: [WindowPane] = []
         var obstacles: [ObstacleInstance] = []
+        var collectibles: [RoofCollectible] = []
         var doves: [DoveActor] = []
         var collapseState: CollapseState?
         var bombState: BombState?
@@ -944,6 +953,21 @@ public final class LevelBuilder {
             }
         }
 
+        // First-pass collectibles only appear on ordinary roofs and hallways.
+        if seqType == .roof || seqType == .hallway {
+            let seed = currentSeed &+ UInt64(curIndex &* 7919)
+            let obstacleRects = obstacles.map(\.rect)
+            if let placement = RoofCollectiblePlanner.plan(seed: seed, chunkRect: chunkFrame, roofY: topY, obstacles: obstacleRects, city: modifiers.city, featured: curIndex % 5 == 0) {
+                let frames = AssetManifest.shared.sliceHorizontalSheet(named: "flight-pickup", frameWidth: 12, frameHeight: 12)
+                let texture = frames.isEmpty ? nil : frames[Int(seed % UInt64(frames.count))]
+                let node = SKSpriteNode(texture: texture, size: CGSize(width: 16, height: 16))
+                node.position = CGPoint(x: placement.rect.midX, y: placement.rect.midY)
+                node.zPosition = GameConfig.playerZ - 0.5
+                rootNode.addChild(node)
+                collectibles.append(RoofCollectible(kind: placement.kind, itemIdentifier: placement.itemIdentifier, value: placement.value, worldRect: placement.rect, node: node))
+            }
+        }
+
         // Flocks of pixel doves perched along rooftops & billboard tops.
         if seqType != .hallway && rng.bool(chance: 0.42) {
             let doveY = (seqType == .billboard) ? (topY + billboardPanelHeight) : topY
@@ -971,6 +995,7 @@ public final class LevelBuilder {
             solidRects: solidRects,
             isCrane: seqType == .crane,
             obstacles: obstacles,
+            collectibles: collectibles,
             windows: windows,
             takeoffEdge: takeoff,
             doves: doves,

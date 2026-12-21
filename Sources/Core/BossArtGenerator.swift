@@ -28,7 +28,9 @@ public enum BossArtGenerator {
 
     // MARK: - Boss Silhouette
 
-    /// Draws the shared boss body with the city's wardrobe. Canvas is Y-down (UIKit).
+    /// Draws the boss for `style.city`. Each city has its own body, clothes, and face.
+    /// The raised hand stays near the top-right so the throw still leaves from the same spot.
+    /// Canvas is Y-down (UIKit).
     public static func bossImage(style: BossCityStyle) -> UIImage {
         let size = bossCanvas
         let format = UIGraphicsImageRendererFormat()
@@ -38,9 +40,8 @@ public enum BossArtGenerator {
             let cg = ctx.cgContext
             cg.setShouldAntialias(false)
             cg.interpolationQuality = .none
-            var pen = PixelPen(context: cg)
+            let pen = PixelPen(context: cg)
             let outfit = style.outfit
-
             let suit = uiColor(outfit.suit)
             let shadow = uiColor(outfit.suitShadow)
             let shirt = uiColor(outfit.shirt)
@@ -49,154 +50,315 @@ public enum BossArtGenerator {
             let hair = uiColor(outfit.hair)
             let ink = UIColor(white: 0.08, alpha: 1)
 
-            // Legs and shoes.
-            pen.rect(24, 78, 9, 26, shadow)
-            pen.rect(37, 78, 9, 26, shadow)
-            pen.rect(22, 102, 12, 6, ink)
-            pen.rect(36, 102, 12, 6, ink)
-
-            // Torso: outerwear silhouette differs slightly per city.
-            switch outfit.outerwear {
-            case .overcoat, .trenchCoat, .changshan:
-                pen.rect(14, 40, 42, 44, suit)
-                pen.rect(14, 40, 6, 44, shadow)
-                pen.rect(50, 40, 6, 44, shadow)
-            case .shortSleeveShirt:
-                pen.rect(16, 40, 38, 34, suit)
-                pen.rect(16, 40, 5, 34, shadow)
-                pen.rect(49, 40, 5, 34, shadow)
-                pen.rect(14, 40, 8, 16, suit)
-                pen.rect(48, 40, 8, 16, suit)
-                pen.rect(14, 56, 8, 8, skin)
-                pen.rect(48, 56, 8, 8, skin)
-            case .pufferVest:
-                pen.rect(16, 40, 38, 38, shirt)
-                pen.rect(18, 40, 34, 38, suit)
-                for y in stride(from: 46, to: 76, by: 8) {
-                    pen.rect(18, CGFloat(y), 34, 1, shadow)
-                }
-            case .windbreaker:
-                pen.rect(15, 40, 40, 38, suit)
-                pen.rect(15, 52, 40, 3, accent)
-                pen.rect(15, 40, 5, 38, shadow)
-            case .suitJacket, .blazer:
-                pen.rect(16, 40, 38, 38, suit)
-                pen.rect(16, 40, 5, 38, shadow)
-                pen.rect(49, 40, 5, 38, shadow)
-                pen.rect(30, 40, 10, 14, shirt)
+            switch style.city {
+            case .newYork:
+                drawNewYork(pen: pen, suit: suit, shadow: shadow, shirt: shirt, accent: accent, skin: skin, hair: hair, ink: ink)
+            case .losAngeles:
+                drawLosAngeles(pen: pen, suit: suit, shadow: shadow, shirt: shirt, accent: accent, skin: skin, hair: hair, ink: ink)
+            case .sanFrancisco:
+                drawSanFrancisco(pen: pen, suit: suit, shadow: shadow, shirt: shirt, accent: accent, skin: skin, hair: hair, ink: ink)
+            case .tokyo:
+                drawTokyo(pen: pen, suit: suit, shadow: shadow, shirt: shirt, accent: accent, skin: skin, hair: hair, ink: ink)
+            case .london:
+                drawLondon(pen: pen, suit: suit, shadow: shadow, shirt: shirt, accent: accent, skin: skin, hair: hair, ink: ink)
+            case .barcelona:
+                drawBarcelona(pen: pen, suit: suit, shadow: shadow, shirt: shirt, accent: accent, skin: skin, hair: hair, ink: ink)
+            case .beijing:
+                drawBeijing(pen: pen, suit: suit, shadow: shadow, shirt: shirt, accent: accent, skin: skin, hair: hair, ink: ink)
+            case .shanghai:
+                drawShanghai(pen: pen, suit: suit, shadow: shadow, shirt: shirt, accent: accent, skin: skin, hair: hair, ink: ink)
+            case .bangkok:
+                drawBangkok(pen: pen, suit: suit, shadow: shadow, shirt: shirt, accent: accent, skin: skin, hair: hair, ink: ink)
             }
 
-            // Shirt placket, neckwear, and buttons.
-            if outfit.outerwear != .shortSleeveShirt && outfit.outerwear != .pufferVest {
-                pen.rect(32, 40, 6, 22, shirt)
-            }
-            switch outfit.neckwear {
-            case .necktie:
-                pen.rect(33, 40, 4, 4, accent)
-                pen.rect(34, 44, 3, 16, accent)
-            case .bowTie:
-                pen.rect(28, 40, 5, 4, accent)
-                pen.rect(37, 40, 5, 4, accent)
-                pen.rect(33, 41, 4, 3, shadow)
-            case .lanyard:
-                pen.rect(30, 40, 1, 12, accent)
-                pen.rect(39, 40, 1, 12, accent)
-                pen.rect(31, 52, 8, 6, shirt)
-                pen.rect(32, 54, 6, 2, accent)
-            case .scarf:
-                pen.rect(27, 38, 16, 5, accent)
-                pen.rect(38, 43, 5, 14, accent)
-            case .openCollar:
-                pen.rect(30, 40, 4, 6, shirt)
-                pen.rect(36, 40, 4, 6, shirt)
-            case .boloTie:
-                pen.rect(33, 40, 4, 4, accent)
-                pen.rect(34, 44, 2, 14, accent)
-            case .mandarinCollar:
-                pen.rect(28, 38, 14, 4, accent)
-                pen.rect(34, 44, 2, 2, accent)
-                pen.rect(34, 50, 2, 2, accent)
-                pen.rect(34, 56, 2, 2, accent)
-            case .ascot:
-                pen.rect(30, 40, 10, 6, accent)
-                pen.rect(33, 46, 4, 6, accent)
-            case .flowerLei:
-                for i in 0..<5 {
-                    pen.rect(CGFloat(26 + i * 4), CGFloat(40 + (i % 2) * 2), 3, 3, i % 2 == 0 ? accent : shirt)
-                }
-            }
-            if outfit.outerwear == .suitJacket || outfit.outerwear == .blazer || outfit.outerwear == .overcoat {
-                pen.rect(34, 62, 2, 2, accent)
-                pen.rect(34, 68, 2, 2, accent)
-            }
-
-            // Resting arm on the left, throwing arm raised on the right holding the device.
-            pen.rect(8, 42, 8, 30, suit)
-            pen.rect(8, 70, 8, 6, skin)
-            pen.rect(54, 30, 8, 16, suit)
-            pen.rect(56, 22, 8, 10, skin)
-            pen.rect(52, 14, 16, 10, uiColor(style.projectile.shell))
-            pen.rect(54, 16, 12, 6, uiColor(style.projectile.screen))
-
-            // Head, ears, eyes, and angry brows.
-            pen.rect(24, 14, 22, 24, skin)
-            pen.rect(22, 22, 2, 6, skin)
-            pen.rect(46, 22, 2, 6, skin)
-            pen.rect(28, 24, 4, 3, ink)
-            pen.rect(38, 24, 4, 3, ink)
-            pen.rect(27, 20, 6, 2, hair)
-            pen.rect(37, 20, 6, 2, hair)
-            pen.rect(31, 32, 8, 2, ink)
-            pen.rect(30, 31, 2, 1, ink)
-            pen.rect(38, 31, 2, 1, ink)
-            // Neck.
-            pen.rect(31, 38, 8, 3, skin)
-
-            drawHeadwear(outfit.headwear, hair: hair, accent: accent, shadow: shadow, pen: &pen)
+            drawHeldDevice(style.projectile, pen: pen)
         }
     }
 
-    private static func drawHeadwear(_ headwear: BossHeadwear, hair: UIColor, accent: UIColor, shadow: UIColor, pen: inout PixelPen) {
-        switch headwear {
-        case .slickBack:
-            pen.rect(23, 10, 24, 8, hair)
-            pen.rect(23, 16, 3, 6, hair)
-            pen.rect(44, 16, 3, 6, hair)
-            pen.rect(26, 11, 10, 1, UIColor(white: 1, alpha: 0.25))
-        case .flatCap:
-            pen.rect(22, 10, 26, 6, shadow)
-            pen.rect(22, 15, 30, 2, shadow)
-            pen.rect(24, 11, 8, 1, UIColor(white: 1, alpha: 0.2))
-        case .ushanka:
-            pen.rect(21, 6, 28, 12, shadow)
-            pen.rect(19, 14, 5, 12, shadow)
-            pen.rect(46, 14, 5, 12, shadow)
-            pen.rect(23, 8, 24, 3, UIColor(white: 1, alpha: 0.18))
-        case .bowler:
-            pen.rect(24, 6, 22, 10, shadow)
-            pen.rect(19, 15, 32, 2, shadow)
-            pen.rect(24, 12, 22, 2, accent)
-        case .baseballCap:
-            pen.rect(23, 8, 24, 8, accent)
-            pen.rect(44, 14, 10, 2, accent)
-            pen.rect(31, 10, 6, 3, UIColor(white: 1, alpha: 0.6))
-        case .sunHat:
-            pen.rect(24, 6, 22, 9, accent)
-            pen.rect(16, 14, 38, 3, accent)
-            pen.rect(24, 12, 22, 2, shadow)
-        case .fedora:
-            pen.rect(24, 5, 22, 11, shadow)
-            pen.rect(17, 15, 36, 2, shadow)
-            pen.rect(24, 12, 22, 2, accent)
-            pen.rect(30, 5, 10, 2, UIColor(white: 0, alpha: 0.25))
-        case .hardHat:
-            pen.rect(22, 8, 26, 8, accent)
-            pen.rect(19, 15, 32, 2, accent)
-            pen.rect(33, 5, 4, 4, accent)
-        case .headband:
-            pen.rect(23, 10, 24, 8, hair)
-            pen.rect(22, 17, 26, 3, accent)
-            pen.rect(46, 18, 4, 6, accent)
+    // MARK: - City figures
+
+    /// Tall, narrow landlord in a long overcoat and fedora.
+    private static func drawNewYork(pen: PixelPen, suit: UIColor, shadow: UIColor, shirt: UIColor, accent: UIColor, skin: UIColor, hair: UIColor, ink: UIColor) {
+        pen.rect(26, 84, 7, 20, shadow)
+        pen.rect(37, 84, 7, 20, shadow)
+        pen.rect(24, 102, 11, 6, ink)
+        pen.rect(35, 102, 11, 6, ink)
+        pen.rect(18, 38, 34, 50, suit)
+        pen.rect(18, 38, 5, 50, shadow)
+        pen.rect(47, 38, 5, 50, shadow)
+        pen.rect(32, 40, 6, 18, shirt)
+        pen.rect(33, 40, 4, 4, accent)
+        pen.rect(34, 44, 3, 18, accent)
+        pen.rect(34, 66, 2, 2, accent)
+        pen.rect(10, 42, 8, 28, suit)
+        pen.rect(10, 68, 8, 6, skin)
+        pen.rect(52, 28, 8, 16, suit)
+        pen.rect(54, 20, 8, 10, skin)
+        drawFace(pen: pen, x: 26, y: 14, skin: skin, hair: hair, ink: ink, wide: false)
+        pen.rect(24, 4, 22, 12, shadow)
+        pen.rect(18, 15, 34, 2, shadow)
+        pen.rect(24, 12, 22, 2, accent)
+    }
+
+    /// Broad producer in sunglasses, a ball cap, and an open blazer.
+    private static func drawLosAngeles(pen: PixelPen, suit: UIColor, shadow: UIColor, shirt: UIColor, accent: UIColor, skin: UIColor, hair: UIColor, ink: UIColor) {
+        pen.rect(20, 80, 10, 24, shadow)
+        pen.rect(40, 80, 10, 24, shadow)
+        pen.rect(17, 102, 14, 6, ink)
+        pen.rect(39, 102, 14, 6, ink)
+        pen.rect(14, 40, 42, 42, shirt)
+        pen.rect(12, 40, 14, 40, suit)
+        pen.rect(44, 40, 14, 40, suit)
+        pen.rect(12, 40, 4, 40, shadow)
+        pen.rect(54, 40, 4, 40, shadow)
+        pen.rect(30, 42, 10, 8, skin)
+        pen.rect(6, 44, 8, 26, suit)
+        pen.rect(6, 68, 8, 6, skin)
+        pen.rect(54, 28, 8, 16, suit)
+        pen.rect(56, 20, 8, 10, skin)
+        drawFace(pen: pen, x: 24, y: 16, skin: skin, hair: hair, ink: ink, wide: true)
+        pen.rect(26, 24, 8, 4, ink)
+        pen.rect(36, 24, 8, 4, ink)
+        pen.rect(34, 25, 2, 2, ink)
+        pen.rect(22, 8, 26, 8, accent)
+        pen.rect(46, 14, 12, 3, accent)
+    }
+
+    /// Square founder in a quilted vest and glasses.
+    private static func drawSanFrancisco(pen: PixelPen, suit: UIColor, shadow: UIColor, shirt: UIColor, accent: UIColor, skin: UIColor, hair: UIColor, ink: UIColor) {
+        pen.rect(22, 78, 10, 26, shadow)
+        pen.rect(38, 78, 10, 26, shadow)
+        pen.rect(20, 102, 13, 6, ink)
+        pen.rect(37, 102, 13, 6, ink)
+        pen.rect(14, 40, 42, 40, shirt)
+        pen.rect(16, 40, 38, 40, suit)
+        for y in stride(from: 46, to: 76, by: 7) {
+            pen.rect(16, CGFloat(y), 38, 1, shadow)
+        }
+        pen.rect(8, 42, 8, 28, shirt)
+        pen.rect(8, 68, 8, 6, skin)
+        pen.rect(54, 28, 8, 16, shirt)
+        pen.rect(56, 20, 8, 10, skin)
+        drawFace(pen: pen, x: 25, y: 15, skin: skin, hair: hair, ink: ink, wide: false)
+        pen.rect(26, 23, 7, 5, accent)
+        pen.rect(37, 23, 7, 5, accent)
+        pen.rect(33, 24, 4, 1, accent)
+        pen.rect(27, 24, 5, 3, ink)
+        pen.rect(38, 24, 5, 3, ink)
+        pen.rect(24, 10, 22, 7, hair)
+    }
+
+    /// Short, round department chief in a tight suit and lanyard.
+    private static func drawTokyo(pen: PixelPen, suit: UIColor, shadow: UIColor, shirt: UIColor, accent: UIColor, skin: UIColor, hair: UIColor, ink: UIColor) {
+        pen.rect(24, 82, 9, 22, shadow)
+        pen.rect(37, 82, 9, 22, shadow)
+        pen.rect(22, 102, 12, 6, ink)
+        pen.rect(36, 102, 12, 6, ink)
+        pen.rect(16, 46, 38, 38, suit)
+        pen.rect(16, 46, 5, 38, shadow)
+        pen.rect(49, 46, 5, 38, shadow)
+        pen.rect(30, 46, 10, 16, shirt)
+        pen.rect(29, 46, 1, 14, accent)
+        pen.rect(40, 46, 1, 14, accent)
+        pen.rect(31, 60, 8, 6, shirt)
+        pen.rect(10, 48, 7, 24, suit)
+        pen.rect(10, 70, 7, 6, skin)
+        pen.rect(53, 32, 8, 16, suit)
+        pen.rect(55, 24, 8, 10, skin)
+        drawFace(pen: pen, x: 23, y: 18, skin: skin, hair: hair, ink: ink, wide: true)
+        pen.rect(22, 12, 26, 8, hair)
+        pen.rect(22, 18, 3, 6, hair)
+        pen.rect(45, 18, 3, 6, hair)
+    }
+
+    /// Long trench coat, bowler hat, and a grey mustache.
+    private static func drawLondon(pen: PixelPen, suit: UIColor, shadow: UIColor, shirt: UIColor, accent: UIColor, skin: UIColor, hair: UIColor, ink: UIColor) {
+        pen.rect(25, 90, 8, 14, shadow)
+        pen.rect(37, 90, 8, 14, shadow)
+        pen.rect(23, 102, 12, 6, ink)
+        pen.rect(35, 102, 12, 6, ink)
+        pen.rect(15, 40, 40, 54, suit)
+        pen.rect(15, 40, 6, 54, shadow)
+        pen.rect(49, 40, 6, 54, shadow)
+        pen.rect(31, 40, 8, 16, shirt)
+        pen.rect(27, 40, 6, 4, accent)
+        pen.rect(37, 40, 6, 4, accent)
+        pen.rect(33, 41, 4, 3, shadow)
+        pen.rect(8, 44, 8, 26, suit)
+        pen.rect(8, 68, 8, 6, skin)
+        pen.rect(53, 30, 8, 16, suit)
+        pen.rect(55, 22, 8, 10, skin)
+        drawFace(pen: pen, x: 25, y: 16, skin: skin, hair: hair, ink: ink, wide: false)
+        pen.rect(28, 32, 14, 3, hair)
+        pen.rect(24, 6, 22, 10, shadow)
+        pen.rect(18, 15, 34, 2, shadow)
+        pen.rect(24, 12, 22, 2, accent)
+    }
+
+    /// Sun hat, bare arms, and a short-sleeve shirt.
+    private static func drawBarcelona(pen: PixelPen, suit: UIColor, shadow: UIColor, shirt: UIColor, accent: UIColor, skin: UIColor, hair: UIColor, ink: UIColor) {
+        pen.rect(24, 76, 9, 20, skin)
+        pen.rect(37, 76, 9, 20, skin)
+        pen.rect(22, 96, 12, 6, accent)
+        pen.rect(36, 96, 12, 6, accent)
+        pen.rect(24, 74, 9, 8, suit)
+        pen.rect(37, 74, 9, 8, suit)
+        pen.rect(16, 40, 38, 36, suit)
+        pen.rect(12, 40, 8, 14, suit)
+        pen.rect(50, 40, 8, 14, suit)
+        pen.rect(12, 54, 8, 10, skin)
+        pen.rect(50, 28, 8, 16, suit)
+        pen.rect(52, 20, 8, 10, skin)
+        pen.rect(30, 40, 10, 6, accent)
+        pen.rect(33, 46, 4, 6, accent)
+        drawFace(pen: pen, x: 25, y: 16, skin: skin, hair: hair, ink: ink, wide: false)
+        pen.rect(24, 6, 22, 9, accent)
+        pen.rect(14, 14, 42, 3, accent)
+        pen.rect(24, 12, 22, 2, shadow)
+    }
+
+    /// Long changshan, ushanka, and a straight mandarin collar.
+    private static func drawBeijing(pen: PixelPen, suit: UIColor, shadow: UIColor, shirt: UIColor, accent: UIColor, skin: UIColor, hair: UIColor, ink: UIColor) {
+        pen.rect(26, 92, 7, 12, shadow)
+        pen.rect(37, 92, 7, 12, shadow)
+        pen.rect(24, 102, 11, 6, ink)
+        pen.rect(35, 102, 11, 6, ink)
+        pen.rect(16, 38, 38, 56, suit)
+        pen.rect(16, 38, 5, 56, shadow)
+        pen.rect(49, 38, 5, 56, shadow)
+        pen.rect(28, 38, 14, 5, accent)
+        pen.rect(34, 46, 2, 2, accent)
+        pen.rect(34, 54, 2, 2, accent)
+        pen.rect(34, 62, 2, 2, accent)
+        pen.rect(8, 42, 8, 28, suit)
+        pen.rect(8, 68, 8, 6, skin)
+        pen.rect(53, 28, 8, 16, suit)
+        pen.rect(55, 20, 8, 10, skin)
+        drawFace(pen: pen, x: 25, y: 16, skin: skin, hair: hair, ink: ink, wide: false)
+        pen.rect(20, 6, 30, 12, shadow)
+        pen.rect(17, 14, 6, 14, shadow)
+        pen.rect(47, 14, 6, 14, shadow)
+    }
+
+    /// Windbreaker with a bright stripe and a hanging scarf.
+    private static func drawShanghai(pen: PixelPen, suit: UIColor, shadow: UIColor, shirt: UIColor, accent: UIColor, skin: UIColor, hair: UIColor, ink: UIColor) {
+        pen.rect(23, 80, 9, 24, shadow)
+        pen.rect(38, 80, 9, 24, shadow)
+        pen.rect(21, 102, 12, 6, ink)
+        pen.rect(37, 102, 12, 6, ink)
+        pen.rect(14, 42, 42, 40, suit)
+        pen.rect(14, 42, 5, 40, shadow)
+        pen.rect(51, 42, 5, 40, shadow)
+        pen.rect(14, 56, 42, 3, accent)
+        pen.rect(26, 38, 18, 6, accent)
+        pen.rect(38, 44, 5, 16, accent)
+        pen.rect(8, 44, 8, 26, suit)
+        pen.rect(8, 68, 8, 6, skin)
+        pen.rect(54, 30, 8, 16, suit)
+        pen.rect(56, 22, 8, 10, skin)
+        drawFace(pen: pen, x: 25, y: 16, skin: skin, hair: hair, ink: ink, wide: false)
+        pen.rect(22, 10, 26, 6, shadow)
+        pen.rect(20, 15, 32, 2, shadow)
+    }
+
+    /// Headband, flower lei, yellow shirt, and sandals.
+    private static func drawBangkok(pen: PixelPen, suit: UIColor, shadow: UIColor, shirt: UIColor, accent: UIColor, skin: UIColor, hair: UIColor, ink: UIColor) {
+        pen.rect(23, 78, 9, 20, skin)
+        pen.rect(38, 78, 9, 20, skin)
+        pen.rect(21, 98, 13, 4, accent)
+        pen.rect(36, 98, 13, 4, accent)
+        pen.rect(23, 74, 9, 8, suit)
+        pen.rect(38, 74, 9, 8, suit)
+        pen.rect(15, 42, 40, 34, suit)
+        pen.rect(11, 42, 8, 14, suit)
+        pen.rect(51, 42, 8, 12, suit)
+        pen.rect(11, 56, 8, 10, skin)
+        pen.rect(52, 30, 8, 16, suit)
+        pen.rect(54, 22, 8, 10, skin)
+        for i in 0..<5 {
+            pen.rect(CGFloat(24 + i * 4), CGFloat(42 + (i % 2) * 2), 3, 3, i % 2 == 0 ? accent : shirt)
+        }
+        drawFace(pen: pen, x: 24, y: 16, skin: skin, hair: hair, ink: ink, wide: true)
+        pen.rect(23, 10, 24, 7, hair)
+        pen.rect(22, 16, 26, 3, accent)
+        pen.rect(46, 18, 4, 8, accent)
+    }
+
+    private static func drawFace(pen: PixelPen, x: CGFloat, y: CGFloat, skin: UIColor, hair: UIColor, ink: UIColor, wide: Bool) {
+        let w: CGFloat = wide ? 24 : 20
+        pen.rect(x, y, w, 22, skin)
+        pen.rect(x - 2, y + 8, 2, 6, skin)
+        pen.rect(x + w, y + 8, 2, 6, skin)
+        pen.rect(x + 4, y + 10, 4, 3, ink)
+        pen.rect(x + w - 8, y + 10, 4, 3, ink)
+        pen.rect(x + 3, y + 6, 6, 2, hair)
+        pen.rect(x + w - 9, y + 6, 6, 2, hair)
+        pen.rect(x + 6, y + 17, 8, 2, ink)
+        pen.rect(x + w / 2 - 3, y + 22, 6, 3, skin)
+    }
+
+    /// Device in the raised hand. Each kind has its own outline so cities do not all read as a laptop.
+    private static func drawHeldDevice(_ projectile: BossProjectileStyle, pen: PixelPen) {
+        let shell = uiColor(projectile.shell)
+        let shadow = uiColor(projectile.shellShadow)
+        let screen = uiColor(projectile.screen)
+        let glyph = uiColor(projectile.glyph)
+        switch projectile.kind {
+        case .laptop:
+            pen.rect(48, 4, 20, 12, shell)
+            pen.rect(50, 6, 16, 8, screen)
+            pen.rect(46, 16, 22, 4, shadow)
+        case .tablet:
+            pen.rect(52, 1, 14, 20, shell)
+            pen.rect(54, 3, 10, 15, screen)
+            pen.rect(57, 19, 4, 1, glyph)
+        case .monitor:
+            pen.rect(46, 1, 22, 14, shell)
+            pen.rect(48, 3, 18, 10, screen)
+            pen.rect(54, 15, 6, 3, shadow)
+            pen.rect(50, 18, 14, 2, shadow)
+        case .keyboard:
+            pen.rect(45, 8, 24, 12, shell)
+            for row in 0..<2 {
+                for col in 0..<5 {
+                    pen.rect(CGFloat(47 + col * 4), CGFloat(10 + row * 4), 3, 2, screen)
+                }
+            }
+            pen.rect(50, 17, 12, 1, glyph)
+        case .towerPC:
+            pen.rect(52, 0, 14, 22, shell)
+            pen.rect(54, 2, 10, 5, screen)
+            pen.rect(54, 10, 10, 1, glyph)
+            pen.rect(54, 13, 10, 1, glyph)
+            pen.rect(60, 18, 3, 2, shadow)
+        case .calculator:
+            pen.rect(52, 1, 14, 20, shell)
+            pen.rect(54, 3, 10, 4, screen)
+            for row in 0..<3 {
+                for col in 0..<3 {
+                    pen.rect(CGFloat(54 + col * 3), CGFloat(9 + row * 3), 2, 2, glyph)
+                }
+            }
+        case .smartphone:
+            pen.rect(55, 0, 10, 20, shell)
+            pen.rect(56, 2, 8, 15, screen)
+            pen.rect(58, 18, 4, 1, glyph)
+        case .cashRegister:
+            pen.rect(46, 8, 22, 12, shell)
+            pen.rect(50, 1, 14, 7, screen)
+            pen.rect(52, 3, 10, 3, glyph)
+            for col in 0..<4 {
+                pen.rect(CGFloat(48 + col * 5), 12, 3, 3, glyph)
+            }
+        case .abacus:
+            pen.rect(46, 2, 22, 18, shell)
+            pen.rect(48, 4, 18, 14, shadow)
+            for row in 0..<4 {
+                let y = CGFloat(5 + row * 3)
+                pen.rect(48, y + 1, 18, 1, glyph)
+                pen.rect(CGFloat(50 + (row * 3) % 8), y, 3, 3, screen)
+                pen.rect(CGFloat(58 + (row * 2) % 5), y, 3, 3, screen)
+            }
         }
     }
 

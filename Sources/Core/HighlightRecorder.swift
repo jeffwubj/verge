@@ -60,11 +60,12 @@ public final class HighlightRecorder: NSObject, @unchecked Sendable {
 
     private static let enabledKey = "verge.highlight.enabled"
 
-    /// Player setting from the title screen. Recording is opt-in because window capture
-    /// can exceed a gameplay frame budget on some devices.
+    /// Player setting from the title screen. On until the player turns it off.
+    /// A run that cannot keep up stops recording for that run only.
     public static var isEnabled: Bool {
         get {
             let defaults = UserDefaults.standard
+            if defaults.object(forKey: enabledKey) == nil { return true }
             return defaults.bool(forKey: enabledKey)
         }
         set { UserDefaults.standard.set(newValue, forKey: enabledKey) }

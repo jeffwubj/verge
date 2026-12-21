@@ -23,7 +23,7 @@ public enum GameConfig {
 
     // MARK: - Original Canabalt Player Physics (Y-up SpriteKit units)
 
-    public static let initialVelocityX: CGFloat = 125
+    public static let initialVelocityX: CGFloat = 150
     public static let maxVelocityX: CGFloat = 1000
     public static let gravity: CGFloat = 1200
     public static let maxJumpSpeed: CGFloat = 360

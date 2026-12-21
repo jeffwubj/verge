@@ -27,7 +27,7 @@ final class BossCityStyleTests: XCTestCase {
         let styles = BossCityStyles.all
         XCTAssertEqual(Set(styles.map(\.outfit)).count, styles.count, "each city boss has a distinct outfit")
         XCTAssertEqual(Set(styles.map(\.projectile)).count, styles.count, "each city boss throws a distinct computer")
-        XCTAssertTrue(styles.allSatisfy { [.laptop, .tablet, .monitor, .towerPC].contains($0.projectile.kind) })
+        XCTAssertEqual(Set(styles.map(\.projectile.kind)).count, styles.count, "each city boss holds a different device")
         XCTAssertEqual(Set(styles.map(\.dressing.landmark)).count, styles.count, "each city shows a different landmark")
         XCTAssertEqual(Set(styles.map(\.dressing.roofProp)).count, styles.count, "each city places a different roof prop")
         XCTAssertEqual(Set(styles.map(\.effects.ambient)).count, styles.count, "each city has its own ambient effect")

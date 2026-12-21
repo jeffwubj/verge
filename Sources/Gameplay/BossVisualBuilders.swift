@@ -126,7 +126,7 @@ public enum BossVisualBuilders {
         let silhouette = SKSpriteNode(texture: texture, size: BossVisualMetrics.silhouetteSize)
         silhouette.name = NodeName.silhouette
         silhouette.zPosition = 0
-        applyTint(to: silhouette, theme: theme)
+        applyTint(to: silhouette, theme: theme, strengthScale: 0.28)
         container.addChild(silhouette)
 
         // Idle menace: slow breathing bob, phase fixed by the style seed (deterministic).
@@ -344,7 +344,7 @@ public enum BossVisualBuilders {
     /// Re-tints boss sprites and effect colours after a theme change.
     public static func applyTheme(_ theme: ThemePalette, style: BossCityStyle, bossNode: SKNode, projectileNode: SKNode, tintable: [SKSpriteNode]) {
         for sprite in tintable {
-            applyTint(to: sprite, theme: theme, strengthScale: sprite.name == NodeName.silhouette ? 1 : 0.6)
+            applyTint(to: sprite, theme: theme, strengthScale: sprite.name == NodeName.silhouette ? 0.28 : 0.6)
         }
         if let ring = bossNode.childNode(withName: NodeName.telegraphRing) as? SKShapeNode {
             ring.strokeColor = effectColor(style.effects.telegraph, theme: theme, alpha: 0.95)

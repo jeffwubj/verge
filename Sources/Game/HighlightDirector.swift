@@ -66,7 +66,6 @@ public final class HighlightDirector {
             guard let self, gen == self.generation else { return }
             self.isRecordingRun = false
             self.hud.isHighlightRecording = false
-            self.hud.highlightRecordingEnabled = false
             self.hud.highlightCard = .skippedPerformance
         }
         recorder.start(runID: runID) { [weak self] skip in

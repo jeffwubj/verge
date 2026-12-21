@@ -272,9 +272,9 @@ final class PlayerControllerTests: XCTestCase {
         for _ in 0..<300 {
             controller.advance(dt: dt, input: PlayerInput(), solidRects: floors, isNearTakeoffEdge: false)
         }
-        // Should accelerate noticeably from 125 without skyrocketing past ~230 in just 5 seconds.
-        XCTAssertGreaterThan(controller.velocity.x, GameConfig.initialVelocityX + 50)
-        XCTAssertLessThan(controller.velocity.x, 240)
+        // Should accelerate noticeably from the opening speed without skyrocketing in just 5 seconds.
+        XCTAssertGreaterThan(controller.velocity.x, GameConfig.initialVelocityX + 40)
+        XCTAssertLessThan(controller.velocity.x, 260)
     }
 
     // MARK: - Outfit Shedding

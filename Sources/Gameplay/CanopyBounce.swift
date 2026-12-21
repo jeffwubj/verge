@@ -317,7 +317,7 @@ final class CanopyBounceSystem {
 
     /// Plans canopies for newly generated roofs and drops canopies whose chunk was recycled.
     /// A roof waits until the chunk after it exists so neighbouring geometry is known.
-    func sync(chunks: [SequenceChunk], solids: [CGRect], speed: CGFloat, lastTrainPending: Bool) {
+    func sync(chunks: [SequenceChunk], solids: [CGRect], speed: CGFloat, lastTrainPending: Bool, cameraRightX: CGFloat = -.infinity) {
         let liveIndices = Set(chunks.map(\.index))
         for (index, canopy) in active where !liveIndices.contains(index) {
             canopy.padNode.removeFromParent()
@@ -352,6 +352,7 @@ final class CanopyBounceSystem {
             )
             switch result {
             case .success(let placement):
+                guard placement.rewardRect.minX >= cameraRightX + 24 else { continue }
                 lastPlacedIndex = chunk.index
                 active[chunk.index] = CanopyVisualBuilder.attach(placement, to: chunk.rootNode, city: city)
             case .failure(let refusal):
@@ -361,8 +362,9 @@ final class CanopyBounceSystem {
     }
 
     /// Tickets can outlast the generation exclusion zone on a late or fast approach.
-    func setSuspended(_ suspended: Bool) {
+    func setSuspended(_ suspended: Bool, cameraRightX: CGFloat = -.infinity) {
         for canopy in active.values where canopy.rewardNode.isHidden != suspended {
+            if !suspended && canopy.placement.rewardRect.minX < cameraRightX + 24 { continue }
             canopy.padNode.isHidden = suspended
             canopy.rewardNode.isHidden = suspended
         }
@@ -405,9 +407,9 @@ final class CanopyBounceSystem {
     }
 
     /// Pays the high reward once when the runner touches it. Returns the base value and position.
-    func collectReward(playerRect: CGRect) -> (value: Int, at: CGPoint)? {
+    func collectReward(playerRect: CGRect, previous: CGRect? = nil) -> (value: Int, at: CGPoint)? {
         for (index, var canopy) in active where !canopy.rewardNode.isHidden && !canopy.collected {
-            guard canopy.placement.rewardRect.insetBy(dx: -4, dy: -4).intersects(playerRect) else { continue }
+            guard PickupContact.intersects(canopy.placement.rewardRect.insetBy(dx: -4, dy: -4), from: previous ?? playerRect, to: playerRect) else { continue }
             canopy.collected = true
             active[index] = canopy
             canopy.rewardNode.removeAllActions()

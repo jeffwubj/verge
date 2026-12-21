@@ -256,7 +256,8 @@ public final class LevelBuilder {
         isPlayerDashing: Bool,
         isPlayerSliding: Bool = false,
         cameraLeftX: CGFloat,
-        cameraRightX: CGFloat
+        cameraRightX: CGFloat,
+        previousPickupRect: CGRect? = nil
     ) -> [LevelEvent] {
         var events: [LevelEvent] = []
         let clampedDT = min(max(dt, 0), 0.05)
@@ -321,7 +322,7 @@ public final class LevelBuilder {
 
             // Automatic roof collectible pickup; missed items are harmless.
             for i in chunk.collectibles.indices where !chunk.collectibles[i].collected {
-                if let value = RoofCollectiblePlanner.collect(&chunk.collectibles[i], playerRect: playerRect) {
+                if let value = RoofCollectiblePlanner.collect(&chunk.collectibles[i], playerRect: playerRect, previous: previousPickupRect) {
                     events.append(.collectibleCollected(value: value, at: CGPoint(x: chunk.collectibles[i].worldRect.midX, y: chunk.collectibles[i].worldRect.midY)))
                 }
             }

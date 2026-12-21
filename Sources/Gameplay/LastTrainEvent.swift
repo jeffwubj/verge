@@ -1,3 +1,4 @@
+import CoreGraphics
 import Foundation
 
 /// The small, optional ticket run that can occur once during an endless run.
@@ -30,6 +31,8 @@ public struct LastTrainEvent: Sendable {
 
     public private(set) var state: LastTrainEventState = .idle
     public private(set) var collectedTickets = 0
+    static let spacing: CGFloat = 52
+    private(set) var ticketsPlaced = false
     private var timer: TimeInterval = 0
 
     public init() {}
@@ -68,6 +71,20 @@ public struct LastTrainEvent: Sendable {
         return .none
     }
 
+    /// Reserve one complete row, even if the player later misses every ticket.
+    mutating func reserveRow(roof: CGRect, exclusions: [CGRect], rightEdge: CGFloat,
+                             playerX: CGFloat, speed: CGFloat) -> CGPoint? {
+        guard state == .collecting, !ticketsPlaced, speed > 0 else { return nil }
+        let span = CGFloat(Self.ticketCount - 1) * Self.spacing
+        var x = max(rightEdge + 36, roof.minX + 72)
+        for rect in exclusions.sorted(by: { $0.minX < $1.minX }) where rect.maxX + 56 > x && rect.minX - 56 < x + span {
+            x = rect.maxX + 56
+        }
+        guard x + span <= min(roof.maxX - 72, playerX + speed * CGFloat(timer - 0.15)) else { return nil }
+        ticketsPlaced = true
+        return CGPoint(x: x, y: roof.maxY + 9)
+    }
+
     @discardableResult
     public mutating func collectTicket(_ index: Int) -> Bool {
         guard state == .collecting, index >= 0, index < Self.ticketCount else { return false }
@@ -89,6 +106,7 @@ public struct LastTrainEvent: Sendable {
 
     public mutating func reset() {
         state = .idle
+        ticketsPlaced = false
         collectedTickets = 0
         timer = 0
     }

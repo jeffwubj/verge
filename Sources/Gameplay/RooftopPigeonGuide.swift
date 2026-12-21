@@ -339,6 +339,8 @@ public struct RooftopPigeonFrame {
     /// A teaching cue, banner or event currently owns the player's attention.
     public var attentionBusy: Bool
     public var cameraLeftX: CGFloat
+    public var cameraRightX: CGFloat = -.infinity
+    public var previousPlayerRect: CGRect?
 
     public init(
         dt: TimeInterval,
@@ -482,7 +484,7 @@ public final class RooftopPigeonGuide {
         guard var current = flock else { return events }
 
         // Fit the arc to the runner's speed while the roof is still ahead.
-        if current.phase == .perched, current.arc == nil, current.roof.minX - frame.playerX <= RooftopPigeonTuning.planLeadDistance {
+        if current.phase == .perched, current.arc == nil, current.roof.minX <= max(frame.playerX + RooftopPigeonTuning.planLeadDistance, frame.cameraRightX + 36) {
             guard let arc = RooftopPigeonPlanner.fitArc(seed: seed, roof: current.roof, speed: frame.playerSpeed) else {
                 // Too fast for this roof now: the birds leave quietly, no arc, no penalty.
                 current.phase = .leaving
@@ -565,7 +567,10 @@ public final class RooftopPigeonGuide {
             guard frame.chunks.contains(where: { $0.index == roof.index + 1 }) else { continue }
             decidedChunks.insert(roof.index)
 
-            guard !reservedRoofs.contains(roof.index),
+            let firstRewardX = roof.minX + RooftopPigeonTuning.approachRunIn
+                + RooftopPigeonTuning.firstRewardFactor * frame.playerSpeed
+            guard firstRewardX >= frame.cameraRightX + 36,
+                  !reservedRoofs.contains(roof.index),
                   frame.nextBossWorldX - roof.maxX >= RooftopPigeonTuning.bossClearance,
                   RooftopPigeonPlanner.isSafeOpenRoof(roof, neighbours: frame.chunks),
                   !RooftopPigeonPlanner.isExcludedStretch(roof) else { continue }
@@ -590,7 +595,7 @@ public final class RooftopPigeonGuide {
             let p = arc.pickupPoint(pickup)
             let r = RooftopPigeonTuning.pickupHitRadius
             let rect = CGRect(x: p.x - r, y: p.y - r, width: r * 2, height: r * 2)
-            guard rect.intersects(frame.playerRect) else { continue }
+            guard PickupContact.intersects(rect, from: frame.previousPlayerRect ?? frame.playerRect, to: frame.playerRect) else { continue }
             // Once per pickup, capped per flock and per run.
             flock.collected[i] = true
             let flockRoom = RooftopPigeonTuning.maximumFlockPayout - flock.paidOut

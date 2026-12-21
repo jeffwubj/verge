@@ -46,4 +46,23 @@ final class LastTrainEventTests: XCTestCase {
         event.cancel()
         XCTAssertTrue(event.hasEnded)
     }
+
+    func testOnlyOneOffscreenRowFitsBeforeTimeout() {
+        var event = LastTrainEvent()
+        let roof = CGRect(x: 500, y: 0, width: 800, height: 160)
+        func reserve() -> CGPoint? {
+            event.reserveRow(roof: roof, exclusions: [CGRect(x: 660, y: 160, width: 20, height: 20)],
+                             rightEdge: 610, playerX: 0, speed: 300)
+        }
+        _ = event.update(distanceMeters: 950, dt: 0, canStart: true)
+        XCTAssertNil(reserve())
+        _ = event.update(distanceMeters: 950, dt: LastTrainEvent.warningDuration, canStart: true)
+        XCTAssertEqual(reserve(), CGPoint(x: 736, y: 169))
+        XCTAssertNil(reserve())
+        event.reset()
+        _ = event.update(distanceMeters: 950, dt: 0, canStart: true)
+        _ = event.update(distanceMeters: 950, dt: LastTrainEvent.warningDuration, canStart: true)
+        _ = event.update(distanceMeters: 950, dt: 3, canStart: true)
+        XCTAssertNil(reserve())
+    }
 }

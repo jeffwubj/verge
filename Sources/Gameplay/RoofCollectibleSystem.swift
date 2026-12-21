@@ -73,8 +73,8 @@ public enum RoofCollectiblePlanner {
         return RoofCollectiblePlacement(kind: kind, itemIdentifier: itemIdentifier(city: city, kind: kind), value: featured ? 4 : 1, rect: rect)
     }
 
-    public static func collect(_ collectible: inout RoofCollectible, playerRect: CGRect) -> Int? {
-        guard !collectible.collected, collectible.worldRect.intersects(playerRect) else { return nil }
+    public static func collect(_ collectible: inout RoofCollectible, playerRect: CGRect, previous: CGRect? = nil) -> Int? {
+        guard !collectible.collected, PickupContact.intersects(collectible.worldRect, from: previous ?? playerRect, to: playerRect) else { return nil }
         collectible.collected = true
         collectible.node.isHidden = true
         return collectible.value
@@ -156,8 +156,86 @@ public enum RoofCollectibleVisualBuilder {
     }
 }
 
+/// Clip the frame to the times when both axes overlap. A union of the two
+/// hitboxes would also collect items in the empty corners of a diagonal move.
+enum PickupContact {
+    static func intersects(_ target: CGRect, from start: CGRect, to end: CGRect) -> Bool {
+        if end.intersects(target) || start.intersects(target) { return true }
+        var enter: CGFloat = 0
+        var exit: CGFloat = 1
+        func clip(_ a: CGFloat, _ b: CGFloat) -> Bool {
+            if a < 0 && b < 0 { return false }
+            if a < 0 { enter = max(enter, a / (a - b)) }
+            if b < 0 { exit = min(exit, a / (a - b)) }
+            return enter <= exit
+        }
+        return clip(start.maxX - target.minX, end.maxX - target.minX)
+            && clip(target.maxX - start.minX, target.maxX - end.minX)
+            && clip(start.maxY - target.minY, end.maxY - target.minY)
+            && clip(target.maxY - start.minY, target.maxY - end.minY)
+    }
+}
+
 /// Keeps optional flight rewards out of building faces and obstacle hitboxes.
 public enum FlightRewardPlacement {
+    static let minimumSpacing: CGFloat = 56
+    static let edgeClearance: CGFloat = 36 // pulsing halo plus camera shake
+
+    static func next(player: CGPoint, velocity: CGPoint, remaining: TimeInterval,
+                     rightEdge: CGFloat, previous: CGPoint?, solids: [CGRect], blockers: [CGRect]) -> CGPoint? {
+        let speed = velocity.x
+        let x = rightEdge + edgeClearance
+        guard speed > 0, x > player.x, x - player.x <= speed * CGFloat(remaining - 0.1),
+              previous.map({ x - $0.x >= minimumSpacing }) ?? true else { return nil }
+
+        // Propagate the reachable band through roofs and hallway ceilings, including
+        // the intervening columns. Allow time to reverse the current vertical speed.
+        let response = 1 / GameConfig.flightSteerResponse
+        let rise = max(0, CGFloat(GameConfig.flightRiseDuration - (GameConfig.flightDuration - remaining)))
+        var low = player.y
+        var high = player.y
+        var at = player.x
+        while at < x {
+            let next = min(at + GameConfig.playerWidth / 2, x)
+            let t = (next - player.x) / speed
+            let dt = (next - at) / speed
+            if t > response || velocity.y > 0 { high += dt * GameConfig.flightClimbSpeed }
+            if t > max(rise, velocity.y > 0 ? response : 0) { low -= dt * GameConfig.flightDescendSpeed }
+            high = min(high, GameConfig.flightMaxY)
+            low = max(low, min(player.y, GameConfig.flightMinY))
+            for rect in solids where rect.minX < next + GameConfig.playerWidth / 2 && rect.maxX > next - GameConfig.playerWidth / 2 {
+                let bottom = rect.minY - GameConfig.playerHeight / 2
+                let top = rect.maxY + GameConfig.playerHeight / 2
+                // Prefer the upper route over a thin crane deck when both are open.
+                if low > bottom || high >= top {
+                    low = max(low, top)
+                } else {
+                    high = min(high, bottom)
+                }
+            }
+            // Keep the route through the last reward on the same side of a wall.
+            if let previous, at < previous.x, previous.x <= next {
+                low = max(low, previous.y - 12)
+                high = min(high, previous.y + 12)
+            }
+            guard low <= high else { return nil }
+            at = next
+        }
+        // A shallow wave leaves steering room even at the highest flight speed.
+        if let previous {
+            let travel = (x - previous.x) / speed
+            low = max(low, previous.y - travel * GameConfig.flightDescendSpeed * 0.6)
+            high = min(high, previous.y + travel * GameConfig.flightClimbSpeed * 0.6)
+        }
+        let travel = (x - player.x) / speed
+        let wave = 219 + sin(x * 0.006) * 24
+        let preferred = travel < rise + 0.15 ? max(player.y, GameConfig.flightCruiseY) : wave
+        guard let y = safeY(atX: x, preferredY: preferred,
+                            minY: max(low, GameConfig.flightMinY), maxY: min(high, GameConfig.flightMaxY - 4),
+                            solids: solids, obstacles: blockers) else { return nil }
+        return CGPoint(x: x, y: y)
+    }
+
     public static func safeY(
         atX x: CGFloat,
         preferredY: CGFloat,
@@ -173,7 +251,7 @@ public enum FlightRewardPlacement {
             let offset = CGFloat(step) * 8
             let candidates = step == 0 ? [preferred] : [preferred + offset, preferred - offset]
             for y in candidates where y >= minY && y <= maxY {
-                let itemRect = CGRect(x: x - 10, y: y - 10, width: 20, height: 20)
+                let itemRect = CGRect(x: x - 10, y: y - 10, width: 20, height: 23)
                 if blockers.allSatisfy({ !$0.intersects(itemRect) }) { return y }
             }
         }

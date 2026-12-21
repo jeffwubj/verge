@@ -28,26 +28,35 @@ final class EndlessInteractionTests: XCTestCase {
         canopy.reset(seed: seed, isDaily: false, city: city, gravityScale: mods.gravityScale, startX: runner.startX)
         guide.reset(seed: seed, endless: true, worldLayer: world)
         var offers = Offers()
+        var seenCanopies = Set<Int>()
+        var seenArcs = Set<Int>()
         let dt = 1.0 / 30.0
         for _ in 0..<2400 {
             _ = runner.advance(dt: dt, input: PlayerInput(), solidRects: runway, isNearTakeoffEdge: false)
             let x = runner.position.x, speed = runner.velocity.x
             _ = builder.update(dt: dt, playerPosition: runner.position, playerVelocityX: speed,
                                isPlayerDashing: false, cameraLeftX: x - 170, cameraRightX: x + 500)
-            canopy.sync(chunks: builder.chunks, solids: builder.allSolidRects, speed: speed, lastTrainPending: runner.distanceMeters < 1100)
+            canopy.sync(chunks: builder.chunks, solids: builder.allSolidRects, speed: speed, lastTrainPending: runner.distanceMeters < 1100, cameraRightX: x + 500)
+            for (id, active) in canopy.active where seenCanopies.insert(id).inserted {
+                XCTAssertGreaterThan(active.placement.rewardRect.minX, x + 500)
+            }
             let tickets = (900...1100).contains(runner.distanceMeters)
-            canopy.setSuspended(tickets)
+            canopy.setSuspended(tickets, cameraRightX: x + 500)
             if tickets {
                 guide.dismiss()
             } else {
-                let frame = RooftopPigeonFrame(dt: dt, playerRect: runner.hitbox, playerX: x, playerSpeed: speed,
+                var frame = RooftopPigeonFrame(dt: dt, playerRect: runner.hitbox, playerX: x, playerSpeed: speed,
                     isPlayerOnFloor: true, distanceMeters: runner.distanceMeters,
                     chunks: builder.chunks.map { PigeonChunkSnapshot(chunk: $0) },
                     nextBossWorldX: builder.nextBossWorldX, attentionBusy: false, cameraLeftX: x - 170)
+                frame.cameraRightX = x + 500
                 guide.update(frame, reservedRoofs: Set(canopy.active.keys))
             }
             if let id = guide.activeChunkIndex {
                 XCTAssertNil(canopy.active[id])
+                if guide.activeArc != nil, seenArcs.insert(id).inserted {
+                    XCTAssertTrue(guide.activeRewardRects.allSatisfy { $0.minX > x + 500 })
+                }
                 if guide.isFlockFlying, let arc = guide.activeArc, x >= arc.lipX {
                     offers.flocks.insert(id)
                 }

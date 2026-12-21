@@ -421,6 +421,7 @@ public final class GameScene: SKScene {
             highlights.returnToMenu()
         }
         clearInputs()
+        clearFlightPickups()
         lastTrainEvent.cancel()
         removeLastTrainTickets()
         bossParry.reset()
@@ -975,6 +976,7 @@ public final class GameScene: SKScene {
         // Arm canopy pads for this step; a pad disarms itself when the run is too fast to land safely.
         controller.setCanopyPads(controller.isDead ? [] : canopyBounce.armedPads(speed: controller.velocity.x))
 
+        let previousHitbox = controller.hitbox
         let playerEvents = controller.advance(
             dt: dt,
             input: frameInput,
@@ -997,7 +999,8 @@ public final class GameScene: SKScene {
             isPlayerDashing: controller.isDashing,
             isPlayerSliding: controller.isSliding,
             cameraLeftX: camLeft,
-            cameraRightX: camRight
+            cameraRightX: camRight,
+            previousPickupRect: previousHitbox
         )
         handleLevelEvents(levelEvents)
         updateBossParryReturn(dt: dt)
@@ -1008,17 +1011,17 @@ public final class GameScene: SKScene {
         // Obstacle collisions & clean overhead slide rewards.
         if !controller.isDead {
             evaluateObstacles()
-            updateFlightPickups(dt: dt)
+            updateFlightPickups(dt: dt, previous: previousHitbox)
             let wasOnTrain = trainActive
-            updateLastTrainEvent(dt: dt)
+            updateLastTrainEvent(dt: dt, previous: previousHitbox)
             // Decide canopies first. Pigeons can use any remaining safe roof, including
             // roofs with decorative doves. Keep the ticket payout frame clear too.
             let ticketsOwnFrame = wasOnTrain || trainActive
-            updateCanopyBounce(suspended: ticketsOwnFrame)
+            updateCanopyBounce(suspended: ticketsOwnFrame, previous: previousHitbox)
             if ticketsOwnFrame {
                 rooftopPigeonGuide.dismiss()
             } else {
-                updateRooftopPigeonGuide(dt: dt, cameraLeftX: camLeft)
+                updateRooftopPigeonGuide(dt: dt, cameraLeftX: camLeft, previous: previousHitbox)
             }
         }
         // Runs after death too, so a slide broken by a fall resolves instead of hanging.
@@ -1296,7 +1299,7 @@ public final class GameScene: SKScene {
                 rigidHaptic.impactOccurred()
                 hud.isFlying = true
                 hud.isFlightWarning = false
-                seedInitialFlightPickups()
+                clearFlightPickups()
                 if !coachFlightDone {
                     coachFlightDone = true
                     CoachStore.flightDone = true
@@ -1306,6 +1309,7 @@ public final class GameScene: SKScene {
                 pushHUDStats(force: true)
 
             case .flightEnded:
+                clearFlightPickups()
                 highlights.log(.flightEnded)
                 hud.isFlying = false
                 hud.isFlightWarning = false
@@ -1350,6 +1354,7 @@ public final class GameScene: SKScene {
                 playerNode.spawnDustPuff(at: feet, count: MotionEffectsPolicy.scaledParticleCount(8), in: foregroundLayer, color: UIColor(red: 1.0, green: 0.86, blue: 0.40, alpha: 0.95))
 
             case .died(let reason):
+                clearFlightPickups()
                 lastTrainEvent.cancel()
                 removeLastTrainTickets()
                 updateCraneRails()
@@ -1808,18 +1813,38 @@ public final class GameScene: SKScene {
         hud.showCoachCue(.flight)
     }
 
-    private func seedInitialFlightPickups() {
-        if flightPickupFrames.isEmpty {
-            flightPickupFrames = AssetManifest.shared.sliceHorizontalSheet(named: "flight-pickup", frameWidth: 12, frameHeight: 12)
-        }
-        guard !flightPickupFrames.isEmpty else { return }
-        flightPickupSpawnTimer = 0.08
-        for i in 1...4 {
-            spawnFlightPickup(atX: controller.position.x + CGFloat(i) * 58)
-        }
+    // Level generation uses the previous camera. Rewards must also clear the
+    // camera that will render this step, including the incoming flight zoom.
+    private var rewardRightEdge: CGFloat {
+        let zoom = ViewportCamera.targetZoom(velocityX: controller.velocity.x,
+                                             isFlying: controller.isFlying, dashZoomPunch: 0)
+        return max(currentCameraX, computeTargetCameraX(for: controller.position.x))
+            + viewportSize.width * max(currentZoom, zoom) * 0.5
     }
 
-    private func spawnFlightPickup(atX x: CGFloat) {
+    private func clearFlightPickups() {
+        flightPickupSpawnTimer = 0
+        for node in flightPickupNodes {
+            node.removeAllActions()
+            node.run(.sequence([.fadeOut(withDuration: 0.1), .removeFromParent()]))
+        }
+        flightPickupNodes.removeAll()
+    }
+
+    private func spawnFlightPickup() {
+        let edge = rewardRightEdge
+        let x = edge + FlightRewardPlacement.edgeClearance
+        var blockers = levelBuilder.rewardBlockers(atX: x)
+        for chunk in levelBuilder.chunks {
+            blockers += chunk.collectibles.map { $0.worldRect.insetBy(dx: -30, dy: -30) }
+        }
+        blockers += canopyBounce.active.values.map { $0.placement.rewardRect.insetBy(dx: -30, dy: -30) }
+        blockers += rooftopPigeonGuide.activeRewardRects.map { $0.insetBy(dx: -30, dy: -30) }
+        guard let point = FlightRewardPlacement.next(
+            player: controller.position, velocity: controller.velocity, remaining: controller.flightTimer,
+            rightEdge: edge, previous: flightPickupNodes.last?.position,
+            solids: levelBuilder.allSolidRects, blockers: blockers
+        ) else { return }
         if flightPickupFrames.isEmpty {
             flightPickupFrames = AssetManifest.shared.sliceHorizontalSheet(named: "flight-pickup", frameWidth: 12, frameHeight: 12)
         }
@@ -1827,21 +1852,8 @@ public final class GameScene: SKScene {
         let tex = flightPickupFrames[flightPickupIndex % flightPickupFrames.count]
         flightPickupIndex &+= 1
         tex.filteringMode = .nearest
-
         let node = SKSpriteNode(texture: tex, size: CGSize(width: 14, height: 14))
-        // Flight rewards may float, but must not appear inside facades or hazards.
-        let yWave = sin(x * 0.011) * 48.0
-        let rawY = 205.0 + yWave
-        let blockers = levelBuilder.rewardBlockers(atX: x)
-        guard let safeY = FlightRewardPlacement.safeY(
-            atX: x,
-            preferredY: rawY,
-            minY: GameConfig.flightMinY + 18,
-            maxY: GameConfig.flightMaxY - 18,
-            solids: blockers,
-            obstacles: []
-        ) else { return }
-        node.position = CGPoint(x: x, y: safeY)
+        node.position = point
         node.zPosition = GameConfig.playerZ - 0.5
         RoofCollectibleVisualBuilder.decorate(node)
         foregroundLayer.addChild(node)
@@ -1853,23 +1865,21 @@ public final class GameScene: SKScene {
         flightPickupNodes.append(node)
     }
 
-    private func updateFlightPickups(dt: TimeInterval) {
-        if controller.isFlying && controller.flightTimer > 0.45 {
-            flightPickupSpawnTimer -= dt
-            if flightPickupSpawnTimer <= 0 {
-                flightPickupSpawnTimer = 0.14 / activeModifiers.flightPickupDensityScale
-                spawnFlightPickup(atX: controller.position.x + viewportSize.width * 0.55)
-            }
+    private func updateFlightPickups(dt: TimeInterval, previous: CGRect) {
+        guard controller.isFlying else { return }
+        flightPickupSpawnTimer -= dt
+        if flightPickupSpawnTimer <= 0 {
+            flightPickupSpawnTimer = max(0.14 / activeModifiers.flightPickupDensityScale,
+                                         Double(FlightRewardPlacement.minimumSpacing / max(1, controller.velocity.x)))
+            spawnFlightPickup()
         }
-
         guard !flightPickupNodes.isEmpty else { return }
-        let collectRect = controller.hitbox.insetBy(dx: -12, dy: -14)
-        let cullX = currentCameraX - viewportSize.width * 0.65
+        let limit = controller.position.x + controller.velocity.x * CGFloat(controller.flightTimer)
         var remaining: [SKSpriteNode] = []
         remaining.reserveCapacity(flightPickupNodes.count)
 
         for node in flightPickupNodes {
-            if collectRect.contains(node.position) {
+            if PickupContact.intersects(node.frame.insetBy(dx: -5, dy: -7), from: previous, to: controller.hitbox) {
                 let rawPickup = Double(GameConfig.flightPickupScore * max(1, combo))
                 let pickupAward = max(1, Int((rawPickup * activeModifiers.flightPickupValueScale * activeModifiers.salaryMultiplier).rounded()))
                 score += pickupAward
@@ -1884,8 +1894,9 @@ public final class GameScene: SKScene {
                 )
                 node.removeAllActions()
                 node.run(.sequence([.group([.scale(to: 1.8, duration: 0.12), .fadeOut(withDuration: 0.12)]), .removeFromParent()]))
-            } else if node.position.x < cullX {
-                node.removeFromParent()
+            } else if node.position.x < controller.position.x - 36 || node.position.x > limit + 20 {
+                node.removeAllActions()
+                node.run(.sequence([.fadeOut(withDuration: 0.1), .removeFromParent()]))
             } else {
                 remaining.append(node)
             }
@@ -1895,9 +1906,9 @@ public final class GameScene: SKScene {
 
     // MARK: - Rooftop pigeon reward arcs (optional, endless only)
 
-    private func updateRooftopPigeonGuide(dt: TimeInterval, cameraLeftX: CGFloat) {
+    private func updateRooftopPigeonGuide(dt: TimeInterval, cameraLeftX: CGFloat, previous: CGRect) {
         guard rooftopPigeonGuide.isEnabled else { return }
-        let frame = RooftopPigeonFrame(
+        var frame = RooftopPigeonFrame(
             dt: dt,
             playerRect: controller.hitbox,
             playerX: controller.position.x,
@@ -1909,6 +1920,8 @@ public final class GameScene: SKScene {
             attentionBusy: hud.coachCue != nil || hud.districtBanner != nil || controller.isFlying,
             cameraLeftX: cameraLeftX
         )
+        frame.cameraRightX = rewardRightEdge
+        frame.previousPlayerRect = previous
         for event in rooftopPigeonGuide.update(frame, reservedRoofs: Set(canopyBounce.active.keys)) {
             switch event {
             case .flockAppeared:
@@ -1930,16 +1943,17 @@ public final class GameScene: SKScene {
     // MARK: - Canopy bounce (optional, endless only)
 
     /// Plans canopies on newly generated safe roofs and pays the high reward once.
-    private func updateCanopyBounce(suspended: Bool) {
+    private func updateCanopyBounce(suspended: Bool, previous: CGRect) {
         guard canopyBounce.isEnabled else { return }
         canopyBounce.sync(
             chunks: levelBuilder.chunks,
             solids: levelBuilder.allSolidRects,
             speed: controller.velocity.x,
-            lastTrainPending: !hud.runMode.isDaily && !lastTrainEvent.hasEnded
+            lastTrainPending: !hud.runMode.isDaily && !lastTrainEvent.hasEnded,
+            cameraRightX: rewardRightEdge
         )
-        canopyBounce.setSuspended(suspended)
-        guard let reward = canopyBounce.collectReward(playerRect: controller.hitbox) else { return }
+        canopyBounce.setSuspended(suspended, cameraRightX: rewardRightEdge)
+        guard let reward = canopyBounce.collectReward(playerRect: controller.hitbox, previous: previous) else { return }
         let scaled = max(1, Int((Double(reward.value) * activeModifiers.salaryMultiplier).rounded()))
         score += scaled
         hud.addScorePopup(scaled, multiplier: max(1, combo))
@@ -1960,7 +1974,7 @@ public final class GameScene: SKScene {
         lastTrainEvent.state == .warning || lastTrainEvent.state == .collecting
     }
 
-    private func updateLastTrainEvent(dt: TimeInterval) {
+    private func updateLastTrainEvent(dt: TimeInterval, previous: CGRect) {
         let canStart = hud.coachCue == nil && !controller.isFlying && !controller.isDashing &&
             hud.districtBanner == nil && districtBannerTimer <= 0
         let action = lastTrainEvent.update(distanceMeters: controller.distanceMeters, dt: dt, canStart: canStart)
@@ -1979,14 +1993,13 @@ public final class GameScene: SKScene {
             break
         }
 
-        if lastTrainEvent.state == .collecting && lastTrainTicketNodes.isEmpty {
+        if lastTrainEvent.state == .collecting && !lastTrainEvent.ticketsPlaced {
             spawnLastTrainTickets()
         }
         guard lastTrainEvent.state == .collecting else { return }
-        let collectRect = controller.hitbox.insetBy(dx: -12, dy: -14)
         var remaining: [SKSpriteNode] = []
         for node in lastTrainTicketNodes {
-            if collectRect.contains(node.position) {
+            if PickupContact.intersects(node.frame.insetBy(dx: -5, dy: -7), from: previous, to: controller.hitbox) {
                 if lastTrainEvent.collectTicket(0) {
                     score += 1
                     hud.addScorePopup(1, multiplier: 1)
@@ -2004,29 +2017,25 @@ public final class GameScene: SKScene {
     }
 
     private func spawnLastTrainTickets() {
-        guard !lastTrainTicketNodes.isEmpty == false else { return }
         if flightPickupFrames.isEmpty {
             flightPickupFrames = AssetManifest.shared.sliceHorizontalSheet(named: "flight-pickup", frameWidth: 12, frameHeight: 12)
         }
         guard !flightPickupFrames.isEmpty else { return }
-        let baseX = controller.position.x + 92
-        let lastX = baseX + CGFloat(LastTrainEvent.ticketCount - 1) * 48
-        guard let safeChunk = levelBuilder.chunks.first(where: {
-            (($0.type == .roof && $0.solidRects.count == 1) || $0.type == .hallway) &&
-            $0.frame.minX + 48 <= baseX && $0.frame.maxX - 48 >= lastX &&
-            $0.obstacles.allSatisfy { obstacle in
-                obstacle.rect.maxX < baseX - 48 || obstacle.rect.minX > lastX + 48
-            }
-        }) else {
-            lastTrainEvent.skip()
-            return
+        let edge = rewardRightEdge
+        var origin: CGPoint?
+        for chunk in levelBuilder.chunks where chunk.frame.maxX > edge &&
+            ((chunk.type == .roof && chunk.solidRects.count == 1) || chunk.type == .hallway) {
+            let exclusions = chunk.obstacles.map(\.rect) + chunk.collectibles.map(\.worldRect)
+            origin = lastTrainEvent.reserveRow(roof: chunk.frame, exclusions: exclusions, rightEdge: edge,
+                                               playerX: controller.position.x, speed: controller.velocity.x)
+            if origin != nil { break }
         }
-        let baseY = safeChunk.frame.maxY + 9
+        guard let origin else { return }
         for index in 0..<LastTrainEvent.ticketCount {
             let texture = flightPickupFrames[index % flightPickupFrames.count]
             texture.filteringMode = .nearest
             let node = SKSpriteNode(texture: texture, size: CGSize(width: 16, height: 16))
-            node.position = CGPoint(x: baseX + CGFloat(index) * 48, y: baseY)
+            node.position = CGPoint(x: origin.x + CGFloat(index) * LastTrainEvent.spacing, y: origin.y)
             node.zPosition = GameConfig.playerZ - 0.5
             RoofCollectibleVisualBuilder.decorate(node, groundGlow: true)
             foregroundLayer.addChild(node)

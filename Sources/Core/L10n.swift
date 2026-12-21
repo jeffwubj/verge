@@ -944,7 +944,7 @@ public enum L10n {
         case "ny_brownstone":
             return pick(zh: "格林威治红砖", ja: "グリニッジのレンガ街", ko: "그리니치 벽돌 골목", en: "Brownstone Alley", fr: "Ruelle en grès brun", es: "Callejón brownstone")
         case "ny_bridge":
-            return pick(zh: "黄车堵桥", ja: "イエローキャブ渋滞橋", ko: "옐로캡 정체 다리", en: "Yellow Cab Jam", fr: "Bouchon de taxis jaunes", es: "Atasco de taxis amarillos")
+            return pick(zh: "布鲁克林大桥", ja: "ブルックリン橋", ko: "브루클린 다리", en: "Brooklyn Bridge", fr: "Pont de Brooklyn", es: "Puente de Brooklyn")
         case "ny_times":
             return pick(zh: "时代广场", ja: "タイムズスクエア", ko: "타임스 스퀘어", en: "Times Square", fr: "Times Square", es: "Times Square")
         case "ny_spire":
@@ -952,6 +952,8 @@ public enum L10n {
         case "la_studio":
             return pick(zh: "好莱坞影棚", ja: "ハリウッド撮影所", ko: "할리우드 스튜디오", en: "Studio Backlot", fr: "Studios de cinéma", es: "Estudios de cine")
         case "la_freeway":
+            return pick(zh: "405 高速公路", ja: "405号線", ko: "405 고속도로", en: "405 Freeway", fr: "Autoroute 405", es: "Autopista 405")
+        case "la_freeway_jam":
             return pick(zh: "405 高速堵车", ja: "405号線大渋滞", ko: "405 고속도로 정체", en: "405 Freeway Jam", fr: "Bouchon sur la 405", es: "Atasco en la 405")
         case "la_sunset":
             return pick(zh: "日落大道", ja: "サンセット大通り", ko: "선셋 대로", en: "Sunset Boulevard", fr: "Sunset Boulevard", es: "Sunset Boulevard")
@@ -960,59 +962,75 @@ public enum L10n {
         case "sf_ladies":
             return pick(zh: "彩绘女士街", ja: "ペインテッド・レディース", ko: "페인티드 레이디스", en: "Painted Ladies", fr: "Painted Ladies", es: "Painted Ladies")
         case "sf_cable":
-            return pick(zh: "坡道叮当车", ja: "坂道のケーブルカー", ko: "언덕 케이블카", en: "Cable Car Hill", fr: "Colline du tramway", es: "Colina del tranvía")
+            return pick(zh: "鲍威尔街缆车线", ja: "パウエル通り線", ko: "파월 거리 노선", en: "Powell St Cable Line", fr: "Ligne de Powell St", es: "Línea de Powell St")
         case "sf_bridge":
             return pick(zh: "金门大桥", ja: "ゴールデンゲート橋", ko: "금문교", en: "Golden Gate", fr: "Golden Gate", es: "Golden Gate")
         case "sf_fog":
-            return pick(zh: "雾夜海湾", ja: "霧のベイエリア", ko: "안개 낀 만", en: "Bay Fog Run", fr: "Brume de la baie", es: "Niebla de la bahía")
+            return pick(zh: "旧金山湾", ja: "サンフランシスコ湾", ko: "샌프란시스코만", en: "San Francisco Bay", fr: "Baie de San Francisco", es: "Bahía de San Francisco")
         case "tyo_shibuya":
             return pick(zh: "涩谷十字路口", ja: "渋谷スクランブル", ko: "시부야 스크램블", en: "Shibuya Crossing", fr: "Carrefour de Shibuya", es: "Cruce de Shibuya")
         case "tyo_traffic":
-            return pick(zh: "首都高夜潮", ja: "首都高ナイト", ko: "수도고속도로 밤길", en: "Shuto Expressway", fr: "Autoroute Shuto", es: "Autopista Shuto")
+            return pick(zh: "首都高速", ja: "首都高速", ko: "수도고속도로", en: "Shuto Expressway", fr: "Autoroute Shuto", es: "Autopista Shuto")
         case "tyo_rail":
             return pick(zh: "山手线高架", ja: "山手線ガード下", ko: "야마노테선 고가", en: "Yamanote Viaduct", fr: "Viaduc Yamanote", es: "Viaducto Yamanote")
         case "tyo_tower":
-            return pick(zh: "东京塔霓虹", ja: "東京タワーの夜", ko: "도쿄타워 네온", en: "Tokyo Tower Glow", fr: "Lueurs de Tokyo Tower", es: "Brillo de la Torre")
+            return pick(zh: "东京塔", ja: "東京タワー", ko: "도쿄 타워", en: "Tokyo Tower", fr: "Tour de Tokyo", es: "Torre de Tokio")
         case "ldn_brick":
             return pick(zh: "维多利亚砖巷", ja: "ビクトリア朝の路地", ko: "빅토리아 벽돌 골목", en: "Victorian Lane", fr: "Ruelle victorienne", es: "Callejón victoriano")
         case "ldn_bus":
-            return pick(zh: "红巴士车潮", ja: "赤い二階建てバス", ko: "붉은 버스 행렬", en: "Red Bus Rush", fr: "Trafic de bus rouges", es: "Atasco de buses rojos")
+            return pick(zh: "牛津街", ja: "オックスフォード通り", ko: "옥스퍼드 거리", en: "Oxford Street", fr: "Oxford Street", es: "Oxford Street")
         case "ldn_tube":
             return pick(zh: "伦敦地铁高架", ja: "地下鉄高架ライン", ko: "런던 지하철 고가", en: "Tube Viaduct", fr: "Viaduc du métro", es: "Viaducto del metro")
         case "ldn_bigben":
-            return pick(zh: "大本钟暮雨", ja: "ビッグベンの雨夜", ko: "빅벤의 빗속", en: "Big Ben Rain", fr: "Pluie sur Big Ben", es: "Lluvia en el Big Ben")
+            return pick(zh: "大本钟", ja: "ビッグベン", ko: "빅벤", en: "Big Ben", fr: "Big Ben", es: "Big Ben")
         case "bcn_gothic":
             return pick(zh: "哥特老城区", ja: "ゴシック地区", ko: "고딕 지구", en: "Gothic Quarter", fr: "Quartier gothique", es: "Barrio Gótico")
         case "bcn_cabs":
-            return pick(zh: "黑黄出租街", ja: "黒黄タクシー通り", ko: "흑황 택시 거리", en: "Diagonal Jam", fr: "Bouchon Diagonal", es: "Atasco en Diagonal")
+            return pick(zh: "对角线大道", ja: "ディアゴナル通り", ko: "디아고날 대로", en: "Avinguda Diagonal", fr: "Avenue Diagonal", es: "Avenida Diagonal")
         case "bcn_mosaic":
             return pick(zh: "马赛克步道", ja: "モザイク遊歩道", ko: "모자이크 산책로", en: "Mosaic Promenade", fr: "Promenade mosaïque", es: "Paseo de mosaico")
         case "bcn_coast":
-            return pick(zh: "地中海日落", ja: "地中海の夕暮れ", ko: "지중해 노을", en: "Med Seafront", fr: "Front de mer", es: "Paseo marítimo")
+            return pick(zh: "地中海滨", ja: "地中海沿岸", ko: "지중해 해안", en: "Mediterranean Coast", fr: "Côte méditerranéenne", es: "Costa mediterránea")
         case "bj_hutong":
-            return pick(zh: "胡同早高峰", ja: "胡同の朝ラッシュ", ko: "후퉁 아침 러시", en: "Hutong Morning", fr: "Matin dans les hutongs", es: "Mañana en el hutong")
+            return pick(zh: "北京胡同", ja: "北京の胡同", ko: "베이징 후퉁", en: "Beijing Hutongs", fr: "Hutongs de Pékin", es: "Hutongs de Pekín")
         case "bj_ring2":
+            return pick(zh: "北京二环路", ja: "北京第二環状線", ko: "베이징 제2순환도로", en: "Second Ring Road", fr: "2e périphérique", es: "Segundo anillo")
+        case "bj_ring2_jam":
             return pick(zh: "二环车潮", ja: "第二環状線ラッシュ", ko: "2환순환도로 정체", en: "2nd Ring Traffic", fr: "Trafic du 2e périph'", es: "Tráfico del 2.º anillo")
         case "bj_cbd":
             return pick(zh: "国贸 CBD", ja: "国貿 CBD", ko: "궈마오 CBD", en: "Guomao CBD", fr: "CBD de Guomao", es: "CBD de Guomao")
         case "bj_changan":
-            return pick(zh: "深夜长安街", ja: "深夜の長安街", ko: "심야의 창안제", en: "Midnight Avenue", fr: "Avenue de minuit", es: "Avenida de medianoche")
+            return pick(zh: "长安街", ja: "長安街", ko: "창안제", en: "Chang’an Avenue", fr: "Avenue Chang’an", es: "Avenida Chang’an")
         case "sh_shikumen":
             return pick(zh: "石库门里弄", ja: "石庫門の路地", ko: "석고문 골목", en: "Shikumen Lanes", fr: "Ruelles Shikumen", es: "Callejones Shikumen")
         case "sh_elevated":
-            return pick(zh: "延安高架", ja: "延安高架ラッシュ", ko: "옌안 고가도로", en: "Yan'an Elevated", fr: "Viaduc Yan'an", es: "Viaducto Yan'an")
+            return pick(zh: "延安高架", ja: "延安高架道路", ko: "옌안 고가도로", en: "Yan’an Elevated Road", fr: "Viaduc Yan’an", es: "Viaducto Yan’an")
         case "sh_lujiazui":
             return pick(zh: "陆家嘴霓虹", ja: "陸家嘴ネオン", ko: "루자쭈이 네온", en: "Lujiazui Skyline", fr: "Skyline de Lujiazui", es: "Horizonte de Lujiazui")
         case "sh_bund":
-            return pick(zh: "外滩江风", ja: "外灘の川風", ko: "와이탄 강바람", en: "The Bund Night", fr: "Nuit sur le Bund", es: "Noche en el Bund")
+            return pick(zh: "外滩", ja: "外灘", ko: "와이탄", en: "The Bund", fr: "Le Bund", es: "El Bund")
         case "bkk_traffic":
+            return pick(zh: "素坤逸路", ja: "スクンビット通り", ko: "수쿰빗 로드", en: "Sukhumvit Road", fr: "Route Sukhumvit", es: "Calle Sukhumvit")
+        case "bkk_traffic_jam":
             return pick(zh: "素坤逸大堵车", ja: "スクンビット大渋滞", ko: "수쿰빗 대정체", en: "Sukhumvit Gridlock", fr: "Embouteillage Sukhumvit", es: "Atasco en Sukhumvit")
         case "bkk_bts":
             return pick(zh: "BTS 轻轨高架", ja: "BTS 高架鉄道", ko: "BTS 고가철도", en: "BTS Skytrain", fr: "Skytrain BTS", es: "Skytrain BTS")
         case "bkk_market":
             return pick(zh: "霓虹夜市", ja: "ネオン夜市", ko: "네온 야시장", en: "Neon Night Market", fr: "Marché nocturne néon", es: "Mercado nocturno neón")
         case "bkk_river":
-            return pick(zh: "湄南河畔天灯", ja: "チャオプラヤー川ランタン", ko: "짜오프라야 강 등불", en: "River Lantern Run", fr: "Lanternes sur le fleuve", es: "Faroles junto al río")
+            return pick(zh: "湄南河畔", ja: "チャオプラヤー川岸", ko: "짜오프라야 강변", en: "Chao Phraya River", fr: "Rives du Chao Phraya", es: "Río Chao Phraya")
+        case "ny_bridge_jam":
+            return pick(zh: "布鲁克林桥堵车", ja: "ブルックリン橋渋滞", ko: "브루클린 다리 정체", en: "Brooklyn Bridge Jam", fr: "Bouchon à Brooklyn", es: "Atasco en el puente")
+        case "sf_cable_jam":
+            return pick(zh: "鲍威尔街堵车", ja: "パウエル通り渋滞", ko: "파월 거리 정체", en: "Powell Street Jam", fr: "Bouchon sur Powell St", es: "Atasco en Powell St")
+        case "tyo_traffic_jam":
+            return pick(zh: "首都高堵车", ja: "首都高渋滞", ko: "수도고속도로 정체", en: "Shuto Expressway Jam", fr: "Bouchon sur la Shuto", es: "Atasco en la Shuto")
+        case "ldn_bus_jam":
+            return pick(zh: "牛津街堵车", ja: "オックスフォード通り渋滞", ko: "옥스퍼드 거리 정체", en: "Oxford Street Jam", fr: "Bouchon sur Oxford St", es: "Atasco en Oxford St")
+        case "bcn_cabs_jam":
+            return pick(zh: "对角线大道堵车", ja: "ディアゴナル通り渋滞", ko: "디아고날 대로 정체", en: "Diagonal Jam", fr: "Bouchon sur Diagonal", es: "Atasco en Diagonal")
+        case "sh_elevated_jam":
+            return pick(zh: "延安高架堵车", ja: "延安高架渋滞", ko: "옌안 고가도로 정체", en: "Yan’an Viaduct Jam", fr: "Bouchon sur Yan’an", es: "Atasco en Yan’an")
         default:
             return key
         }

@@ -99,12 +99,13 @@ public struct GameHUDView: View {
                     .padding(.top, 54)
                     .frame(maxHeight: .infinity, alignment: .top)
 
-                if let district = hud.districtBanner, !district.isEmpty, hud.milestoneBanner == nil {
+                if let district = hud.districtBanner, !district.isEmpty, hud.milestoneBanner == nil,
+                   hud.scorePopup == nil, hud.missionToast == nil, hud.coachCue == nil {
                     districtBannerPill(title: district)
                         .id(hud.districtBannerID)
-                        .padding(.top, hud.missionToast == nil ? 54 : 88)
+                        .padding(.top, 54)
                         .frame(maxHeight: .infinity, alignment: .top)
-                        .transition(.move(edge: .top).combined(with: .opacity))
+                        .transition(MotionEffectsPolicy.prefersReducedMotion ? .identity : .opacity)
                         .allowsHitTesting(false)
                 }
             }
@@ -116,8 +117,8 @@ public struct GameHUDView: View {
             }
         }
         .animation(.spring(response: 0.26, dampingFraction: 0.82), value: hud.phase)
-        .animation(.spring(response: 0.30, dampingFraction: 0.82), value: hud.districtBanner)
-        .animation(.spring(response: 0.30, dampingFraction: 0.82), value: hud.districtBannerID)
+        .animation(MotionEffectsPolicy.prefersReducedMotion ? nil : .easeOut(duration: 0.15), value: hud.districtBanner)
+        .animation(MotionEffectsPolicy.prefersReducedMotion ? nil : .easeOut(duration: 0.15), value: hud.districtBannerID)
         .onChange(of: hud.calloutID) { _, _ in
             showCalloutToast()
         }

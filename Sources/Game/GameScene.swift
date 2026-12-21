@@ -31,7 +31,7 @@ public final class GameScene: SKScene {
     private let playerNode = PlayerNode()
     private let flashOverlay = SKSpriteNode(color: .white, size: CGSize(width: 1200, height: 600))
     private let spotlightOverlay = SKSpriteNode()
-    /// Night lighting stays on the runner-ahead corridor without crushing obstacle contrast.
+    /// Night lighting stays readable without crushing hallway and rooftop contrast.
     private static let nightSpotlightAlpha: CGFloat = 0.50
     private var activeModifiers = RunModifiers.combine(city: .beijing, theme: .day)
     private var windCycleElapsed: TimeInterval = 0
@@ -1848,7 +1848,7 @@ public final class GameScene: SKScene {
         let renderer = UIGraphicsImageRenderer(size: size, format: format)
         let image = renderer.image { ctx in
             let cg = ctx.cgContext
-            let center = CGPoint(x: size.width * 0.44, y: size.height * 0.50)
+            let center = CGPoint(x: size.width * 0.36, y: size.height * 0.50)
             let colors = [
                 UIColor(red: 0.02, green: 0.05, blue: 0.14, alpha: 0.0).cgColor,
                 UIColor(red: 0.02, green: 0.05, blue: 0.14, alpha: 0.08).cgColor,
@@ -1858,14 +1858,14 @@ public final class GameScene: SKScene {
             if let gradient = CGGradient(
                 colorsSpace: CGColorSpaceCreateDeviceRGB(),
                 colors: colors,
-                locations: [0.0, 0.46, 0.78, 1.0]
+                locations: [0.0, 0.38, 0.72, 1.0]
             ) {
                 cg.drawRadialGradient(
                     gradient,
                     startCenter: center,
-                    startRadius: size.height * 0.22,
+                    startRadius: size.height * 0.16,
                     endCenter: center,
-                    endRadius: size.width * 0.70,
+                    endRadius: size.width * 0.62,
                     options: [.drawsAfterEndLocation]
                 )
             }
@@ -2124,7 +2124,7 @@ public final class GameScene: SKScene {
         var shakeX: CGFloat = 0
         var shakeY: CGFloat = 0
         if quakeIntensity > 0.001 {
-            let amp = quakeIntensity * 78
+            let amp = quakeIntensity * 110
             shakeX = CGFloat.random(in: -amp...amp)
             shakeY = CGFloat.random(in: -amp...amp)
         }

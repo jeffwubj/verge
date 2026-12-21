@@ -82,14 +82,15 @@ public struct GameContainerView: View {
     private func bootAfterFirstFrame() async {
         guard holder == nil else { return }
         await Task.yield()
+        // Before the scene exists: creating it can start a run (--autostart), and a cleanup
+        // queued after that would delete the new recording.
+        HighlightDirector.cleanUpAtLaunch()
         let hud = HUDState()
         launchTheme = hud.selectedTheme
         let scene = GameScene(hud: hud)
         holder = SceneHolder(hud: hud, scene: scene)
         await Task.yield()
         scene.warmAudioAfterFirstFrame()
-        // Temp highlight files never outlive a session; saved Photos copies are elsewhere.
-        HighlightDirector.cleanUpAtLaunch()
     }
 }
 

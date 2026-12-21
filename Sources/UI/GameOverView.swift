@@ -1,4 +1,5 @@
 import AVFoundation
+import LinkPresentation
 import SwiftUI
 import UIKit
 
@@ -540,13 +541,6 @@ public struct GameOverView: View {
         }
     }
 
-    /// Shares the clip file plus the usual caption. A shared clip is still deleted on the next run
-    /// unless it was saved.
-    private func shareHighlightClip() {
-        guard let url = hud.highlightClipURL else { return }
-        replayController.pause()
-        systemShare = SystemShareItem(text: shareText, image: nil, videoURL: url)
-    }
 
     // MARK: - Actions
 
@@ -577,24 +571,24 @@ public struct GameOverView: View {
             }
             .buttonStyle(GameOverPressStyle())
 
-            if hud.highlightCard == .ready {
-                // The clip is the thing worth sharing once it exists.
-                Button(action: shareHighlightClip) {
-                    HStack(spacing: 6) {
-                        Image(systemName: "square.and.arrow.up")
-                            .font(.system(size: 14, weight: .black))
-                        Text(L10n.highlightShareClip)
-                            .font(.system(size: 14, weight: .heavy, design: .rounded))
-                            .lineLimit(1)
-                    }
-                    .foregroundStyle(.white)
-                    .padding(.horizontal, 16)
-                    .padding(.vertical, 11)
-                    .background(Capsule().fill(Self.xBlack))
-                    .overlay(Capsule().stroke(.white.opacity(0.42), lineWidth: 0.9))
+            // One tap opens the share sheet with X first when the X app is installed.
+            Button(action: shareToX) {
+                HStack(spacing: 6) {
+                    Text("𝕏")
+                        .font(.system(size: 15, weight: .black))
+                    Text(L10n.shareToX)
+                        .font(.system(size: 14, weight: .heavy, design: .rounded))
+                        .lineLimit(1)
                 }
-                .buttonStyle(GameOverPressStyle())
+                .foregroundStyle(.white)
+                .padding(.horizontal, 16)
+                .padding(.vertical, 11)
+                .background(Capsule().fill(Self.xBlack))
+                .overlay(Capsule().stroke(.white.opacity(0.42), lineWidth: 0.9))
+            }
+            .buttonStyle(GameOverPressStyle())
 
+            if hud.highlightCard == .ready {
                 Button(action: { onSaveHighlight?() }) {
                     Image(systemName: hud.highlightSaveState == .saved ? "checkmark" : "square.and.arrow.down")
                         .font(.system(size: 14, weight: .bold))
@@ -606,22 +600,6 @@ public struct GameOverView: View {
                 .buttonStyle(GameOverPressStyle())
                 .disabled(hud.highlightSaveState == .saving || hud.highlightSaveState == .saved)
                 .accessibilityLabel(hud.highlightSaveState == .saved ? L10n.highlightSaved : L10n.highlightSave)
-            } else {
-                Button(action: shareToX) {
-                    HStack(spacing: 6) {
-                        Text("𝕏")
-                            .font(.system(size: 15, weight: .black))
-                        Text(L10n.shareToX)
-                            .font(.system(size: 14, weight: .heavy, design: .rounded))
-                            .lineLimit(1)
-                    }
-                    .foregroundStyle(.white)
-                    .padding(.horizontal, 16)
-                    .padding(.vertical, 11)
-                    .background(Capsule().fill(Self.xBlack))
-                    .overlay(Capsule().stroke(.white.opacity(0.42), lineWidth: 0.9))
-                }
-                .buttonStyle(GameOverPressStyle())
             }
 
             Button(action: openSystemShare) {
@@ -648,15 +626,74 @@ public struct GameOverView: View {
         }
     }
 
-    /// X's post link can carry text but not the result picture, so both share buttons open
-    /// the system sheet with a screenshot of this screen plus the caption. X is one of the targets.
+    /// X's composer link can carry text only, and only if X is installed. To attach the clip and
+    /// the score card in one step, the X button opens the system share sheet like the other button;
+    /// the sheet lists X first, and one tap there opens the X composer with the clip and caption.
     private func shareToX() {
         openSystemShare()
     }
 
+    /// Shares the highlight clip (when ready), a score card of this result, and the caption.
+    /// Each app then takes what it can post: the clip where video is allowed, otherwise the card.
     private func openSystemShare() {
         replayController.pause()
-        systemShare = SystemShareItem(text: shareText, image: snapshotResultScreen())
+        let card = renderScoreCard()
+        systemShare = SystemShareItem(
+            text: shareText,
+            title: "\(L10n.appTitle) · \(L10n.groupedNumber(stats.distanceMeters)) \(L10n.metersUnit)",
+            image: card,
+            videoURL: hud.highlightCard == .ready ? shareableClipURL() : nil
+        )
+    }
+
+    /// Copies the clip to a readable file name. The share sheet shows that name, and a copy
+    /// outside the highlight folder stays put if the result card is left while the sheet is up.
+    private func shareableClipURL() -> URL? {
+        guard let source = hud.highlightClipURL else { return nil }
+        let folder = FileManager.default.temporaryDirectory.appendingPathComponent("highlight-share", isDirectory: true)
+        try? FileManager.default.removeItem(at: folder)
+        try? FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        let destination = folder.appendingPathComponent("OffTheClock-\(stats.distanceMeters)m.mp4")
+        try? FileManager.default.removeItem(at: destination)
+        do {
+            try FileManager.default.copyItem(at: source, to: destination)
+            return destination
+        } catch {
+            return source
+        }
+    }
+
+    /// A clean score card for sharing: a frame from the clip (or the frozen run) behind the
+    /// distance and salary, without buttons or replay controls.
+    private func renderScoreCard() -> UIImage? {
+        let backdrop = shareBackdrop() ?? hud.highlightThumbnail ?? snapshotResultScreen()
+
+        let card = ShareScoreCard(
+            backdrop: backdrop,
+            palette: palette,
+            distance: L10n.groupedNumber(stats.distanceMeters),
+            metersUnit: L10n.metersUnit,
+            headline: L10n.escapeHeadline,
+            payLabel: L10n.payEarnedLabel,
+            salary: L10n.salaryText(stats.score),
+            isNewRecord: stats.isNewRecord,
+            recordLabel: hud.runMode.isDaily ? L10n.dailyBest : L10n.newRecord,
+            title: L10n.appTitle
+        )
+        let renderer = ImageRenderer(content: card)
+        renderer.scale = 3
+        return renderer.uiImage ?? backdrop
+    }
+
+    /// A sharp frame from the clip for the score card. The on-screen thumbnail is only 480 px.
+    private func shareBackdrop() -> UIImage? {
+        guard hud.highlightCard == .ready, let url = hud.highlightClipURL else { return nil }
+        let generator = AVAssetImageGenerator(asset: AVURLAsset(url: url))
+        generator.appliesPreferredTrackTransform = true
+        generator.maximumSize = CGSize(width: 1280, height: 1280)
+        let time = CMTime(seconds: 0.4, preferredTimescale: 600)
+        guard let frame = try? generator.copyCGImage(at: time, actualTime: nil) else { return nil }
+        return UIImage(cgImage: frame)
     }
 
     /// Captures the payslip as it is on screen, including the frozen run behind the card.
@@ -749,17 +786,184 @@ final class HighlightReplayUIView: UIView {
 private struct SystemShareItem: Identifiable {
     let id = UUID()
     let text: String
+    let title: String
     let image: UIImage?
     var videoURL: URL? = nil
 
     var activityItems: [Any] {
+        let preview = image
+        var items: [Any] = []
+        // Video first. Apps that post a single attachment keep the clip and drop the still.
         if let videoURL {
-            return [videoURL, text]
+            items.append(ShareActivityItem(payload: .video(videoURL), preview: preview, title: title, subject: title, hasVideo: true, showsPreview: image == nil))
         }
         if let image {
-            return [image, text]
+            items.append(ShareActivityItem(payload: .image(image), preview: preview, title: title, subject: title, hasVideo: videoURL != nil, showsPreview: true))
         }
-        return [text]
+        items.append(ShareActivityItem(payload: .text(text), preview: preview, title: title, subject: title, hasVideo: videoURL != nil, showsPreview: image == nil && videoURL == nil))
+        return items
+    }
+}
+
+/// One share payload. The system asks each destination separately, so a post that can carry
+/// only one picture or clip still gets the caption, and apps that accept several get everything.
+private final class ShareActivityItem: NSObject, UIActivityItemSource {
+    enum Payload {
+        case video(URL)
+        case image(UIImage)
+        case text(String)
+    }
+
+    let payload: Payload
+    let preview: UIImage?
+    let title: String
+    let subject: String
+    let hasVideo: Bool
+    let showsPreview: Bool
+
+    init(payload: Payload, preview: UIImage?, title: String, subject: String, hasVideo: Bool, showsPreview: Bool) {
+        self.payload = payload
+        self.preview = preview
+        self.title = title
+        self.subject = subject
+        self.hasVideo = hasVideo
+        self.showsPreview = showsPreview
+    }
+
+    func activityViewControllerPlaceholderItem(_ activityViewController: UIActivityViewController) -> Any {
+        rawValue
+    }
+
+    func activityViewController(_ activityViewController: UIActivityViewController, itemForActivityType activityType: UIActivity.ActivityType?) -> Any? {
+        switch payload {
+        case .video:
+            // Saving or sending the clip is useful; copying it as a file is not.
+            if activityType == .copyToPasteboard || activityType == .assignToContact { return nil }
+            return rawValue
+        case .image:
+            // These destinations post one attachment. With a clip present, the clip is the post.
+            if hasVideo && Self.postsSingleAttachment(activityType) { return nil }
+            if activityType == .copyToPasteboard && hasVideo { return nil }
+            return rawValue
+        case .text:
+            if activityType == .saveToCameraRoll || activityType == .assignToContact { return nil }
+            return rawValue
+        }
+    }
+
+    func activityViewController(_ activityViewController: UIActivityViewController, subjectForActivityType activityType: UIActivity.ActivityType?) -> String {
+        subject
+    }
+
+    func activityViewControllerLinkMetadata(_ activityViewController: UIActivityViewController) -> LPLinkMetadata? {
+        guard showsPreview else { return nil }
+        let metadata = LPLinkMetadata()
+        metadata.title = title
+        if let preview {
+            metadata.imageProvider = NSItemProvider(object: preview)
+            metadata.iconProvider = NSItemProvider(object: preview)
+        }
+        return metadata
+    }
+
+    private var rawValue: Any {
+        switch payload {
+        case .video(let url): return url
+        case .image(let image): return image
+        case .text(let text): return text
+        }
+    }
+
+    /// Social apps whose composer takes one video or one image, plus the caption.
+    private static func postsSingleAttachment(_ activityType: UIActivity.ActivityType?) -> Bool {
+        guard let raw = activityType?.rawValue.lowercased() else { return false }
+        let markers = [
+            "twitter", "tweetie", "atebits", "instagram", "burbn", "facebook",
+            "wechat", "tencent.xin", "weixin", "whatsapp", "telegram",
+            "musically", "tiktok", "snapchat", "messenger"
+        ]
+        return markers.contains { raw.contains($0) }
+    }
+}
+
+/// Landscape score card rendered for sharing: backdrop, headline distance, salary, record badge.
+private struct ShareScoreCard: View {
+    let backdrop: UIImage?
+    let palette: ThemePalette
+    let distance: String
+    let metersUnit: String
+    let headline: String
+    let payLabel: String
+    let salary: String
+    let isNewRecord: Bool
+    let recordLabel: String
+    let title: String
+
+    private static let billGreen = Color(red: 0.52, green: 0.90, blue: 0.58)
+
+    var body: some View {
+        ZStack(alignment: .bottom) {
+            Group {
+                if let backdrop {
+                    Image(uiImage: backdrop)
+                        .resizable()
+                        .aspectRatio(contentMode: .fill)
+                } else {
+                    palette.skyTopColor
+                }
+            }
+            .frame(width: 640, height: 360)
+            .clipped()
+
+            LinearGradient(colors: [.clear, .black.opacity(0.82)], startPoint: .center, endPoint: .bottom)
+
+            VStack(alignment: .leading, spacing: 6) {
+                HStack {
+                    Text(title)
+                        .font(.system(size: 13, weight: .black, design: .rounded))
+                        .foregroundStyle(.white.opacity(0.9))
+                    Spacer()
+                    if isNewRecord {
+                        HStack(spacing: 4) {
+                            Image(systemName: "crown.fill").font(.system(size: 10, weight: .black))
+                            Text(recordLabel).font(.system(size: 11, weight: .black, design: .rounded))
+                        }
+                        .foregroundStyle(palette.accent.isLight ? Color.black : Color.white)
+                        .padding(.horizontal, 9)
+                        .padding(.vertical, 4)
+                        .background(Capsule().fill(palette.accentColor))
+                    }
+                }
+                Spacer()
+                HStack(alignment: .bottom) {
+                    VStack(alignment: .leading, spacing: 0) {
+                        Text(headline)
+                            .font(.system(size: 14, weight: .heavy, design: .rounded))
+                            .foregroundStyle(.white.opacity(0.85))
+                        HStack(alignment: .firstTextBaseline, spacing: 4) {
+                            Text(distance)
+                                .font(.system(size: 54, weight: .black, design: .rounded))
+                                .foregroundStyle(.white)
+                            Text(metersUnit)
+                                .font(.system(size: 20, weight: .black, design: .rounded))
+                                .foregroundStyle(palette.accentColor)
+                        }
+                    }
+                    Spacer()
+                    VStack(alignment: .trailing, spacing: 0) {
+                        Text(payLabel)
+                            .font(.system(size: 12, weight: .heavy, design: .rounded))
+                            .foregroundStyle(Self.billGreen.opacity(0.9))
+                        Text(salary)
+                            .font(.system(size: 36, weight: .black, design: .rounded))
+                            .foregroundStyle(Self.billGreen)
+                    }
+                }
+            }
+            .padding(22)
+            .frame(width: 640, height: 360)
+        }
+        .frame(width: 640, height: 360)
     }
 }
 

@@ -526,9 +526,10 @@ public final class LevelBuilder {
                     let passedTarget = (boss.velocity.dx < 0 && boss.projectilePosition.x < boss.target.x - 24) ||
                         (boss.velocity.dx >= 0 && boss.projectilePosition.x > boss.target.x + 24)
                     if playerRect.intersects(swept) {
-                        boss.phase = .resolved
-                        BossVisualBuilders.playImpact(at: boss.projectilePosition, in: foregroundLayer, style: modifiers.city.bossStyle, theme: theme, hit: true)
-                        BossVisualBuilders.settleProjectile(boss.projectileNode)
+                        // Hold the device at the contact point. The scene decides hit, smash, or
+                        // parry in `resolveBossProjectileContact`, so the outcome is applied once
+                        // and a returned device is never hidden before the parry starts.
+                        boss.phase = .contact
                         events.append(.bossProjectileHit)
                     } else if passedTarget || boss.projectilePosition.y < GameConfig.abyssY - 40 {
                         boss.phase = .resolved
@@ -536,6 +537,12 @@ public final class LevelBuilder {
                         BossVisualBuilders.settleProjectile(boss.projectileNode)
                         events.append(.bossProjectileMissed(at: boss.projectilePosition))
                     }
+                case .contact:
+                    // Waiting for the scene to resolve this frame's contact.
+                    break
+                case .returned:
+                    // Parried: the scene flies the device back to the boss.
+                    break
                 case .resolved: break
                 }
                 chunk.bossState = boss
@@ -578,6 +585,44 @@ public final class LevelBuilder {
     }
 
     // MARK: - Queries & Obstacle Feedback
+
+    /// Boss whose thrown device is waiting on, or has just made, contact with the runner.
+    public var activeBossState: BossState? {
+        for chunk in chunks {
+            if let boss = chunk.bossState, boss.phase != .resolved { return boss }
+        }
+        return nil
+    }
+
+    /// Applies the scene's decision for a boss device contact exactly once.
+    ///
+    /// - `.struck` / `.smashed`: legacy burst and settle, then the encounter resolves.
+    /// - `.parried`: no burst here; the device stays visible and the scene flies it back.
+    ///   Call `finishBossReturn()` when it reaches the boss.
+    /// - Returns: `false` when no contact is pending, so a repeated call changes nothing.
+    @discardableResult
+    public func resolveBossProjectileContact(_ outcome: BossContactOutcome) -> Bool {
+        guard let index = chunks.firstIndex(where: { $0.bossState?.phase == .contact }),
+              var boss = chunks[index].bossState else { return false }
+        switch outcome {
+        case .struck, .smashed:
+            BossVisualBuilders.playImpact(at: boss.projectilePosition, in: foregroundLayer, style: modifiers.city.bossStyle, theme: theme, hit: true)
+            BossVisualBuilders.settleProjectile(boss.projectileNode)
+            boss.phase = .resolved
+        case .parried:
+            boss.phase = .returned
+        }
+        chunks[index].bossState = boss
+        return true
+    }
+
+    /// Ends a parried encounter once the returned device reaches the boss.
+    public func finishBossReturn() {
+        guard let index = chunks.firstIndex(where: { $0.bossState?.phase == .returned }),
+              var boss = chunks[index].bossState else { return }
+        boss.phase = .resolved
+        chunks[index].bossState = boss
+    }
 
     /// Returns `true` if the runner's feet are within the glowing takeoff lip at the right edge of any roof.
     public func isPlayerNearTakeoffEdge(playerX: CGFloat, playerBottomY: CGFloat) -> Bool {

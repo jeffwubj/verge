@@ -54,7 +54,13 @@ final class BossEncounterTests: XCTestCase {
                 cameraLeftX: target.x - 300, cameraRightX: 17_000
             )
             if events.contains(.bossProjectileLaunched) { launchCount += 1 }
-            if events.contains(.bossProjectileHit) { hitCount += 1 }
+            if events.contains(.bossProjectileHit) {
+                hitCount += 1
+                // The level holds contact until the scene decides; a standing runner is struck.
+                XCTAssertEqual(bossChunk.bossState?.phase, .contact)
+                XCTAssertTrue(builder.resolveBossProjectileContact(.struck))
+                XCTAssertFalse(builder.resolveBossProjectileContact(.struck))
+            }
         }
         XCTAssertEqual(launchCount, 1)
         XCTAssertEqual(hitCount, 1)

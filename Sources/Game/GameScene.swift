@@ -149,6 +149,8 @@ public final class GameScene: SKScene {
     // MARK: - Last-train event (optional, once per run)
 
     private var lastTrainEvent = LastTrainEvent()
+    /// Endless-mode boss return-to-sender parry for the encounter in flight.
+    private let bossParry = BossParryEncounter()
     private var lastTrainTicketNodes: [SKSpriteNode] = []
     private var lastDistanceMeters = 0
     /// Dollars already paid for distance this run. $1 is awarded every `salaryMetersPerDollar`.
@@ -412,6 +414,7 @@ public final class GameScene: SKScene {
         clearInputs()
         lastTrainEvent.cancel()
         removeLastTrainTickets()
+        bossParry.reset()
         hud.phase = .menu
         hud.clearCallout()
         hud.hideCoachCue()
@@ -464,6 +467,7 @@ public final class GameScene: SKScene {
             hud.selectedCity = city
         }
         AssetManifest.shared.setActiveCity(city)
+        bossParry.reset()
         flightPickupFrames.removeAll()
         levelBuilder?.reloadCityTextures()
         playerNode.reloadCityTextures()
@@ -631,6 +635,7 @@ public final class GameScene: SKScene {
         flightPickupNodes.removeAll()
         removeLastTrainTickets()
         lastTrainEvent.reset()
+        bossParry.reset()
         flightPickupSpawnTimer = 0
         flightPickupIndex = 0
         #if DEBUG
@@ -706,6 +711,7 @@ public final class GameScene: SKScene {
     }
 
     private func resetMenuBackdrop() {
+        bossParry.reset()
         foregroundLayer.removeAllChildren()
         let palette = hud.selectedTheme.palette
         activeModifiers = RunModifiers.combine(city: hud.selectedCity, theme: hud.selectedTheme)
@@ -956,6 +962,7 @@ public final class GameScene: SKScene {
             cameraRightX: camRight
         )
         handleLevelEvents(levelEvents)
+        updateBossParryReturn(dt: dt)
         #if DEBUG
         let tAfterBuild = CACurrentMediaTime()
         #endif
@@ -1347,23 +1354,16 @@ public final class GameScene: SKScene {
                 hud.triggerCallout(L10n.bossLockWarning, kind: .warning)
                 audio.playBombLaunch()
                 quake(0.025)
+                beginBossParryTelegraph()
             case .bossProjectileLaunched:
                 audio.playBombLaunch()
+                bossParry.noteLaunch()
             case .bossProjectileMissed(let at):
                 audio.playBombExplode()
                 playerNode.spawnDustPuff(at: at, count: 12, in: foregroundLayer, color: .red)
+                bossParry.endWithoutParry()
             case .bossProjectileHit:
-                if controller.smashBombIfInvulnerable() {
-                    awardBonus(GameConfig.bombSmashPay * max(1, combo))
-                    handlePlayerEvents([.smashedObstacle])
-                    audio.playDash()
-                    quake(0.045)
-                } else {
-                    let events = controller.kill(reason: .bossProjectile)
-                    handlePlayerEvents(events)
-                    audio.playBombHit()
-                    quake(0.09)
-                }
+                handleBossProjectileContact()
 
             case .giantLegCrushedPlayer:
                 if controller.smashBombIfInvulnerable() {
@@ -1392,6 +1392,82 @@ public final class GameScene: SKScene {
                 lightHaptic.impactOccurred()
                 playerNode.spawnDustPuff(at: at, count: 5, in: foregroundLayer, color: UIColor(red: 1.0, green: 0.88, blue: 0.34, alpha: 1.0))
             }
+        }
+    }
+
+    // MARK: - Boss Parry
+
+    /// Endless runs mark the boss throw as returnable. Daily keeps the legacy telegraph.
+    private func beginBossParryTelegraph() {
+        guard let boss = levelBuilder.activeBossState else { return }
+        let parryEnabled = !hud.runMode.isDaily
+        bossParry.beginTelegraph(boss: boss, parryEnabled: parryEnabled)
+        if parryEnabled {
+            BossParryVisuals.showParryTelegraph(on: boss.bossNode, city: hud.selectedCity)
+            hud.triggerCallout(BossParryCopy.telegraphCallout, kind: .surge)
+        }
+    }
+
+    /// The level holds the device at the contact point until this decides the outcome, once.
+    private func handleBossProjectileContact() {
+        let outcome = BossParryRules.contact(
+            parryEnabled: !hud.runMode.isDaily,
+            isDashing: controller.isDashing,
+            isFlying: controller.isFlying,
+            dashRemaining: controller.dashTimer
+        )
+        switch outcome {
+        case .parried:
+            // Exactly one outcome per contact: a repeated event finds nothing pending.
+            guard levelBuilder.resolveBossProjectileContact(.parried) else { return }
+            // The telegraph normally arms the encounter; re-arm from the live boss if it did not.
+            if bossParry.boss == nil, let boss = levelBuilder.chunks.lazy.compactMap({ $0.bossState }).first(where: { $0.phase == .returned }) {
+                bossParry.beginTelegraph(boss: boss, parryEnabled: true)
+            }
+            guard bossParry.beginReturn() else {
+                // Already returned this throw: the device is simply spent, nothing pays twice.
+                levelBuilder.finishBossReturn()
+                if let boss = bossParry.boss { BossVisualBuilders.settleProjectile(boss.projectileNode) }
+                return
+            }
+            if bossParry.claimBonus() {
+                awardBonus(BossParryRules.bonusPay * max(1, combo))
+            }
+            hud.triggerCallout(BossParryCopy.parryCallout, kind: .perfect)
+            audio.playDash()
+            quake(0.05)
+            rigidHaptic.impactOccurred()
+        case .smashed:
+            guard levelBuilder.resolveBossProjectileContact(.smashed) else { return }
+            bossParry.endWithoutParry()
+            awardBonus(GameConfig.bombSmashPay * max(1, combo))
+            handlePlayerEvents([.smashedObstacle])
+            audio.playDash()
+            quake(0.045)
+        case .struck:
+            guard levelBuilder.resolveBossProjectileContact(.struck) else { return }
+            bossParry.endWithoutParry()
+            let events = controller.kill(reason: .bossProjectile)
+            handlePlayerEvents(events)
+            audio.playBombHit()
+            quake(0.09)
+        }
+    }
+
+    /// Flies a parried device back; the bonus was already paid once at the parry.
+    private func updateBossParryReturn(dt: TimeInterval) {
+        guard bossParry.isReturning else { return }
+        guard let boss = bossParry.boss, boss.bossNode.parent != nil else {
+            // Chunk recycled mid-flight: drop the return without paying again.
+            levelBuilder.finishBossReturn()
+            bossParry.reset()
+            return
+        }
+        if bossParry.advanceReturn(dt: dt) {
+            levelBuilder.finishBossReturn()
+            audio.playBombHit()
+            quake(0.035)
+            mediumHaptic.impactOccurred()
         }
     }
 

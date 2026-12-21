@@ -203,7 +203,9 @@ public struct LegState {
 
 /// Runtime state for the computer throwing boss set-piece.
 public struct BossState {
-    public enum Phase: Equatable { case waiting, telegraphing, launched, resolved }
+    /// `contact`: the device touched the runner and waits for the scene's hit/smash/parry decision.
+    /// `returned`: the device was parried and is flying back to the boss.
+    public enum Phase: Equatable { case waiting, telegraphing, launched, contact, returned, resolved }
     public var phase: Phase
     public let bossNode: SKNode
     public let projectileNode: SKNode

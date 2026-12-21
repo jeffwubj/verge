@@ -444,14 +444,18 @@ public final class LevelBuilder {
                 case .telegraphing:
                     boss.telegraphTimer += clampedDT
                     if boss.telegraphTimer >= 0.65 {
-                        boss.target = playerPosition
                         boss.projectilePosition = CGPoint(
                             x: boss.bossNode.position.x + BossVisualMetrics.handOffset.x,
                             y: boss.bossNode.position.y + BossVisualMetrics.handOffset.y
                         )
                         boss.previousProjectilePosition = boss.projectilePosition
+                        let distanceToRunner = abs(playerPosition.x - boss.projectilePosition.x)
+                        let flightTime = max(0.15, min(0.7, distanceToRunner / (abs(playerVelocityX) + 1_000)))
+                        boss.target = CGPoint(
+                            x: playerPosition.x + playerVelocityX * flightTime,
+                            y: playerPosition.y
+                        )
                         let dx = boss.target.x - boss.projectilePosition.x
-                        let flightTime = max(0.42, min(0.82, abs(dx) / 760.0))
                         let gravity: CGFloat = -900
                         let vx = dx / flightTime
                         let vy = (boss.target.y - boss.projectilePosition.y - 0.5 * gravity * flightTime * flightTime) / flightTime

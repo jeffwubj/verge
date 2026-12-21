@@ -13,7 +13,7 @@ final class BossEncounterTests: XCTestCase {
 
         _ = builder.update(
             dt: 0, playerPosition: builder.startingPlayerPosition,
-            playerVelocityX: 300, isPlayerDashing: false,
+            playerVelocityX: 0, isPlayerDashing: false,
             cameraLeftX: 0, cameraRightX: 17_000
         )
         let bossChunk = try XCTUnwrap(builder.chunks.first { $0.type == .boss })
@@ -33,7 +33,7 @@ final class BossEncounterTests: XCTestCase {
         for _ in 0..<180 {
             events = builder.update(
                 dt: 1.0 / 60.0, playerPosition: target,
-                playerVelocityX: 300, isPlayerDashing: false,
+                playerVelocityX: 0, isPlayerDashing: false,
                 cameraLeftX: target.x - 300, cameraRightX: 17_000
             )
             if events.contains(.bossProjectileLaunched) { launchCount += 1 }

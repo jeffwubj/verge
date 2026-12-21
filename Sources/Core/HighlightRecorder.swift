@@ -24,21 +24,23 @@ public struct HighlightRecording: Sendable {
     public var isPartial: Bool
 }
 
-/// Records a run by drawing the game's own window into video frames and tapping the game's
+/// Records a run by snapshotting the game's own SpriteKit scene and tapping the game's
 /// own audio mix, then writes H.264 + AAC to a temp mp4.
 ///
 /// This never uses ReplayKit or any screen-capture API, so iOS shows no recording prompt and
-/// no recording indicator: the app only reads pixels and samples it produced itself. The
-/// trade-off is that each frame costs a `drawHierarchy` pass on the main thread, so frames are
-/// taken at `targetFrameRate` and skipped while the previous one is still being encoded.
+/// no recording indicator: the app only reads pixels and samples it produced itself. Gameplay
+/// capture asks SpriteKit for a scene texture on the main thread and turns that texture into
+/// pixels off the main thread. Frames are taken at `targetFrameRate` and skipped while the
+/// previous one is still being encoded, which keeps at most one native snapshot in memory.
 ///
 /// Time base: every frame and audio buffer is placed on a *recording clock* that starts at zero
 /// with the first video frame and does not advance while the game is paused. Paused frames and
 /// buffers are dropped, so audio and video stay in sync and the pause menu never appears.
 ///
-/// Threading: the display link and `drawHierarchy` run on the main thread; audio taps arrive on
-/// the audio thread; all writer work happens on a private serial queue. The public API is
-/// main-thread only apart from `recordingTime()`, which any thread may call.
+/// Threading: the display link and scene snapshot run on the main thread; pixel readback and
+/// downscale run on a private capture queue; audio taps arrive on the audio thread; writer work
+/// happens on a private serial queue. The public API is main-thread only apart from
+/// `recordingTime()`, which any thread may call.
 public final class HighlightRecorder: NSObject, @unchecked Sendable {
 #if DEBUG
     private static let perfLog = Logger(subsystem: "net.hyperpurity.offtheclock", category: "capture-perf")
@@ -47,14 +49,19 @@ public final class HighlightRecorder: NSObject, @unchecked Sendable {
     public static let minimumFreeBytes: Int64 = 500 * 1024 * 1024
     public static let targetFrameRate: Double = 10
     /// Longest edge of the recorded frame in pixels; bigger screens are scaled down.
-    public static let maxFrameEdge: CGFloat = 360
-    private static let captureBudgetMs: Double = 10
+    /// Gameplay already pays for a native scene snapshot, so this size mainly changes
+    /// how much of that snapshot is kept. 640 px keeps the runner readable without
+    /// raising the capture rate or adding main-thread draw work.
+    public static let maxFrameEdge: CGFloat = 640
+    static let captureBudgetMs: Double = 10
     /// Capture rate used after a few slow draws, so recording continues without stealing the frame.
-    private static let reducedFrameRate: Double = 6
+    static let reducedFrameRate: Double = 6
     /// Skip the opening beat: the first window snapshot was landing as a 50ms hitch at run start.
     private static let captureWarmup: TimeInterval = 0.7
     public static let videoBitRate = 5_000_000
     public static let audioBitRate = 128_000
+    /// Shared RGB space for frame scaling. Created once; `CGColorSpaceCreateDeviceRGB()` per frame is wasted work.
+    private static let rgbColorSpace = CGColorSpaceCreateDeviceRGB()
 
     /// Directory holding every temp run file and exported clip.
     public static var runsDirectory: URL {
@@ -154,9 +161,9 @@ public final class HighlightRecorder: NSObject, @unchecked Sendable {
     /// Set while a captured frame waits to be encoded, so the next tick skips instead of queueing.
     private let busyLock = NSLock()
     private var encoderBusy = false
-    private var consecutiveSlowCaptures = 0
-    /// Current capture rate. Drops to `reducedFrameRate` after repeated slow draws.
-    private var captureFrameRate = HighlightRecorder.targetFrameRate
+    /// Current capture rate. Drops to `reducedFrameRate` after repeated slow draws,
+    /// and climbs back to `targetFrameRate` only after a sustained cheap streak.
+    private var captureRate = HighlightCaptureRateController()
     /// Called on the main thread when window capture would make gameplay stutter.
     /// Slow capture now lowers the recording rate instead of calling this.
     public var onPerformanceDrop: (() -> Void)?
@@ -203,8 +210,7 @@ public final class HighlightRecorder: NSObject, @unchecked Sendable {
         frameSize = Self.frameSize(for: window)
         isCapturing = true
         isPausedCapture = false
-        consecutiveSlowCaptures = 0
-        captureFrameRate = Self.targetFrameRate
+        captureRate = HighlightCaptureRateController()
 
         let link = CADisplayLink(target: self, selector: #selector(displayLinkFired(_:)))
         link.preferredFrameRateRange = CAFrameRateRange(
@@ -343,8 +349,12 @@ public final class HighlightRecorder: NSObject, @unchecked Sendable {
                 Self.perfLog.notice("[CAPTURE] readback=\(readMs, format: .fixed(precision: 1))ms size=\(image.width)x\(image.height)")
             }
             #endif
+            // Scale here so the writer only sees the bounded frame, and the native
+            // snapshot can be released before encode. High-quality filtering keeps
+            // the runner and rooftop edges readable after the downscale.
+            let scaled = Self.scaledImage(image, to: size) ?? image
             self?.writerQueue.async {
-                self?.writeVideo(image: image, seconds: seconds, size: size)
+                self?.writeVideo(image: scaled, seconds: seconds, size: size)
                 guard let self else { return }
                 self.busyLock.lock(); self.encoderBusy = false; self.busyLock.unlock()
             }
@@ -352,15 +362,17 @@ public final class HighlightRecorder: NSObject, @unchecked Sendable {
     }
 
     private func noteCaptureCost(_ drawMs: Double, link: CADisplayLink) {
-        consecutiveSlowCaptures = drawMs > Self.captureBudgetMs ? consecutiveSlowCaptures + 1 : 0
-        if consecutiveSlowCaptures >= 3, captureFrameRate > Self.reducedFrameRate {
-            // Keep the clip. Capturing less often costs the game less than throwing the run away.
-            captureFrameRate = Self.reducedFrameRate
-            consecutiveSlowCaptures = 0
+        guard captureRate.note(costMs: drawMs) else { return }
+        // Keep the clip. Capturing less often costs the game less than throwing the run away.
+        // Recovery waits for a long cheap streak so a single fast frame cannot bounce the rate.
+        if captureRate.frameRate <= Self.reducedFrameRate {
+            let rate = Float(Self.reducedFrameRate)
+            link.preferredFrameRateRange = CAFrameRateRange(minimum: rate, maximum: rate, preferred: rate)
+        } else {
             link.preferredFrameRateRange = CAFrameRateRange(
                 minimum: Float(Self.reducedFrameRate),
-                maximum: Float(Self.reducedFrameRate),
-                preferred: Float(Self.reducedFrameRate)
+                maximum: Float(Self.targetFrameRate),
+                preferred: Float(Self.targetFrameRate)
             )
         }
     }
@@ -372,10 +384,13 @@ public final class HighlightRecorder: NSObject, @unchecked Sendable {
         guard let seconds = mapToClock(host) else { return }
 
         busyLock.lock(); encoderBusy = true; busyLock.unlock()
-        writerQueue.async { [weak self] in
-            self?.writeVideo(image: image, seconds: seconds, size: size)
-            guard let self else { return }
-            self.busyLock.lock(); self.encoderBusy = false; self.busyLock.unlock()
+        captureQueue.async { [weak self] in
+            let scaled = Self.scaledImage(image, to: size) ?? image
+            self?.writerQueue.async {
+                self?.writeVideo(image: scaled, seconds: seconds, size: size)
+                guard let self else { return }
+                self.busyLock.lock(); self.encoderBusy = false; self.busyLock.unlock()
+            }
         }
     }
 
@@ -446,14 +461,36 @@ public final class HighlightRecorder: NSObject, @unchecked Sendable {
     }
 
     /// Even pixel dimensions that fit inside `maxFrameEdge`, keeping the window's aspect ratio.
-    private static func frameSize(for window: UIWindow) -> CGSize {
-        let bounds = window.bounds.size
-        let nativeScale = window.screen.scale
+    static func frameSize(for window: UIWindow) -> CGSize {
+        frameSize(bounds: window.bounds.size, nativeScale: window.screen.scale, maxEdge: maxFrameEdge)
+    }
+
+    static func frameSize(bounds: CGSize, nativeScale: CGFloat, maxEdge: CGFloat) -> CGSize {
         let longestPoints = max(bounds.width, bounds.height)
-        let scale = min(nativeScale, maxFrameEdge / max(longestPoints, 1))
+        let scale = min(nativeScale, maxEdge / max(longestPoints, 1))
         let width = (Int(bounds.width * scale) / 2) * 2
         let height = (Int(bounds.height * scale) / 2) * 2
         return CGSize(width: max(width, 2), height: max(height, 2))
+    }
+
+    /// Downscales `image` to `size` with high-quality filtering. Returns nil if a bitmap cannot be created.
+    static func scaledImage(_ image: CGImage, to size: CGSize) -> CGImage? {
+        let width = Int(size.width)
+        let height = Int(size.height)
+        guard width > 0, height > 0 else { return nil }
+        if image.width == width, image.height == height { return image }
+        guard let context = CGContext(
+            data: nil,
+            width: width,
+            height: height,
+            bitsPerComponent: 8,
+            bytesPerRow: 0,
+            space: rgbColorSpace,
+            bitmapInfo: CGImageAlphaInfo.premultipliedFirst.rawValue | CGBitmapInfo.byteOrder32Little.rawValue
+        ) else { return nil }
+        context.interpolationQuality = .high
+        context.draw(image, in: CGRect(x: 0, y: 0, width: width, height: height))
+        return context.makeImage()
     }
 
     private static func activeWindow() -> UIWindow? {
@@ -536,9 +573,10 @@ public final class HighlightRecorder: NSObject, @unchecked Sendable {
             height: CVPixelBufferGetHeight(pixelBuffer),
             bitsPerComponent: 8,
             bytesPerRow: CVPixelBufferGetBytesPerRow(pixelBuffer),
-            space: CGColorSpaceCreateDeviceRGB(),
+            space: Self.rgbColorSpace,
             bitmapInfo: CGImageAlphaInfo.premultipliedFirst.rawValue | CGBitmapInfo.byteOrder32Little.rawValue
         )
+        context?.interpolationQuality = .high
         context?.draw(image, in: CGRect(x: 0, y: 0, width: size.width, height: size.height))
         CVPixelBufferUnlockBaseAddress(pixelBuffer, [])
         guard context != nil else { return }
@@ -719,6 +757,37 @@ public final class HighlightRecorder: NSObject, @unchecked Sendable {
         )
         guard setStatus == noErr else { return nil }
         return sample
+    }
+}
+
+/// Main-thread capture-rate stepper. Slow frames drop to the reduced rate; recovery needs a
+/// long cheap streak so the recorder does not oscillate and steal gameplay frames.
+struct HighlightCaptureRateController: Equatable {
+    static let slowCaptureLimit = 3
+    static let recoverCaptureLimit = 30
+    static let recoverBudgetMs = 6.0
+
+    private(set) var frameRate = HighlightRecorder.targetFrameRate
+    private var consecutiveSlowCaptures = 0
+    private var consecutiveFastCaptures = 0
+
+    /// Returns true when `frameRate` changed.
+    mutating func note(costMs: Double) -> Bool {
+        if frameRate > HighlightRecorder.reducedFrameRate {
+            consecutiveSlowCaptures = costMs > HighlightRecorder.captureBudgetMs ? consecutiveSlowCaptures + 1 : 0
+            consecutiveFastCaptures = 0
+            guard consecutiveSlowCaptures >= Self.slowCaptureLimit else { return false }
+            frameRate = HighlightRecorder.reducedFrameRate
+            consecutiveSlowCaptures = 0
+            return true
+        }
+
+        consecutiveFastCaptures = costMs <= Self.recoverBudgetMs ? consecutiveFastCaptures + 1 : 0
+        consecutiveSlowCaptures = 0
+        guard consecutiveFastCaptures >= Self.recoverCaptureLimit else { return false }
+        frameRate = HighlightRecorder.targetFrameRate
+        consecutiveFastCaptures = 0
+        return true
     }
 }
 

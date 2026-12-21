@@ -21,6 +21,8 @@ public final class AssetManifest {
     private var tiledCache: [String: SKTexture] = [:]
     private var superTileCache: [String: SKTexture] = [:]
     private var sliceCache: [String: [SKTexture]] = [:]
+    private var bossTextureCache: [String: SKTexture] = [:]
+    private var bossPixel: SKTexture?
 
     private init() {}
 
@@ -30,6 +32,69 @@ public final class AssetManifest {
         guard city != activeCity else { return }
         activeCity = city
         clearAllCaches()
+    }
+
+    // MARK: - Boss Textures
+
+    /// Boss silhouette for `city`: bundled `boss.png` from the city pack or base `images/`
+    /// when present, otherwise the deterministic `BossArtGenerator` drawing for that city.
+    public func bossSilhouetteTexture(for city: GameCity) -> SKTexture {
+        bossTexture(named: city.bossStyle.bossAssetName, city: city)
+    }
+
+    /// Device the boss throws in `city`, resolved like `bossSilhouetteTexture(for:)`.
+    public func bossProjectileTexture(for city: GameCity) -> SKTexture {
+        bossTexture(named: city.bossStyle.projectile.assetName, city: city)
+    }
+
+    /// True when a bundled boss image exists for `city` (city pack first, then base images).
+    public func hasBundledBossImage(named name: String, city: GameCity) -> Bool {
+        bossImageURL(forKey: normalizedName(name), city: city) != nil
+    }
+
+    /// 1×1 white pixel used by boss particle effects (tinted per particle).
+    public func bossPixelTexture() -> SKTexture {
+        if let bossPixel {
+            return bossPixel
+        }
+        let format = UIGraphicsImageRendererFormat()
+        format.scale = 1.0
+        format.opaque = false
+        let image = UIGraphicsImageRenderer(size: CGSize(width: 1, height: 1), format: format).image { ctx in
+            UIColor.white.setFill()
+            ctx.fill(CGRect(x: 0, y: 0, width: 1, height: 1))
+        }
+        let texture = SKTexture(image: image)
+        texture.filteringMode = .nearest
+        bossPixel = texture
+        return texture
+    }
+
+    private func bossTexture(named name: String, city: GameCity) -> SKTexture {
+        let key = "boss:\(city.rawValue):\(normalizedName(name))"
+        if let cached = bossTextureCache[key] {
+            return cached
+        }
+        let image: UIImage
+        if let url = bossImageURL(forKey: normalizedName(name), city: city),
+           let bundled = UIImage(contentsOfFile: url.path) {
+            image = bundled
+        } else if let generated = BossArtGenerator.image(named: name, city: city) {
+            image = generated
+        } else {
+            image = UIImage()
+        }
+        let texture = SKTexture(image: image)
+        texture.filteringMode = .nearest
+        bossTextureCache[key] = texture
+        return texture
+    }
+
+    private func bossImageURL(forKey key: String, city: GameCity) -> URL? {
+        if let cityURL = Bundle.main.url(forResource: key, withExtension: "png", subdirectory: "images/\(city.assetSubdirectory)") {
+            return cityURL
+        }
+        return Bundle.main.url(forResource: key, withExtension: "png", subdirectory: "images")
     }
 
     // MARK: - Typed Sprite Sheet Accessors
@@ -317,6 +382,15 @@ public final class AssetManifest {
         tiledCache.removeAll()
         superTileCache.removeAll()
         sliceCache.removeAll()
+        bossTextureCache.removeAll()
+        bossPixel = nil
+    }
+
+    /// Preloads the boss silhouette, projectile, and particle pixel for `city` so the first
+    /// boss encounter never triggers synchronous drawing mid-run.
+    public func prewarmBossTextures(for city: GameCity) {
+        let textures = [bossSilhouetteTexture(for: city), bossProjectileTexture(for: city), bossPixelTexture()]
+        SKTexture.preload(textures) {}
     }
 
     /// Preloads all gameplay sprite sheets and prop textures once after the first frame
@@ -377,6 +451,9 @@ public final class AssetManifest {
         }
         prewarmList.append(superTileTexture(named: "hall1"))
         prewarmList.append(superTileTexture(named: "hall2"))
+        prewarmList.append(bossSilhouetteTexture(for: activeCity))
+        prewarmList.append(bossProjectileTexture(for: activeCity))
+        prewarmList.append(bossPixelTexture())
         SKTexture.preload(prewarmList) {}
     }
 

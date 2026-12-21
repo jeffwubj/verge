@@ -208,9 +208,11 @@ public final class PlayerController {
     private var flightTakeoffY: CGFloat = 0
     private var flightEndedThisStep: Bool = false
     private var coyotePerfectEligible: Bool = false
-    /// Launch zones armed by the canopy system. Empty leaves landing physics untouched.
-    // A catwalk catches descending feet only. It never blocks a jump, dash or flight from below.
+    /// A catwalk catches descending feet only after a deliberate launch.
     var splitRoute: SplitRoute?
+    private var routeJumpStart: CGFloat?
+    private var consumingBounceSwipe = false
+    /// Launch zones armed by the canopy system. Empty leaves landing physics untouched.
     private var canopyPads: [CanopyBouncePad] = []
     /// Upward launch speed applied by a canopy bounce.
     public var canopyBounceVelocity: CGFloat = 480
@@ -292,6 +294,8 @@ public final class PlayerController {
         flightBaseVelocityX = initialVx
         coyotePerfectEligible = false
         splitRoute = nil
+        routeJumpStart = nil
+        consumingBounceSwipe = false
         canopyPads = []
     }
 
@@ -531,6 +535,26 @@ public final class PlayerController {
             beginFlight(events: &events)
         }
 
+        // A swipe has a 0.58s tail. Consume it across substeps until release so it
+        // cannot turn a bounce into an immediate fast-fall.
+        var input = input
+        if input.slideJustPressed || !input.slideHeld { consumingBounceSwipe = false }
+        if consumingBounceSwipe { input.slideHeld = false }
+
+        // Queue the second gesture on approach, then use the normal dash cost and timer.
+        if let route = splitRoute, route.launched, !route.broken, !isFlying, !isDashing,
+           position.x >= route.panel.minX - velocity.x * 0.50, position.x <= route.panel.maxX {
+            if route.kind == .wall {
+                if input.dashJustPressed && isDashReady { route.actionQueued = true }
+                if route.actionQueued {
+                    input.dashJustPressed = isOnFloor && route.panel.minX - position.x < (velocity.x + GameConfig.dashSpeedBoost) * 0.17
+                    if input.dashJustPressed { route.actionQueued = false }
+                }
+            } else if route.kind == .skylight && input.slideJustPressed {
+                route.actionQueued = true
+            }
+        }
+
         // 2. Surge Dash activation.
         if input.dashJustPressed && !isDashing && !isFlying && energy >= GameConfig.dashMinEnergy {
             activateDash(solidRects: solidRects, events: &events)
@@ -562,6 +586,14 @@ public final class PlayerController {
             let maxVx = effectiveMaxVelocityX
             let accel = horizontalAcceleration(for: velocity.x / speedMult) * speedMult
             velocity.x = min(maxVx, max(0, velocity.x + accel * fdt))
+        }
+
+        if let route = splitRoute, route.kind == .canopy, !route.launched, !isDashing, splitBounceFits(route),
+           isOnFloor, input.slideJustPressed, route.entry.insetBy(dx: -velocity.x * 0.08, dy: 0).contains(position) {
+            if isSliding { endSlide(applyCooldown: false, events: &events) }
+            launchSplitBounce(route, events: &events)
+            input.slideJustPressed = false
+            input.slideHeld = false
         }
 
         // 5. Slide start / continuation / exit (ground) and fast-fall (air).
@@ -597,7 +629,15 @@ public final class PlayerController {
                     performGroundJump(isPerfect: isPerfect, events: &events)
                 }
             } else if input.jumpJustPressed && !canGroundJump && airJumpsRemaining > 0 {
-                performDoubleJump(events: &events)
+                if let route = splitRoute, route.kind != .stamp, route.kind != .canopy, !route.launched,
+                   velocity.y < 0, position.x >= route.entry.minX - velocity.x * 0.08,
+                   position.x <= route.entry.maxX, hitbox.minY - route.roof.maxY <= 58 {
+                    // The previous gap can land inside the paint. Save the fresh
+                    // press for touchdown instead of spending it on a double jump.
+                    jumpBufferTimer = 0.22
+                } else {
+                    performDoubleJump(events: &events)
+                }
             }
 
             // Variable-height jump continuation while held.
@@ -615,6 +655,16 @@ public final class PlayerController {
                     jumpHoldTimer = -1
                 }
             }
+        }
+
+        // A tap still clears a low box. Only a sustained press started at the
+        // painted fork commits to the high lane. Cap the arc before the wall.
+        if let start = routeJumpStart, let route = splitRoute, !route.launched,
+           jumpHoldTimer >= Self.initialJumpHoldThreshold, start >= route.entry.minX - velocity.x * 0.10,
+           start <= route.entry.maxX + velocity.x * 0.14 {
+            route.launched = true
+            jumpHoldTimer = -1
+            velocity.y = min(GameConfig.maxJumpSpeed, (2 * GameConfig.gravity * CGFloat(modifiers.gravityScale) * 44).squareRoot())
         }
 
         // 7. Gravity (suspended during horizontal Surge Dash and brief post-dash hang time).
@@ -837,11 +887,11 @@ public final class PlayerController {
             }
         }
 
-        if let route = splitRoute, velocity.y <= 0, prevMinY >= route.deck.maxY - 0.01,
+        if let route = splitRoute, (route.kind == .stamp || route.launched), velocity.y <= 0, prevMinY >= route.deck.maxY - 0.01,
            hitbox.minY <= route.deck.maxY, hitbox.maxX > route.deck.minX, hitbox.minX < route.deck.maxX {
             let deck = route.deck
             let overGlass = route.kind == .skylight && position.x >= route.panel.minX && position.x <= route.panel.maxX
-            if overGlass && (input.slideJustPressed || input.slideHeld || fastFallBeforeLanding) {
+            if overGlass && (route.actionQueued || input.slideJustPressed || input.slideHeld || fastFallBeforeLanding) {
                 route.broken = true
                 velocity.y = GameConfig.fastFallVelocity
             }
@@ -856,16 +906,8 @@ public final class PlayerController {
         if landedThisStep {
             if let route = splitRoute, route.kind == .canopy, !route.launched,
                !wasOnFloor, fastFallBeforeLanding, !settledDescent, !isDashing, !isStumbling,
-               abs(hitbox.minY - route.roof.maxY) < 1, route.entry.contains(position),
-               CanopyBouncePlanner.landingFits(launchX: position.x, speed: velocity.x,
-                   gravity: GameConfig.gravity * CGFloat(modifiers.gravityScale), roofMaxX: route.roof.maxX) {
-                route.launched = true
-                isFastFalling = false
-                maxFallTimer = 0
-                velocity.y = canopyBounceVelocity
-                isOnFloor = false
-                jumpHoldTimer = -1
-                events.append(.canopyBounced(id: route.id))
+               splitBounceFits(route), abs(hitbox.minY - route.roof.maxY) < 1, route.entry.insetBy(dx: -16, dy: 0).contains(position) {
+                launchSplitBounce(route, events: &events)
                 return
             }
             if !wasOnFloor && fastFallBeforeLanding && !settledDescent && !isDashing && !isStumbling,
@@ -948,6 +990,28 @@ public final class PlayerController {
         return amount * min(1, max(0, (ceiling - speed) / 250))
     }
 
+    private var splitBounceVelocity: CGFloat {
+        (2 * GameConfig.gravity * CGFloat(modifiers.gravityScale) * 100).squareRoot()
+    }
+
+    private func splitBounceFits(_ route: SplitRoute) -> Bool {
+        CanopyBouncePlanner.landingFits(launchX: position.x, speed: velocity.x,
+            gravity: GameConfig.gravity * CGFloat(modifiers.gravityScale), roofMaxX: route.roof.maxX)
+    }
+
+    private func launchSplitBounce(_ route: SplitRoute, events: inout [PlayerEvent]) {
+        route.launched = true
+        consumingBounceSwipe = true
+        isFastFalling = false
+        maxFallTimer = 0
+        velocity.y = splitBounceVelocity
+        isOnFloor = false
+        jumpHoldTimer = -1
+        jumpBufferTimer = 0
+        coyoteTimer = 0
+        events.append(.canopyBounced(id: route.id))
+    }
+
     private func performGroundJump(isPerfect: Bool, events: inout [PlayerEvent]) {
         jumpHoldLimit = min(
             GameConfig.baseJumpHoldLimitMax,
@@ -956,12 +1020,17 @@ public final class PlayerController {
         jumpHoldTimer = 0.0001
         velocity.y = GameConfig.maxJumpSpeed * Self.initialJumpVelocityScale
 
-        if let route = splitRoute, route.kind == .vent, !route.launched, route.entry.contains(position),
-           CanopyBouncePlanner.landingFits(launchX: position.x, speed: velocity.x,
-               gravity: GameConfig.gravity * CGFloat(modifiers.gravityScale), roofMaxX: route.roof.maxX) {
-            route.launched = true
-            velocity.y = (2 * GameConfig.gravity * CGFloat(modifiers.gravityScale) * 100).squareRoot()
-            jumpHoldTimer = -1
+        routeJumpStart = nil
+        if let route = splitRoute, !route.launched, abs(hitbox.minY - route.roof.maxY) < 1 {
+            switch route.kind {
+            case .vent where splitBounceFits(route) && route.entry.insetBy(dx: -velocity.x * 0.14, dy: 0).contains(position):
+                route.launched = true
+                velocity.y = splitBounceVelocity
+                jumpHoldTimer = -1
+            case .gallery, .skylight, .wall:
+                routeJumpStart = position.x
+            default: break
+            }
         }
 
         if isPerfect {

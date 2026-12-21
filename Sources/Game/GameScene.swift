@@ -181,6 +181,8 @@ public final class GameScene: SKScene {
     private var lastMissionUpdateCombo: Int = 0
 
     #if DEBUG
+    var routeRunner: PlayerController { controller }
+    var routeChunks: [SequenceChunk] { levelBuilder.chunks }
     private static let perfLog = Logger(subsystem: "net.hyperpurity.offtheclock", category: "perf")
     private let perfLabel = SKLabelNode(fontNamed: "Menlo-Bold")
     private var perfFrames: Int = 0
@@ -1058,6 +1060,13 @@ public final class GameScene: SKScene {
         // Update camera target smoothly.
         updateCameraTracking(dt: dt)
         applyCameraTransform()
+        let visible = CGRect(x: currentCameraX - viewportSize.width * currentZoom / 2,
+                             y: currentCameraY - viewportSize.height * currentZoom / 2,
+                             width: viewportSize.width * currentZoom, height: viewportSize.height * currentZoom)
+        for chunk in levelBuilder.chunks {
+            guard let route = chunk.splitRoute, route.kind != .stamp else { continue }
+            route.guide(runner: controller, camera: visible)
+        }
         refreshCameraOverlays()
         #if DEBUG
         let tAfterPlayer = CACurrentMediaTime()
@@ -1736,6 +1745,7 @@ public final class GameScene: SKScene {
         let frontX = controller.hitbox.maxX
         var nearest: ObstacleInstance?
         for chunk in levelBuilder.chunks {
+            if let route = chunk.splitRoute, route.kind != .stamp, route.launched { continue }
             for obstacle in chunk.obstacles where obstacle.kind == .overhead && !obstacle.triggered {
                 guard obstacle.rect.minX > frontX else { continue }
                 if nearest == nil || obstacle.rect.minX < nearest!.rect.minX {

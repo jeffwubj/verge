@@ -20,6 +20,10 @@ public final class LevelBuilder {
         case bombKilledPlayer
         case giantLegStomp(at: CGPoint)
         case giantLegCrushedPlayer
+        case bossTelegraph
+        case bossProjectileLaunched
+        case bossProjectileMissed(at: CGPoint)
+        case bossProjectileHit
         case dovesFlushed
         case enteredCrane(Bool)
         case edgePassed
@@ -67,7 +71,7 @@ public final class LevelBuilder {
     private var playerWasOnCrane: Bool = false
     private var patternDirector = PatternDirector()
 
-    private let setPiecePool: [SequenceType] = [.hallway, .collapse, .bomb, .crane, .billboard, .leg]
+    private let setPiecePool: [SequenceType] = [.hallway, .collapse, .bomb, .crane, .billboard, .leg, .boss]
     private var gibFramesCache: [SKTexture]?
 
     // Minimum Y coordinate buildings extend downward to so tall displays never see cutoffs.
@@ -416,6 +420,26 @@ public final class LevelBuilder {
                 )
                 chunk.legState = leg
             }
+
+            if var boss = chunk.bossState {
+                switch boss.phase {
+                case .waiting:
+                    if playerPosition.x > chunk.frame.minX - 500 { boss.phase = .telegraphing; boss.telegraphTimer = 0; events.append(.bossTelegraph) }
+                case .telegraphing:
+                    boss.telegraphTimer += clampedDT
+                    if boss.telegraphTimer >= 0.65 {
+                        boss.target = playerPosition; boss.projectilePosition = CGPoint(x: boss.bossNode.position.x, y: boss.bossNode.position.y - 60); boss.previousProjectilePosition = boss.projectilePosition
+                        let dx = boss.target.x - boss.projectilePosition.x, dy = boss.target.y - boss.projectilePosition.y; let len = max(1, hypot(dx,dy)); boss.velocity = CGVector(dx: dx / len * 900, dy: dy / len * 900)
+                        boss.projectileNode.position = boss.projectilePosition; boss.projectileNode.isHidden = false; boss.phase = .launched; events.append(.bossProjectileLaunched)
+                    }
+                case .launched:
+                    boss.previousProjectilePosition = boss.projectilePosition; boss.projectilePosition.x += boss.velocity.dx * CGFloat(clampedDT); boss.projectilePosition.y += boss.velocity.dy * CGFloat(clampedDT); boss.projectileNode.position = boss.projectilePosition
+                    let swept = CGRect(x: min(boss.previousProjectilePosition.x, boss.projectilePosition.x)-10, y: min(boss.previousProjectilePosition.y, boss.projectilePosition.y)-10, width: abs(boss.velocity.dx * CGFloat(clampedDT))+20, height: abs(boss.velocity.dy * CGFloat(clampedDT))+20)
+                    if playerRect.intersects(swept) { boss.phase = .resolved; boss.projectileNode.isHidden = true; events.append(.bossProjectileHit) } else if boss.projectilePosition.x > playerPosition.x + 260 { boss.phase = .resolved; boss.projectileNode.isHidden = true; events.append(.bossProjectileMissed(at: boss.projectilePosition)) }
+                case .resolved: break
+                }
+                chunk.bossState = boss
+            }
         }
 
         if anyDoveFlushed {
@@ -594,6 +618,9 @@ public final class LevelBuilder {
             case .leg:
                 title = L10n.epitaphStampTitle
                 flavor = L10n.epitaphStampFlavor
+            case .boss:
+                title = L10n.epitaphWallTitle
+                flavor = "The boss had the last word"
             case .roof:
                 title = L10n.epitaphWallTitle
                 flavor = L10n.epitaphWallFlavor
@@ -717,6 +744,8 @@ public final class LevelBuilder {
             }
         }
 
+        if originX >= 16000, !chunks.contains(where: { $0.type == .boss }) { seqType = .boss; width = max(width, 900) }
+
         // Snap crane & billboard widths to 32pt tile grid.
         var billboardPanelHeight: CGFloat = 0
         if seqType == .crane || seqType == .billboard {
@@ -749,6 +778,7 @@ public final class LevelBuilder {
         var collapseState: CollapseState?
         var bombState: BombState?
         var legState: LegState?
+        var bossState: BossState?
         var hallwayCeilingY: CGFloat?
         var crushableNodes: [SKNode] = []
         var isTrafficChunk = false
@@ -803,7 +833,7 @@ public final class LevelBuilder {
             solidRects.append(hallRes.ceilingRect)
             hallwayCeilingY = hallRes.ceilingRect.minY
 
-        case .roof, .collapse, .bomb, .leg:
+        case .roof, .collapse, .bomb, .leg, .boss:
             let style = chosenVisualStyle(
                 for: seqType,
                 district: currentDistrict,
@@ -812,7 +842,7 @@ public final class LevelBuilder {
             if style == .classicOffice {
                 let facadeRes = BuildingVisualBuilder.buildFacade(
                     frame: chunkFrame,
-                    buildingType: seqType,
+                    buildingType: seqType == .boss ? .roof : seqType,
                     wallType: wallType,
                     windowType: windowType,
                     theme: theme,
@@ -846,6 +876,12 @@ public final class LevelBuilder {
             bombState = makeBombState(for: chunkFrame, into: rootNode)
         } else if seqType == .leg {
             legState = makeLegState(for: chunkFrame, into: rootNode, crushableNodes: crushableNodes)
+        } else if seqType == .boss {
+            let boss = SKShapeNode(rectOf: CGSize(width: 70, height: 110), cornerRadius: 8)
+            boss.fillColor = theme.accent; boss.strokeColor = .white; boss.lineWidth = 3
+            boss.position = CGPoint(x: chunkFrame.midX, y: topY + 70); boss.zPosition = 8; rootNode.addChild(boss)
+            let projectile = SKShapeNode(circleOfRadius: 10); projectile.fillColor = .red; projectile.strokeColor = .white; projectile.position = CGPoint(x: boss.position.x, y: boss.position.y - 60); projectile.zPosition = 9; rootNode.addChild(projectile)
+            bossState = BossState(bossNode: boss, projectileNode: projectile, target: .zero, hitRect: CGRect(x: 0, y: 0, width: 20, height: 20))
         }
 
         // Obstacles: classic low obstacles + modded overhead slide bars!
@@ -1002,6 +1038,7 @@ public final class LevelBuilder {
             collapseState: collapseState,
             bombState: bombState,
             legState: legState,
+            bossState: bossState,
             passed: false,
             craneTriggered: false,
             hallwayCeilingY: hallwayCeilingY,
@@ -1099,6 +1136,7 @@ public final class LevelBuilder {
         case .crane: return max(0, modifiers.weights.crane)
         case .billboard: return max(0, modifiers.weights.billboard)
         case .leg: return max(0, modifiers.weights.leg)
+        case .boss: return 0
         case .roof: return 1.0
         }
     }

@@ -1303,6 +1303,21 @@ public final class GameScene: SKScene {
                 quake(0.065)
                 mediumHaptic.impactOccurred()
 
+            case .bossTelegraph:
+                hud.triggerCallout("BOSS LOCK", kind: .warning)
+                audio.playBombLaunch()
+                quake(0.025)
+            case .bossProjectileLaunched:
+                audio.playBombLaunch()
+            case .bossProjectileMissed(let at):
+                audio.playBombExplode()
+                playerNode.spawnDustPuff(at: at, count: 12, in: foregroundLayer, color: .red)
+            case .bossProjectileHit:
+                let events = controller.kill(reason: .bossProjectile)
+                handlePlayerEvents(events)
+                audio.playBombHit()
+                quake(0.09)
+
             case .giantLegCrushedPlayer:
                 if controller.smashBombIfInvulnerable() {
                     flashAlpha = max(flashAlpha, 0.28)

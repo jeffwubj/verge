@@ -6,6 +6,7 @@ public enum DeathReason: String, Equatable {
     case wall
     case fall
     case bomb
+    case bossProjectile
 }
 
 /// Per-frame player control snapshot fed into `PlayerController.advance(...)`.

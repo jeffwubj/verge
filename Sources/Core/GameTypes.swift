@@ -20,6 +20,7 @@ public enum SequenceType: Int, CaseIterable {
     case crane
     case billboard
     case leg
+    case boss
 }
 
 public enum ObstacleKind: Equatable {

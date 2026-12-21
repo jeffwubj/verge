@@ -200,6 +200,27 @@ public struct LegState {
     }
 }
 
+
+/// Runtime state for the computer throwing boss set-piece.
+public struct BossState {
+    public enum Phase: Equatable { case waiting, telegraphing, launched, resolved }
+    public var phase: Phase
+    public let bossNode: SKNode
+    public let projectileNode: SKShapeNode
+    public var target: CGPoint
+    public var projectilePosition: CGPoint
+    public var velocity: CGVector
+    public var telegraphTimer: TimeInterval
+    public var previousProjectilePosition: CGPoint
+    public var hitRect: CGRect
+    public init(bossNode: SKNode, projectileNode: SKShapeNode, target: CGPoint, hitRect: CGRect) {
+        self.phase = .waiting; self.bossNode = bossNode; self.projectileNode = projectileNode
+        self.target = target; self.projectilePosition = projectileNode.position; self.velocity = .zero
+        self.telegraphTimer = 0; self.previousProjectilePosition = projectileNode.position; self.hitRect = hitRect
+        projectileNode.isHidden = true
+    }
+}
+
 // MARK: - Sequence Chunk
 
 /// Represents one procedurally generated building, hallway, crane, billboard, or set-piece chunk.
@@ -220,6 +241,7 @@ public final class SequenceChunk {
     public var collapseState: CollapseState?
     public var bombState: BombState?
     public var legState: LegState?
+    public var bossState: BossState?
     public var passed: Bool
     public var craneTriggered: Bool
 
@@ -249,6 +271,7 @@ public final class SequenceChunk {
         collapseState: CollapseState? = nil,
         bombState: BombState? = nil,
         legState: LegState? = nil,
+        bossState: BossState? = nil,
         passed: Bool = false,
         craneTriggered: Bool = false,
         hallwayCeilingY: CGFloat? = nil,
@@ -273,6 +296,7 @@ public final class SequenceChunk {
         self.collapseState = collapseState
         self.bombState = bombState
         self.legState = legState
+        self.bossState = bossState
         self.passed = passed
         self.craneTriggered = craneTriggered
         self.hallwayCeilingY = hallwayCeilingY

@@ -151,6 +151,9 @@ final class EndlessInteractionTests: XCTestCase {
             let inks = runs.filter { !$0.ink.isEmpty }.count
             let early = runs.filter(\.early).count
             print("OFFERS \(city) runs=\(count) early=\(early) pads=\(pads) birds=\(birds) rails=\(rails) ink=\(inks)")
+            if count == 12 {
+                XCTAssertGreaterThan(birds, 0, "Offscreen planning left \(city) without a pigeon route")
+            }
             totalPads += pads
             totalBirds += birds
             totalRails += rails

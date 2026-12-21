@@ -617,6 +617,13 @@ public final class LevelBuilder {
         while (chunks.last?.frame.maxX ?? 0) < targetRightX {
             spawnNextChunk(referenceVelocityX: max(GameConfig.initialVelocityX, playerVelocityX))
         }
+        // Both rooftop rewards need the next building for landing checks. On a wide
+        // roof the usual lookahead can leave the takeoff marker on screen by then.
+        if generationMode == .endless, let roof = chunks.last, roof.type == .roof,
+           roof.obstacles.isEmpty, roof.solidRects.count == 1,
+           roof.frame.minX <= cameraRightX + 96 {
+            spawnNextChunk(referenceVelocityX: max(GameConfig.initialVelocityX, playerVelocityX))
+        }
 
         return events
     }

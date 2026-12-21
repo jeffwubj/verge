@@ -156,6 +156,7 @@ public final class GameScene: SKScene {
     private var lastTrainTicketNodes: [SKSpriteNode] = []
     /// Optional rooftop pigeon reward arcs; endless runs only.
     private let rooftopPigeonGuide = RooftopPigeonGuide()
+    private let cityEncounter = CityEncounter()
     private var lastDistanceMeters = 0
     /// Dollars already paid for distance this run. $1 is awarded every `salaryMetersPerDollar`.
     private var paidDistanceSalary = 0
@@ -427,6 +428,7 @@ public final class GameScene: SKScene {
         bossParry.reset()
         clearCraneRails()
         rooftopPigeonGuide.clear()
+        cityEncounter.clear()
         canopyBounce.removeAll()
         controller.setCanopyPads([])
         hud.phase = .menu
@@ -705,6 +707,7 @@ public final class GameScene: SKScene {
 
         let startPos = levelBuilder.startingPlayerPosition
         controller.reset(at: startPos)
+        cityEncounter.reset(seed: telemetryRunSeed, mode: hud.runMode, startX: controller.startX)
         canopyBounce.reset(
             seed: telemetryRunSeed,
             isDaily: hud.runMode.isDaily,
@@ -1026,6 +1029,16 @@ public final class GameScene: SKScene {
                 rooftopPigeonGuide.dismiss()
             } else {
                 updateRooftopPigeonGuide(dt: dt, cameraLeftX: camLeft, previous: previousHitbox)
+            }
+            if !hud.runMode.isDaily, let bonus = cityEncounter.update(
+                chunks: levelBuilder.chunks, runner: controller, previous: previousHitbox,
+                city: hud.selectedCity, theme: hud.selectedTheme, camera: camLeft...rewardRightEdge,
+                nextBossX: levelBuilder.nextBossWorldX, suspended: ticketsOwnFrame,
+                reserved: { canopyBounce.active[$0] != nil || rooftopPigeonGuide.activeChunkIndex == $0 || craneRails.span(of: $0) != nil }
+            ) {
+                awardBonus(bonus)
+                audio.playPerfect()
+                lightHaptic.impactOccurred()
             }
         }
         // Runs after death too, so a slide broken by a fall resolves instead of hanging.
@@ -1363,6 +1376,7 @@ public final class GameScene: SKScene {
                 removeLastTrainTickets()
                 updateCraneRails()
                 rooftopPigeonGuide.dismiss()
+                cityEncounter.dismiss()
                 canopyBounce.removeAll()
                 controller.setCanopyPads([])
                 highlights.noteDeath(cause: HighlightDeathCause(rawValue: reason.rawValue) ?? .wall)
@@ -1936,7 +1950,9 @@ public final class GameScene: SKScene {
         )
         frame.cameraRightX = rewardRightEdge
         frame.previousPlayerRect = previous
-        for event in rooftopPigeonGuide.update(frame, reservedRoofs: Set(canopyBounce.active.keys)) {
+        var reserved = Set(canopyBounce.active.keys)
+        if let index = cityEncounter.index { reserved.insert(index) }
+        for event in rooftopPigeonGuide.update(frame, reservedRoofs: reserved) {
             switch event {
             case .flockAppeared:
                 break
@@ -2072,7 +2088,7 @@ public final class GameScene: SKScene {
 
     private func updateCraneRails() {
         let decks = levelBuilder.chunks.compactMap { chunk -> CraneRailDeck? in
-            guard chunk.isCrane, let slab = chunk.solidRects.first else { return nil }
+            guard chunk.isCrane, chunk.index != cityEncounter.reservedCrane, let slab = chunk.solidRects.first else { return nil }
             // The slab top is the walkable deck; the chunk frame can extend a few points past it.
             return CraneRailDeck(
                 id: chunk.index,

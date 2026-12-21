@@ -44,6 +44,8 @@ public final class GameScene: SKScene {
     private var weather: WeatherEffects!
     private var levelBuilder: LevelBuilder!
     private let controller = PlayerController()
+    /// Optional rooftop canopy bounce and its high reward. Endless runs only.
+    private let canopyBounce = CanopyBounceSystem()
 
     // MARK: - Viewport & Camera State
 
@@ -424,6 +426,8 @@ public final class GameScene: SKScene {
         bossParry.reset()
         clearCraneRails()
         rooftopPigeonGuide.clear()
+        canopyBounce.removeAll()
+        controller.setCanopyPads([])
         hud.phase = .menu
         hud.clearCallout()
         hud.hideCoachCue()
@@ -647,6 +651,10 @@ public final class GameScene: SKScene {
         bossParry.reset()
         clearCraneRails()
         rooftopPigeonGuide.clear()
+        // The previous level's canopy nodes leave with the level reset below;
+        // drop the bookkeeping now so nothing stale stays armed.
+        canopyBounce.removeAll()
+        controller.setCanopyPads([])
         flightPickupSpawnTimer = 0
         flightPickupIndex = 0
         #if DEBUG
@@ -695,6 +703,16 @@ public final class GameScene: SKScene {
 
         let startPos = levelBuilder.startingPlayerPosition
         controller.reset(at: startPos)
+        canopyBounce.reset(
+            seed: telemetryRunSeed,
+            isDaily: hud.runMode.isDaily,
+            city: hud.selectedCity,
+            gravityScale: activeModifiers.gravityScale,
+            startX: startPos.x
+        )
+        controller.canopyBounceVelocity = CanopyTuning.bounceVelocity(
+            gravity: GameConfig.gravity * CGFloat(activeModifiers.gravityScale)
+        )
         hud.shieldActive = controller.shieldCharges > 0
         hud.windDirection = 0
         #if DEBUG
@@ -954,6 +972,9 @@ public final class GameScene: SKScene {
             playerBottomY: controller.hitbox.minY
         )
 
+        // Arm canopy pads for this step; a pad disarms itself when the run is too fast to land safely.
+        controller.setCanopyPads(controller.isDead ? [] : canopyBounce.armedPads(speed: controller.velocity.x))
+
         let playerEvents = controller.advance(
             dt: dt,
             input: frameInput,
@@ -983,6 +1004,8 @@ public final class GameScene: SKScene {
         #if DEBUG
         let tAfterBuild = CACurrentMediaTime()
         #endif
+
+        updateCanopyBounce()
 
         // Obstacle collisions & clean overhead slide rewards.
         if !controller.isDead {
@@ -1312,11 +1335,20 @@ public final class GameScene: SKScene {
                 playerNode.spawnDustPuff(at: controller.position, count: 10, in: foregroundLayer, color: shieldColor)
                 pushHUDStats(force: true)
 
+            case .canopyBounced(let id):
+                canopyBounce.noteLaunch(padID: id, reduceMotion: MotionEffectsPolicy.prefersReducedMotion)
+                audio.playFlap()
+                lightHaptic.impactOccurred()
+                let feet = CGPoint(x: controller.position.x, y: controller.hitbox.minY)
+                playerNode.spawnDustPuff(at: feet, count: MotionEffectsPolicy.scaledParticleCount(8), in: foregroundLayer, color: UIColor(red: 1.0, green: 0.86, blue: 0.40, alpha: 0.95))
+
             case .died(let reason):
                 lastTrainEvent.cancel()
                 removeLastTrainTickets()
                 updateCraneRails()
                 rooftopPigeonGuide.dismiss()
+                canopyBounce.removeAll()
+                controller.setCanopyPads([])
                 highlights.noteDeath(cause: HighlightDeathCause(rawValue: reason.rawValue) ?? .wall)
                 clearInputs()
                 if reason == .wall {
@@ -1885,6 +1917,33 @@ public final class GameScene: SKScene {
                 playerNode.spawnDustPuff(at: at, count: 5, in: foregroundLayer, color: UIColor(red: 1.0, green: 0.88, blue: 0.34, alpha: 1.0))
             }
         }
+    }
+
+    // MARK: - Canopy bounce (optional, endless only)
+
+    /// Plans canopies on newly generated safe roofs and pays the high reward once.
+    private func updateCanopyBounce() {
+        guard canopyBounce.isEnabled else { return }
+        canopyBounce.sync(
+            chunks: levelBuilder.chunks,
+            solids: levelBuilder.allSolidRects,
+            speed: controller.velocity.x,
+            lastTrainPending: !hud.runMode.isDaily && !lastTrainEvent.hasEnded
+        )
+        guard !controller.isDead,
+              let reward = canopyBounce.collectReward(playerRect: controller.hitbox) else { return }
+        let scaled = max(1, Int((Double(reward.value) * activeModifiers.salaryMultiplier).rounded()))
+        score += scaled
+        hud.addScorePopup(scaled, multiplier: max(1, combo))
+        hud.triggerCallout("+\(scaled)", kind: .perfect)
+        audio.playPerfect()
+        lightHaptic.impactOccurred()
+        playerNode.spawnDustPuff(
+            at: reward.at,
+            count: MotionEffectsPolicy.scaledParticleCount(6),
+            in: foregroundLayer,
+            color: UIColor(red: 1.0, green: 0.88, blue: 0.34, alpha: 1.0)
+        )
     }
 
     // MARK: - Last-train event (optional, once per run)

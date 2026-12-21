@@ -35,9 +35,26 @@ public struct PlayerInput: Equatable {
     }
 }
 
+/// A launch zone on a roof. Landing here during a deliberate airborne fast-fall bounces the runner.
+public struct CanopyBouncePad: Equatable {
+    public let id: Int
+    public let minX: CGFloat
+    public let maxX: CGFloat
+    public let roofY: CGFloat
+
+    public init(id: Int, minX: CGFloat, maxX: CGFloat, roofY: CGFloat) {
+        self.id = id
+        self.minX = minX
+        self.maxX = maxX
+        self.roofY = roofY
+    }
+}
+
 /// Discrete gameplay events emitted by `PlayerController` during simulation steps.
 public enum PlayerEvent: Equatable {
     case jumped(isDouble: Bool, isPerfect: Bool)
+    /// A deliberate fast-fall landed on canopy pad `id` and launched the runner.
+    case canopyBounced(id: Int)
     case landed(hard: Bool, impactSpeed: CGFloat)
     case footstep(onCrane: Bool)
     case stumbled
@@ -188,6 +205,15 @@ public final class PlayerController {
     private var flightTakeoffY: CGFloat = 0
     private var flightEndedThisStep: Bool = false
     private var coyotePerfectEligible: Bool = false
+    /// Launch zones armed by the canopy system. Empty leaves landing physics untouched.
+    private var canopyPads: [CanopyBouncePad] = []
+    /// Upward launch speed applied by a canopy bounce.
+    public var canopyBounceVelocity: CGFloat = 480
+
+    /// Replaces the armed canopy pads. The scene refreshes this every frame.
+    public func setCanopyPads(_ pads: [CanopyBouncePad]) {
+        canopyPads = pads
+    }
 
     // MARK: - Initialization & Reset
 
@@ -260,6 +286,7 @@ public final class PlayerController {
         dashBaseVelocityX = initialVx
         flightBaseVelocityX = initialVx
         coyotePerfectEligible = false
+        canopyPads = []
     }
 
     // MARK: - Energy Helper
@@ -769,6 +796,10 @@ public final class PlayerController {
         events: inout [PlayerEvent]
     ) {
         let wasOnFloor = isOnFloor
+        // Read before the landing branch clears it: only a fast-fall that began in the air counts.
+        let fastFallBeforeLanding = isFastFalling
+        // A glide or dash hang that ends on this landing is not a deliberate fast-fall.
+        let settledDescent = flightGlideTimer > 0 || dashHangTimer > 0
         let prevMinY = hitbox.minY
         let prevMaxY = hitbox.maxY
 
@@ -799,6 +830,20 @@ public final class PlayerController {
         }
 
         if landedThisStep {
+            if !wasOnFloor && fastFallBeforeLanding && !settledDescent && !isDashing && !isStumbling,
+               let pad = canopyPadUnderFeet() {
+                // Canopy bounce: launch instead of landing. The runner stays airborne and
+                // does not slide, so the existing landing rules never see this contact.
+                isFastFalling = false
+                maxFallTimer = 0
+                velocity.y = canopyBounceVelocity
+                isOnFloor = false
+                jumpHoldTimer = -1
+                canopyPads.removeAll { $0.id == pad.id }
+                events.append(.canopyBounced(id: pad.id))
+                return
+            }
+
             isOnFloor = true
             airJumpsRemaining = 1
             coyoteTimer = GameConfig.coyoteTime
@@ -835,6 +880,15 @@ public final class PlayerController {
     }
 
     // MARK: - Move Helpers
+
+    /// The armed pad under the runner's feet on the roof just landed on, if any.
+    private func canopyPadUnderFeet() -> CanopyBouncePad? {
+        guard !canopyPads.isEmpty else { return nil }
+        let feetY = hitbox.minY
+        return canopyPads.first {
+            position.x >= $0.minX && position.x <= $0.maxX && abs(feetY - $0.roofY) < 1.0
+        }
+    }
 
     private func horizontalAcceleration(for speedX: CGFloat) -> CGFloat {
         // Smooth diminishing acceleration so open runs never rocket to uncontrollable speed in seconds.

@@ -44,10 +44,12 @@ public final class HighlightRecorder: NSObject, @unchecked Sendable {
 #endif
     public static let maxRunDuration: TimeInterval = 600
     public static let minimumFreeBytes: Int64 = 500 * 1024 * 1024
-    public static let targetFrameRate: Double = 20
+    public static let targetFrameRate: Double = 15
     /// Longest edge of the recorded frame in pixels; bigger screens are scaled down.
-    public static let maxFrameEdge: CGFloat = 720
+    public static let maxFrameEdge: CGFloat = 480
     private static let captureBudgetMs: Double = 18
+    /// Capture rate used after a few slow draws, so recording continues without stealing the frame.
+    private static let reducedFrameRate: Double = 8
     public static let videoBitRate = 5_000_000
     public static let audioBitRate = 128_000
 
@@ -60,15 +62,30 @@ public final class HighlightRecorder: NSObject, @unchecked Sendable {
 
     private static let enabledKey = "verge.highlight.enabled"
 
+    /// Set once the player flips the title-screen switch. Until then the saved flag is not a choice.
+    private static let chosenKey = "verge.highlight.chosen"
+
     /// Player setting from the title screen. On until the player turns it off.
-    /// A run that cannot keep up stops recording for that run only.
+    /// A slow capture lowers the recording rate; it does not turn this setting off.
     public static var isEnabled: Bool {
         get {
             let defaults = UserDefaults.standard
+            // An earlier build stored "off" when capture was slow, using this same key.
+            // That was not the player turning recording off, so the first launch after
+            // the update turns it back on. A later choice is kept.
+            if defaults.object(forKey: chosenKey) == nil {
+                defaults.set(true, forKey: chosenKey)
+                defaults.set(true, forKey: enabledKey)
+                return true
+            }
             if defaults.object(forKey: enabledKey) == nil { return true }
             return defaults.bool(forKey: enabledKey)
         }
-        set { UserDefaults.standard.set(newValue, forKey: enabledKey) }
+        set {
+            let defaults = UserDefaults.standard
+            defaults.set(true, forKey: chosenKey)
+            defaults.set(newValue, forKey: enabledKey)
+        }
     }
 
     /// Free space check before a run. Unknown capacity does not block recording.
@@ -127,7 +144,10 @@ public final class HighlightRecorder: NSObject, @unchecked Sendable {
     private let busyLock = NSLock()
     private var encoderBusy = false
     private var consecutiveSlowCaptures = 0
+    /// Current capture rate. Drops to `reducedFrameRate` after repeated slow draws.
+    private var captureFrameRate = HighlightRecorder.targetFrameRate
     /// Called on the main thread when window capture would make gameplay stutter.
+    /// Slow capture now lowers the recording rate instead of calling this.
     public var onPerformanceDrop: (() -> Void)?
 
     // Writer state, touched only on `writerQueue`.
@@ -170,10 +190,11 @@ public final class HighlightRecorder: NSObject, @unchecked Sendable {
         isCapturing = true
         isPausedCapture = false
         consecutiveSlowCaptures = 0
+        captureFrameRate = Self.targetFrameRate
 
         let link = CADisplayLink(target: self, selector: #selector(displayLinkFired(_:)))
         link.preferredFrameRateRange = CAFrameRateRange(
-            minimum: Float(Self.targetFrameRate),
+            minimum: Float(Self.reducedFrameRate),
             maximum: Float(Self.targetFrameRate),
             preferred: Float(Self.targetFrameRate)
         )
@@ -273,11 +294,15 @@ public final class HighlightRecorder: NSObject, @unchecked Sendable {
         }
         #endif
         consecutiveSlowCaptures = drawMs > Self.captureBudgetMs ? consecutiveSlowCaptures + 1 : 0
-        if consecutiveSlowCaptures >= 3 {
-            let callback = onPerformanceDrop
-            discard()
-            callback?()
-            return
+        if consecutiveSlowCaptures >= 3, captureFrameRate > Self.reducedFrameRate {
+            // Keep the clip. Capturing less often costs the game less than throwing the run away.
+            captureFrameRate = Self.reducedFrameRate
+            consecutiveSlowCaptures = 0
+            link.preferredFrameRateRange = CAFrameRateRange(
+                minimum: Float(Self.reducedFrameRate),
+                maximum: Float(Self.reducedFrameRate),
+                preferred: Float(Self.reducedFrameRate)
+            )
         }
 
         clockLock.lock()

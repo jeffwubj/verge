@@ -762,6 +762,11 @@ public enum L10n {
         pick(zh: "老板笔记本命中", ja: "部長のノートPCが命中", ko: "부장의 노트북에 명중", en: "Hit by the Boss's Laptop", fr: "Touché par l'ordinateur du patron", es: "Alcanzado por el portátil del jefe")
     }
 
+    /// Boss death. Each city throws a different device, so this does not name a laptop.
+    public static var epitaphBossTitle: String {
+        pick(zh: "老板扔出的设备命中", ja: "部長が投げた機器が命中", ko: "상사가 던진 기기에 명중", en: "Hit by What the Boss Threw", fr: "Touché par ce que le patron a lancé", es: "Alcanzado por lo que lanzó el jefe")
+    }
+
     public static var epitaphBombFlavor: String {
         pick(zh: "这台电脑算工伤吗？", ja: "このパソコン、労災になる？", ko: "이 노트북, 산재 처리 되나요?", en: "Does this count as workers' comp?", fr: "Ça compte comme accident du travail ?", es: "¿Esto cuenta como accidente laboral?")
     }

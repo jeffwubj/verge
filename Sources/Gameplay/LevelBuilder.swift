@@ -676,7 +676,7 @@ public final class LevelBuilder {
             title = L10n.epitaphBombTitle
             flavor = L10n.epitaphBombFlavor
         } else if key == "bossprojectile" {
-            title = L10n.epitaphBombTitle
+            title = L10n.epitaphBossTitle
             flavor = L10n.epitaphBossFlavor
         } else if key == "wall" {
             switch seqType {

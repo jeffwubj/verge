@@ -151,6 +151,9 @@ public final class AudioManager {
 
     @discardableResult
     private func startEngineIfNeeded() -> Bool {
+        #if DEBUG && targetEnvironment(simulator)
+        if ProcessInfo.processInfo.environment["VERGE_HEADLESS_AUDIO"] == "1" { return false }
+        #endif
         if isEngineRunning, engine.isRunning { return true }
         if engineStartFailed { return false }
 

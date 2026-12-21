@@ -13,6 +13,7 @@ final class TraversalProbeTests: XCTestCase {
         var checked = 0, recovered = 0
         for (city, weather, speed, seed) in [
             (GameCity.shanghai, GameTheme.day, CGFloat(300), UInt64(4)),
+            (.beijing, .day, 320, 3), (.beijing, .day, 320, 6), (.beijing, .day, 320, 9),
             (.beijing, .rain, 300, 1), (.beijing, .day, 410, 17), (.newYork, .night, 260, 2),
             (.london, .sunny, 320, 5), (.tokyo, .snow, 420, 6),
             (.bangkok, .day, 640, 1), (.barcelona, .day, 640, 3),
@@ -158,6 +159,9 @@ final class TraversalProbeTests: XCTestCase {
         }
         XCTAssertTrue(jumped && !player.isDead && player.isOnFloor && player.doubleJumpCounter == 0)
         XCTAssertGreaterThan(player.position.x - dx, next.frame.minX)
-        XCTAssertEqual(player.hitbox.minY, next.frame.maxY, accuracy: 0.1)
+        let landingBox = player.hitbox.offsetBy(dx: -dx, dy: 0)
+        let landingSurfaces = next.solidRects.filter { $0.minX < landingBox.maxX && $0.maxX > landingBox.minX }
+        XCTAssertTrue(landingSurfaces.contains { abs($0.maxY - player.hitbox.minY) < 0.1 })
+        XCTAssertGreaterThanOrEqual(player.hitbox.minY, next.frame.maxY - 0.1)
     }
 }

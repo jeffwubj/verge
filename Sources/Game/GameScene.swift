@@ -977,6 +977,7 @@ public final class GameScene: SKScene {
         // Arm canopy pads for this step; a pad disarms itself when the run is too fast to land safely.
         controller.setCanopyPads(controller.isDead ? [] : canopyBounce.armedPads(speed: controller.velocity.x))
 
+        controller.splitRoute = levelBuilder.splitRoute(nearX: controller.position.x)
         let previousHitbox = controller.hitbox
         let playerEvents = controller.advance(
             dt: dt,
@@ -1001,7 +1002,9 @@ public final class GameScene: SKScene {
             isPlayerSliding: controller.isSliding,
             cameraLeftX: camLeft,
             cameraRightX: camRight,
-            previousPickupRect: previousHitbox
+            previousPickupRect: previousHitbox,
+            groundedFeetY: controller.isOnFloor ? controller.hitbox.minY : nil,
+            isPlayerFlying: controller.isFlying
         )
         handleLevelEvents(levelEvents)
         updateBossParryReturn(dt: dt)
@@ -1433,6 +1436,9 @@ public final class GameScene: SKScene {
             case .bossProjectileHit:
                 handleBossProjectileContact()
 
+            case .stampRaised:
+                audio.playGiantLegRelease()
+
             case .giantLegCrushedPlayer:
                 if controller.smashBombIfInvulnerable() {
                     flashAlpha = max(flashAlpha, 0.18)
@@ -1447,6 +1453,9 @@ public final class GameScene: SKScene {
 
             case .enteredCrane(let onCrane):
                 controller.onCrane = onCrane
+
+            case .routeWallHit:
+                handlePlayerEvents(controller.applyObstacleClip(kind: .low))
 
             case .edgePassed:
                 break
@@ -1598,6 +1607,10 @@ public final class GameScene: SKScene {
                 // Reward clean slide underneath an overhead hazard beam.
                 if obstacle.kind == .overhead && !obstacle.triggered && !obstacle.clearedRewarded {
                     let passedRight = playerRect.minX > obstacle.rect.maxX
+                    if chunk.splitRoute != nil, passedRight, playerRect.minY >= obstacle.rect.maxY {
+                        levelBuilder.markObstacleCleared(id: obstacle.id)
+                        continue
+                    }
                     let stayedBelow = playerRect.maxY <= obstacle.rect.minY + 2
                     let onSameRoof = playerRect.minY >= obstacle.rect.minY - ObstacleNodeBuilder.overheadClearance - 10
                     if passedRight && stayedBelow && onSameRoof {
@@ -2024,7 +2037,7 @@ public final class GameScene: SKScene {
         guard !flightPickupFrames.isEmpty else { return }
         let edge = rewardRightEdge
         var origin: CGPoint?
-        for chunk in levelBuilder.chunks where chunk.frame.maxX > edge &&
+        for chunk in levelBuilder.chunks where chunk.splitRoute == nil && chunk.frame.maxX > edge &&
             ((chunk.type == .roof && chunk.solidRects.count == 1) || chunk.type == .hallway) {
             let exclusions = chunk.obstacles.map(\.rect) + chunk.collectibles.map(\.worldRect)
             origin = lastTrainEvent.reserveRow(roof: chunk.frame, exclusions: exclusions, rightEdge: edge,

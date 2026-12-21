@@ -140,6 +140,9 @@ public final class SynthAudioEngine {
     }
 
     private func startEngineIfNeeded() -> Bool {
+        #if DEBUG && targetEnvironment(simulator)
+        if ProcessInfo.processInfo.environment["VERGE_HEADLESS_AUDIO"] == "1" { return false }
+        #endif
         if isRunning { return true }
         if startFailed { return false }
 

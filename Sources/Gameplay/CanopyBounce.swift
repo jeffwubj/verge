@@ -108,7 +108,7 @@ struct CanopyChunkSnapshot: Equatable {
             collectibleRects: chunk.collectibles.filter { !$0.collected }.map(\.worldRect),
             hasCeiling: chunk.hallwayCeilingY != nil,
             hasSetPiece: chunk.collapseState != nil || chunk.bombState != nil
-                || chunk.legState != nil || chunk.bossState != nil
+                || chunk.legState != nil || chunk.bossState != nil || chunk.splitRoute != nil
         )
     }
 }

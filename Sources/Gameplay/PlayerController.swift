@@ -209,6 +209,8 @@ public final class PlayerController {
     private var flightEndedThisStep: Bool = false
     private var coyotePerfectEligible: Bool = false
     /// Launch zones armed by the canopy system. Empty leaves landing physics untouched.
+    // A catwalk catches descending feet only. It never blocks a jump, dash or flight from below.
+    var splitRoute: SplitRoute?
     private var canopyPads: [CanopyBouncePad] = []
     /// Upward launch speed applied by a canopy bounce.
     public var canopyBounceVelocity: CGFloat = 480
@@ -289,6 +291,7 @@ public final class PlayerController {
         dashBaseVelocityX = initialVx
         flightBaseVelocityX = initialVx
         coyotePerfectEligible = false
+        splitRoute = nil
         canopyPads = []
     }
 
@@ -834,7 +837,37 @@ public final class PlayerController {
             }
         }
 
+        if let route = splitRoute, velocity.y <= 0, prevMinY >= route.deck.maxY - 0.01,
+           hitbox.minY <= route.deck.maxY, hitbox.maxX > route.deck.minX, hitbox.minX < route.deck.maxX {
+            let deck = route.deck
+            let overGlass = route.kind == .skylight && position.x >= route.panel.minX && position.x <= route.panel.maxX
+            if overGlass && (input.slideJustPressed || input.slideHeld || fastFallBeforeLanding) {
+                route.broken = true
+                velocity.y = GameConfig.fastFallVelocity
+            }
+            if !overGlass || !route.broken {
+                landingImpactSpeed = abs(velocity.y)
+                position.y = deck.maxY + size.height * 0.5
+                velocity.y = 0
+                landedThisStep = true
+            }
+        }
+
         if landedThisStep {
+            if let route = splitRoute, route.kind == .canopy, !route.launched,
+               !wasOnFloor, fastFallBeforeLanding, !settledDescent, !isDashing, !isStumbling,
+               abs(hitbox.minY - route.roof.maxY) < 1, route.entry.contains(position),
+               CanopyBouncePlanner.landingFits(launchX: position.x, speed: velocity.x,
+                   gravity: GameConfig.gravity * CGFloat(modifiers.gravityScale), roofMaxX: route.roof.maxX) {
+                route.launched = true
+                isFastFalling = false
+                maxFallTimer = 0
+                velocity.y = canopyBounceVelocity
+                isOnFloor = false
+                jumpHoldTimer = -1
+                events.append(.canopyBounced(id: route.id))
+                return
+            }
             if !wasOnFloor && fastFallBeforeLanding && !settledDescent && !isDashing && !isStumbling,
                let pad = canopyPadUnderFeet() {
                 // Canopy bounce: launch instead of landing. The runner stays airborne and
@@ -922,6 +955,14 @@ public final class PlayerController {
         )
         jumpHoldTimer = 0.0001
         velocity.y = GameConfig.maxJumpSpeed * Self.initialJumpVelocityScale
+
+        if let route = splitRoute, route.kind == .vent, !route.launched, route.entry.contains(position),
+           CanopyBouncePlanner.landingFits(launchX: position.x, speed: velocity.x,
+               gravity: GameConfig.gravity * CGFloat(modifiers.gravityScale), roofMaxX: route.roof.maxX) {
+            route.launched = true
+            velocity.y = (2 * GameConfig.gravity * CGFloat(modifiers.gravityScale) * 100).squareRoot()
+            jumpHoldTimer = -1
+        }
 
         if isPerfect {
             velocity.x = min(effectiveMaxVelocityX, velocity.x + retainedBoost(GameConfig.perfectBoostX, from: velocity.x))

@@ -263,12 +263,9 @@ final class StampInkBonusTests: XCTestCase {
                     cameraRightX: probeX + 420
                 )
                 if let idx = builder.chunks.firstIndex(where: { $0.type == .leg && $0.legState?.phase == .waiting }),
-                   idx + 1 < builder.chunks.count {
-                    if matches(builder.chunks[idx].baseFrame) {
-                        // Store the stable sequence index, not the array position.
-                        return CityStamp(world: world, foreground: foreground, builder: builder, chunkIndex: builder.chunks[idx].index)
-                    }
-                    break
+                   matches(builder.chunks[idx].baseFrame) {
+                    // Wide stamp roofs can still be the last generated chunk when first seen.
+                    return CityStamp(world: world, foreground: foreground, builder: builder, chunkIndex: builder.chunks[idx].index)
                 }
                 guard let last = builder.chunks.last else { break }
                 probeX = last.frame.maxX - 200
@@ -310,34 +307,66 @@ final class StampInkBonusTests: XCTestCase {
         legChunk(stamp)?.legState?.ink
     }
 
-    func testShortStampRoofKeepsTheOriginalLethalStamp() throws {
-        // Barcelona biases toward short roofs; find a stamp too narrow to host the imprint.
-        var found: CityStamp?
-        for city in [GameCity.barcelona, .tokyo, .bangkok, .beijing] where found == nil {
-            found = findStamp(city: city) { !self.inkFits($0) }
-        }
-        let stamp = try XCTUnwrap(found, "no short stamp roof in the scanned seeds")
+    func testEndlessStampHoldsThenRaisesOverTwoRoutes() throws {
+        let stamp = try XCTUnwrap(findStamp(city: .barcelona) { _ in true })
         let chunk = try XCTUnwrap(legChunk(stamp))
         let leg = try XCTUnwrap(chunk.legState)
-        let standY = chunk.frame.maxY + GameConfig.playerHeight * 0.5
-        let safeX = chunk.frame.minX + 12
-
-        for _ in 0..<60 {
-            _ = step(stamp, x: safeX, y: standY, vx: 0)
+        let route = try XCTUnwrap(chunk.splitRoute)
+        let y = chunk.frame.maxY + 9
+        XCTAssertEqual(chunk.solidRects.count, 1)
+        XCTAssertTrue(chunk.obstacles.isEmpty)
+        XCTAssertGreaterThanOrEqual(chunk.frame.width, 672)
+        XCTAssertNil(stamp.builder.splitRoute(nearX: leg.anchorX))
+        var held = 0, lifting = 0
+        for _ in 0..<90 {
+            step(stamp, x: leg.anchorX - 336, y: y, vx: 260)
+            if leg.legBottomNode.position.y == leg.targetBottomY { held += 1 }
+            if route.lift > 0 && route.lift < 1 { lifting += 1 }
         }
-        XCTAssertEqual(legChunk(stamp)?.legState?.phase, .stomped)
+        XCTAssertGreaterThan(held, 16)
+        XCTAssertGreaterThan(lifting, 10)
         XCTAssertFalse(leg.legBottomNode.isHidden || leg.legTopNode.isHidden)
-        XCTAssertEqual(ink(stamp)?.phase, .expired)
-        XCTAssertEqual(ink(stamp)?.crushLifted, false)
-        XCTAssertNil(ink(stamp)?.previewNode, "a roof that cannot pay must not advertise ink")
-        XCTAssertNil(ink(stamp)?.imprintNode)
+        XCTAssertGreaterThan(leg.legBottomNode.position.y, route.deck.maxY + GameConfig.playerHeight)
+        XCTAssertTrue(stamp.builder.splitRoute(nearX: leg.anchorX) === route)
+        XCTAssertEqual(ink(stamp)?.phase, .open)
+        XCTAssertFalse(step(stamp, x: leg.anchorX, y: y, vx: 260).contains(.giantLegCrushedPlayer))
+    }
 
-        // Original behavior: the landed face is still lethal.
-        var crushed = false
-        for _ in 0..<30 where !crushed {
-            crushed = step(stamp, x: leg.anchorX, y: standY, vx: 0).contains(.giantLegCrushedPlayer)
+    func testStampCatwalkPaysOnceInsteadOfInkAndRejoins() throws {
+        let stamp = try XCTUnwrap(findStamp(city: .beijing) { _ in true })
+        let chunk = try XCTUnwrap(legChunk(stamp))
+        let route = try XCTUnwrap(chunk.splitRoute)
+        let runner = PlayerController(startPosition: CGPoint(x: chunk.frame.minX + 8, y: chunk.frame.maxY + 9))
+        var jumped = false, held = 0, paid = 0, releases = 0
+        for _ in 0..<400 {
+            let x = runner.position.x
+            runner.splitRoute = stamp.builder.splitRoute(nearX: x)
+            let jump = !jumped && x >= route.deck.minX - 40
+            if jump { jumped = true; held = 8 }
+            runner.advance(dt: dt, input: PlayerInput(jumpHeld: held > 0, jumpJustPressed: jump),
+                           solidRects: chunk.solidRects, isNearTakeoffEdge: false)
+            held -= 1
+            let events = stamp.builder.update(dt: dt, playerPosition: runner.position, playerVelocityX: runner.velocity.x,
+                                              isPlayerDashing: false, cameraLeftX: x - 240, cameraRightX: x + 480,
+                                              groundedFeetY: runner.isOnFloor ? runner.hitbox.minY : nil)
+            for event in events {
+                switch event {
+                case .stampRaised: releases += 1
+                case .collectibleCollected(let value, _):
+                    XCTAssertEqual(value, 10)
+                    XCTAssertEqual(runner.hitbox.minY, route.deck.maxY, accuracy: 0.01)
+                    paid += 1
+                case .stampInkCollected, .giantLegCrushedPlayer: XCTFail("Unexpected stamp event")
+                default: break
+                }
+            }
+            if x > chunk.frame.maxX - 40 { break }
         }
-        XCTAssertTrue(crushed, "short roof must keep the original stamp danger")
+        XCTAssertEqual(releases, 1)
+        XCTAssertEqual(paid, 1)
+        XCTAssertNil(ink(stamp)?.imprintNode)
+        XCTAssertGreaterThan(runner.position.x, chunk.frame.maxX - 40)
+        XCTAssertEqual(runner.hitbox.minY, chunk.frame.maxY, accuracy: 0.01)
     }
 
     func testFastRunnerIsNeverOfferedInkItCannotReactTo() throws {
@@ -365,25 +394,14 @@ final class StampInkBonusTests: XCTestCase {
                         "\(seedCity): imprint opened with too little time to react"
                     )
                 }
-                if sawOpen {
-                    XCTAssertFalse(events.contains(.giantLegCrushedPlayer))
-                }
-                if let state = ink(stamp), state.phase == .expired, !state.crushLifted {
-                    // Skipped: the stamp is still the original hazard.
-                    var crushed = false
-                    for _ in 0..<10 where !crushed {
-                        crushed = step(stamp, x: leg.anchorX, y: standY, vx: 0).contains(.giantLegCrushedPlayer)
-                    }
-                    XCTAssertTrue(crushed, "\(seedCity): skipped ink must leave the stamp lethal")
-                    XCTAssertNil(ink(stamp)?.imprintNode)
-                    break
-                }
+                XCTAssertFalse(events.contains(.giantLegCrushedPlayer), "\(seedCity): sprint must not enter a closed press")
                 if x > chunk.frame.maxX + 40 { break }
                 x += speed * CGFloat(longStep)
             }
             if sawOpen { opened += 1 } else { skipped += 1 }
         }
-        XCTAssertGreaterThan(opened + skipped, 0, "no stamp roof found")
+        XCTAssertEqual(opened, 3, "every sampled sprint must have a usable window")
+        XCTAssertEqual(skipped, 0)
     }
 
     func testCrushHoldsWhileTheRunnerIsUnderTheLandedFace() throws {

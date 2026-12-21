@@ -5,8 +5,7 @@ import UIKit
 
 /// Pure geometry and timing for the optional wet-ink reward left after a REJECT stamp.
 ///
-/// The stamp still telegraphs, falls, and crushes exactly as before. Once it has landed
-/// and a short settle has passed, the crush lifts and a low imprint appears on the safe
+/// Endless split routes raise the press over the catwalk. A low imprint appears on the safe
 /// roof past the stamp. Sliding or dashing through that imprint recovers a little energy.
 /// Standing, jumping, or missing it does nothing. Daily runs never arm this.
 enum StampInkBonus {
@@ -92,12 +91,11 @@ struct StampInkState {
         case expired
     }
 
+    var route: SplitRoute?
     var phase: Phase
     var plan: StampInkBonus.Plan?
     var settleTimer: TimeInterval
-    /// True once the imprint opened and the crush lifted. Only an imprint the runner was
-    /// actually shown makes the landed face safe; a skipped or withdrawn one leaves the
-    /// original lethal stamp in place.
+    /// Legacy stamps without a split lift their crush only for an open imprint.
     var crushLifted = false
     var previewNode: SKNode?
     var imprintNode: SKNode?

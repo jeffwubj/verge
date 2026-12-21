@@ -19,7 +19,9 @@ public final class LevelBuilder {
         case bombExploded(at: CGPoint)
         case bombKilledPlayer
         case giantLegStomp(at: CGPoint)
+        case stampRaised
         case giantLegCrushedPlayer
+        case routeWallHit
         case bossTelegraph
         case bossProjectileLaunched
         case bossProjectileMissed(at: CGPoint)
@@ -69,6 +71,18 @@ public final class LevelBuilder {
         return solidRectsCache
     }
 
+    private var lastSplitIndex = -1
+    private var upcomingSplits: [SplitRoute.Kind] = []
+    private var splitRNG = SeededRNG(seed: 1)
+    private var previousSplit: SplitRoute.Kind?
+
+    func splitRoute(nearX x: CGFloat) -> SplitRoute? {
+        for chunk in chunks where chunk.frame.minX <= x && x <= chunk.frame.maxX {
+            if let route = chunk.splitRoute, route.isOpen { return route }
+        }
+        return nil
+    }
+
     /// Only nearby geometry matters when choosing a flight reward's vertical slot.
     public func rewardBlockers(atX x: CGFloat) -> [CGRect] {
         let minX = x - 10
@@ -77,6 +91,10 @@ public final class LevelBuilder {
         for chunk in chunks where chunk.frame.maxX >= minX && chunk.frame.minX <= maxX {
             for rect in chunk.solidRects where rect.maxX > minX && rect.minX < maxX {
                 blockers.append(rect)
+            }
+            if let route = chunk.splitRoute, x > route.entry.minX - 16, x < route.deck.maxX + 16 {
+                blockers.append(CGRect(x: route.entry.minX - 16, y: route.roof.maxY,
+                                       width: route.deck.maxX - route.entry.minX + 32, height: route.deck.maxY - route.roof.maxY + 48))
             }
             for obstacle in chunk.obstacles where obstacle.rect.maxX > minX && obstacle.rect.minX < maxX {
                 blockers.append(obstacle.rect)
@@ -180,6 +198,10 @@ public final class LevelBuilder {
         }
         chunks.removeAll()
 
+        lastSplitIndex = -1
+        upcomingSplits.removeAll()
+        splitRNG = SeededRNG(seed: seed ^ 0x57A4_5EED)
+        previousSplit = nil
         curIndex = 0
         nextIndex = rng.int(in: 2...4)
         nextTypeIndex = pickWeightedSetPieceIndex()
@@ -257,7 +279,9 @@ public final class LevelBuilder {
         isPlayerSliding: Bool = false,
         cameraLeftX: CGFloat,
         cameraRightX: CGFloat,
-        previousPickupRect: CGRect? = nil
+        previousPickupRect: CGRect? = nil,
+        groundedFeetY: CGFloat? = nil,
+        isPlayerFlying: Bool = false
     ) -> [LevelEvent] {
         var events: [LevelEvent] = []
         let clampedDT = min(max(dt, 0), 0.05)
@@ -280,6 +304,9 @@ public final class LevelBuilder {
                 || chunk.legState != nil || chunk.bossState != nil
             if !setPieceLive && (chunk.frame.maxX < playerPosition.x - 160 || chunk.frame.minX > playerPosition.x + 1200) {
                 continue
+            }
+            if let route = chunk.splitRoute, route.kind != .stamp, !isPlayerFlying {
+                events += route.update(rect: playerRect, previous: previousPickupRect, feet: groundedFeetY, dashing: isPlayerDashing)
             }
             // Track progression for contextual epitaphs.
             if !chunk.passed && playerPosition.x > chunk.frame.minX {
@@ -449,7 +476,7 @@ public final class LevelBuilder {
                 chunk.bombState = bomb
             }
 
-            // Giant mech leg stomp set-piece.
+            // The endless press always retracts before the split. Daily presses still crush.
             if var leg = chunk.legState {
                 switch leg.phase {
                 case .waiting:
@@ -461,6 +488,11 @@ public final class LevelBuilder {
                 case .falling:
                     let fdt = CGFloat(clampedDT)
                     leg.legBottomNode.position.y += leg.velocityY * fdt
+                    if leg.ink?.route != nil {
+                        // A sprint can compress the animation, never the safe passage.
+                        let lead = max(0, leg.anchorX - playerPosition.x - 300)
+                        leg.legBottomNode.position.y = min(leg.legBottomNode.position.y, leg.targetBottomY + lead)
+                    }
                     if leg.legBottomNode.position.y <= leg.targetBottomY {
                         leg.legBottomNode.position.y = leg.targetBottomY
                         leg.velocityY = 0
@@ -483,11 +515,8 @@ public final class LevelBuilder {
                     break
                 }
                 // Anyone caught under the stamp face is crushed; the roof edges beside it stay safe.
-                // Endless wet-ink runs lift the crush only once the imprint has actually opened.
-                // A roof too short for the imprint, or a runner already too close when the settle
-                // ends, keeps the original lethal-after-landing stamp.
                 let crushLifted = stampInkEnabled && leg.ink?.crushLifted == true
-                if !crushLifted, !leg.crushedPlayer, leg.phase != .waiting {
+                if leg.ink?.route == nil, !crushLifted, !leg.crushedPlayer, leg.phase != .waiting {
                     let faceBottomY = leg.legBottomNode.position.y
                     let crushZone = CGRect(
                         x: leg.anchorX - Self.stampCrushHalfWidth,
@@ -510,6 +539,7 @@ public final class LevelBuilder {
                         playerVelocityX: playerVelocityX,
                         sliding: isPlayerSliding,
                         dashing: isPlayerDashing,
+                        groundedFeetY: groundedFeetY,
                         events: &events
                     )
                 }
@@ -942,7 +972,7 @@ public final class LevelBuilder {
             let approxHeight = max(80, topY - Self.buildingFloorBottomY)
             if (seqType == .collapse && width / approxHeight > vx * 0.015) ||
                 (seqType == .bomb && width < max(360, vx * 1.4)) ||
-                (seqType == .crane && (topY < 48 || width < tile * 24)) ||
+                (seqType == .crane && (topY < 48 || (generationMode == .legacy && width < tile * 24))) ||
                 (seqType == .leg && width > tile * 28) {
                 seqType = .roof
                 // The opportunity is consumed; leave one complete safe chunk before retrying.
@@ -977,6 +1007,11 @@ public final class LevelBuilder {
             }
         }
 
+        if seqType == .leg, generationMode == .endless, stampInkEnabled {
+            // Leave a run-up for the high line and room to drop back before the exit jump.
+            width = max(width, 672, ceil(vx * 1.16 / tile) * tile)
+        }
+
         if originX >= nextBossWorldX {
             seqType = .boss
             width = max(width, 900)
@@ -1001,6 +1036,26 @@ public final class LevelBuilder {
             }
         }
 
+        var splitKind: SplitRoute.Kind?
+        if generationMode == .endless {
+            if seqType == .crane { width = max(width, 448) }
+            if seqType == .roof, curIndex == 1 {
+                splitKind = .gallery
+            } else if seqType == .roof, curIndex - lastSplitIndex >= 2,
+                      let plan = activeEndlessPlan, plan.pattern.actions.count == 1,
+                      plan.pattern != .trafficJam, !plan.isTwoBeatFollowUp,
+                      !plan.pattern.isShortRoof || curIndex - lastSplitIndex >= 5 {
+                // Draw without replacement so new routes surface before the last type repeats.
+                if upcomingSplits.isEmpty {
+                    upcomingSplits = [.canopy, .vent, .skylight, .wall]
+                    if previousSplit != .gallery { upcomingSplits.append(.gallery) }
+                }
+                let candidates = upcomingSplits.indices.filter { upcomingSplits[$0] != previousSplit }
+                let index = candidates[splitRNG.int(in: 0...(candidates.count - 1))]
+                splitKind = upcomingSplits.remove(at: index)
+                width = max(width, 768, ceil((vx * 0.76 + 504) / tile) * tile)
+            }
+        }
         let bottomY = min(Self.buildingFloorBottomY, topY - 360)
         let fullHeight = max(tile * 4, topY - bottomY)
         let chunkFrame = CGRect(x: originX, y: bottomY, width: width, height: fullHeight)
@@ -1268,7 +1323,7 @@ public final class LevelBuilder {
         }
 
         // First-pass collectibles only appear on ordinary roofs and hallways.
-        if (seqType == .roof || seqType == .hallway) && !isTrafficChunk {
+        if (seqType == .roof || seqType == .hallway) && !isTrafficChunk && splitKind == nil {
             let seed = currentSeed &+ UInt64(curIndex &* 7919)
             let obstacleRects = obstacles.map(\.rect)
             let rewardY = activeEndlessPlan?.pattern == .stepUpReward ? topY + Self.endlessStepHeight : topY
@@ -1286,7 +1341,7 @@ public final class LevelBuilder {
         }
 
         // Flocks of pixel doves perched along rooftops & billboard tops.
-        if seqType != .hallway && activeEndlessPlan?.pattern != .stepUpReward && rng.bool(chance: 0.42) {
+        if seqType != .hallway && activeEndlessPlan?.pattern != .stepUpReward && rng.bool(chance: 0.42) && legState?.ink?.route == nil {
             let doveY = (seqType == .billboard) ? (topY + billboardPanelHeight) : topY
             let count = max(3, min(22, Int((width / 120.0) * rng.cgFloat(in: 2.0...4.5))))
             for _ in 0..<count {
@@ -1328,6 +1383,14 @@ public final class LevelBuilder {
             edgeGlowNode: edgeMarker.glow
         )
 
+        if let kind = splitKind, !isTrafficChunk {
+            chunk.splitRoute = SplitRoute(kind: kind, roof: chunkFrame, id: curIndex, root: rootNode)
+            lastSplitIndex = curIndex
+            previousSplit = kind
+        } else if let route = legState?.ink?.route {
+            chunk.splitRoute = route
+            lastSplitIndex = curIndex
+        }
         chunks.append(chunk)
         if generationMode == .endless, curIndex >= 2 {
             recordEndlessChunk(chunk, previous: prev, isTraffic: isTrafficChunk)
@@ -1347,7 +1410,7 @@ public final class LevelBuilder {
             return .cityAccent
         }
         if chunkIndex == 1 {
-            return district.primaryStyle
+            return generationMode == .endless && district.primaryStyle == .trafficOverpass ? .cityAccent : district.primaryStyle
         }
         if seqType == .roof {
             if generationMode == .endless, let plan = activeEndlessPlan {
@@ -1364,6 +1427,9 @@ public final class LevelBuilder {
                 return .trafficOverpass
             }
             return rng.bool(chance: 0.70) ? district.primaryStyle : district.secondaryStyle
+        }
+        if seqType == .leg, generationMode == .endless, stampInkEnabled, district.primaryStyle == .trafficOverpass {
+            return .cityAccent
         }
         if seqType == .collapse || seqType == .bomb || seqType == .leg || seqType == .boss {
             if district.primaryStyle == .trafficOverpass && seqType == .collapse {
@@ -1521,14 +1587,17 @@ public final class LevelBuilder {
         )
         if stampInkEnabled {
             leg.ink = StampInkState()
+            if generationMode == .endless {
+                leg.ink?.route = SplitRoute(kind: .stamp, roof: frame, id: curIndex, root: root)
+                legBottom.position.y = frame.maxY + 148
+                leg.velocityY = -400
+            }
         }
         return leg
     }
 
     /// Arms, opens, and resolves the optional wet-ink imprint on a stamp roof.
-    /// The imprint is skipped when the safe span past the stamp is too short, or when the
-    /// runner would already be on top of it by the time the crush lifts. A skipped imprint
-    /// never lifts the crush, so the stamp keeps its original lethal behavior.
+    /// Split roofs raise the press on approach; legacy imprints must clear the crush zone first.
     private func advanceStampInk(
         leg: inout LegState,
         chunk: SequenceChunk,
@@ -1538,6 +1607,7 @@ public final class LevelBuilder {
         playerVelocityX: CGFloat,
         sliding: Bool,
         dashing: Bool,
+        groundedFeetY: CGFloat?,
         events: inout [LevelEvent]
     ) {
         guard var ink = leg.ink else { return }
@@ -1559,10 +1629,18 @@ public final class LevelBuilder {
 
         case .settling:
             ink.settleTimer += dt
-            guard ink.settleTimer >= StampInkBonus.settleDuration, let plan = ink.plan else { return }
-            // The face stays lethal while the runner is under it or would reach it before the
-            // crush lifts, however long that takes. The faint preview stays up meanwhile.
-            guard !StampInkBonus.runnerThreatened(
+            guard let plan = ink.plan else { return }
+            if let route = ink.route {
+                let lead = leg.anchorX - playerX
+                let lift = route.advance(lead: lead, settled: ink.settleTimer)
+                leg.legBottomNode.position.y = leg.targetBottomY + 78 * lift
+                guard route.isOpen else { return }
+                events.append(.stampRaised)
+            } else {
+                guard ink.settleTimer >= StampInkBonus.settleDuration else { return }
+            }
+            // Legacy imprints may only open once the runner is outside the crush zone.
+            guard ink.route != nil || !StampInkBonus.runnerThreatened(
                 playerX: playerX,
                 playerHalfWidth: playerRect.width * 0.5,
                 playerSpeedX: playerVelocityX,
@@ -1584,17 +1662,29 @@ public final class LevelBuilder {
             ink.imprintNode = imprint
             ink.phase = .open
             ink.crushLifted = true
-            // The safe window and disappearance of the press must agree even during hitstop.
-            leg.legBottomNode.isHidden = true
-            leg.legTopNode.isHidden = true
+            if ink.route == nil {
+                leg.legBottomNode.isHidden = true
+                leg.legTopNode.isHidden = true
+            }
 
         case .open:
             guard let plan = ink.plan else {
                 ink.phase = .expired
                 return
             }
+            if let route = ink.route, let feet = groundedFeetY,
+               abs(feet - route.deck.maxY) < 0.5, playerRect.maxX > route.deck.minX,
+               playerRect.minX < route.deck.maxX {
+                ink.phase = .claimed
+                route.closeReward()
+                ink.imprintNode?.removeFromParent()
+                ink.imprintNode = nil
+                events.append(.collectibleCollected(value: 10, at: CGPoint(x: playerX, y: feet + 12)))
+                return
+            }
             if StampInkBonus.collects(plan: plan, playerRect: playerRect, sliding: sliding, dashing: dashing) {
                 ink.phase = .claimed
+                ink.route?.closeReward()
                 if let node = ink.imprintNode {
                     StampInkVisualBuilder.playClaim(node)
                 }

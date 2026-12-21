@@ -291,6 +291,7 @@ public final class SequenceChunk {
     public var doves: [DoveActor]
     public var collapseState: CollapseState?
     public var bombState: BombState?
+    var splitRoute: SplitRoute?
     public var legState: LegState?
     public var bossState: BossState?
     public var passed: Bool

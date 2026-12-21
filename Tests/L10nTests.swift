@@ -119,4 +119,30 @@ final class L10nTests: XCTestCase {
             }
         }
     }
+
+    func testTokyoCityAndAll36DistrictTitlesAreLocalized() {
+        let expectedTokyoLabels: [AppLanguage: String] = [
+            .zh: "东京", .ja: "東京", .ko: "도쿄",
+            .en: "Tokyo", .fr: "Tokyo", .es: "Tokio"
+        ]
+        let expectedTokyoTaglines: [AppLanguage: String] = [
+            .zh: "霓虹电车 rush", .ja: "ネオン電車", .ko: "네온 전철",
+            .en: "Neon rail rush", .fr: "Néons & rails", .es: "Neón y tren"
+        ]
+
+        let allDistrictKeys = GameCity.allCases.flatMap { CityDistrictCatalog.districts(for: $0).map(\.nameKey) }
+        XCTAssertEqual(allDistrictKeys.count, 36)
+        XCTAssertEqual(Set(allDistrictKeys).count, 36)
+
+        for language in AppLanguage.allCases where language != .system {
+            L10n.preferredLanguage = language
+            XCTAssertEqual(L10n.cityLabel(for: .tokyo), expectedTokyoLabels[language], "\(language)")
+            XCTAssertEqual(L10n.cityTagline(for: .tokyo), expectedTokyoTaglines[language], "\(language)")
+            for key in allDistrictKeys {
+                let localized = L10n.districtTitle(key: key)
+                XCTAssertFalse(localized.isEmpty, "\(language) \(key) should not be empty")
+                XCTAssertNotEqual(localized, key, "\(language) \(key) should be localized, not raw key")
+            }
+        }
+    }
 }

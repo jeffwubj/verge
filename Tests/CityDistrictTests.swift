@@ -81,39 +81,35 @@ final class CityDistrictTests: XCTestCase {
         }
     }
 
-    func testHeroCityOpeningDistrictsAndCatalogKeys() {
-        let beijing = CityDistrictCatalog.districts(for: .beijing)
-        XCTAssertEqual(beijing.map(\.nameKey), ["bj_hutong", "bj_ring2", "bj_cbd", "bj_changan"])
-        XCTAssertEqual(beijing[0].primaryStyle, .beijingHutong)
-        XCTAssertEqual(beijing[1].primaryStyle, .trafficOverpass)
-        XCTAssertEqual(beijing[2].primaryStyle, .classicOffice)
-        XCTAssertEqual(beijing[3].primaryStyle, .beijingHutong)
+    func testAllNineCitiesHaveDedicatedNonGenericDistricts() {
+        let expectedSpecs: [GameCity: (keys: [String], styles: [ChunkVisualStyle])] = [
+            .newYork: (["ny_brownstone", "ny_bridge", "ny_times", "ny_spire"], [.newYorkBrownstone, .trafficOverpass, .timesSquare, .newYorkBrownstone]),
+            .losAngeles: (["la_studio", "la_freeway", "la_sunset", "la_coast"], [.laStudio, .trafficOverpass, .laBoulevard, .laStudio]),
+            .sanFrancisco: (["sf_ladies", "sf_cable", "sf_bridge", "sf_fog"], [.sfVictorian, .trafficOverpass, .sfGoldenGate, .sfVictorian]),
+            .tokyo: (["tyo_shibuya", "tyo_traffic", "tyo_rail", "tyo_tower"], [.tokyoShibuya, .trafficOverpass, .tokyoSuburban, .tokyoShibuya]),
+            .london: (["ldn_brick", "ldn_bus", "ldn_tube", "ldn_bigben"], [.londonVictorian, .trafficOverpass, .londonUnderground, .londonVictorian]),
+            .barcelona: (["bcn_gothic", "bcn_cabs", "bcn_mosaic", "bcn_coast"], [.barcelonaTerracotta, .trafficOverpass, .barcelonaPromenade, .barcelonaTerracotta]),
+            .beijing: (["bj_hutong", "bj_ring2", "bj_cbd", "bj_changan"], [.beijingHutong, .trafficOverpass, .classicOffice, .beijingHutong]),
+            .shanghai: (["sh_shikumen", "sh_elevated", "sh_lujiazui", "sh_bund"], [.shanghaiShikumen, .trafficOverpass, .shanghaiLujiazui, .shanghaiShikumen]),
+            .bangkok: (["bkk_traffic", "bkk_bts", "bkk_market", "bkk_river"], [.trafficOverpass, .bangkokBTS, .bangkokNightMarket, .bangkokBTS])
+        ]
 
-        let bangkok = CityDistrictCatalog.districts(for: .bangkok)
-        XCTAssertEqual(bangkok.map(\.nameKey), ["bkk_traffic", "bkk_bts", "bkk_market", "bkk_river"])
-        XCTAssertEqual(bangkok[0].primaryStyle, .trafficOverpass)
-        XCTAssertEqual(bangkok[0].trafficChance, 0.60)
-        XCTAssertEqual(bangkok[1].primaryStyle, .bangkokBTS)
-        XCTAssertEqual(bangkok[2].primaryStyle, .bangkokNightMarket)
-        XCTAssertEqual(bangkok[3].primaryStyle, .bangkokBTS)
-
-        let newYork = CityDistrictCatalog.districts(for: .newYork)
-        XCTAssertEqual(newYork.map(\.nameKey), ["ny_brownstone", "ny_bridge", "ny_times", "ny_spire"])
-        XCTAssertEqual(newYork[0].primaryStyle, .newYorkBrownstone)
-        XCTAssertEqual(newYork[1].primaryStyle, .trafficOverpass)
-        XCTAssertEqual(newYork[2].primaryStyle, .timesSquare)
-        XCTAssertEqual(newYork[3].primaryStyle, .newYorkBrownstone)
-
-        let genericCities: [GameCity] = [.shanghai, .losAngeles, .sanFrancisco, .london, .barcelona, .newDelhi]
-        for city in genericCities {
+        var allKeys = Set<String>()
+        for city in GameCity.allCases {
+            guard let spec = expectedSpecs[city] else {
+                XCTFail("Missing expected district spec for \(city)")
+                continue
+            }
             let districts = CityDistrictCatalog.districts(for: city)
-            XCTAssertEqual(districts.map(\.nameKey), ["generic_downtown", "generic_traffic", "generic_neon", "generic_express"])
-            XCTAssertEqual(districts[0].primaryStyle, .cityAccent)
-            XCTAssertEqual(districts[1].primaryStyle, .trafficOverpass)
-            XCTAssertEqual(districts[2].primaryStyle, .timesSquare)
-            XCTAssertEqual(districts[3].primaryStyle, .cityAccent)
-            XCTAssertEqual(districts[0].skyTintHex, city.profile.skyAccentHex)
+            XCTAssertEqual(districts.map(\.nameKey), spec.keys, "\(city) nameKeys")
+            XCTAssertEqual(districts.map(\.primaryStyle), spec.styles, "\(city) primaryStyles")
+            for district in districts {
+                XCTAssertFalse(district.nameKey.hasPrefix("generic_"), "\(city) should not use generic key \(district.nameKey)")
+                XCTAssertTrue(allKeys.insert(district.nameKey).inserted, "Duplicate global district key \(district.nameKey)")
+            }
         }
+        XCTAssertEqual(allKeys.count, 36, "Expected 36 unique district keys across all 9 cities")
+        XCTAssertEqual(CityDistrictCatalog.districts(for: .bangkok)[0].trafficChance, 0.60)
     }
 
     func testCityDistrictInitClampsOutOfRangeValues() {

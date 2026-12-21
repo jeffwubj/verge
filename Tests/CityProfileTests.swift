@@ -23,11 +23,14 @@ final class CityProfileTests: XCTestCase {
 
     func testAllNineCitiesExistInOrderAndAreUnlockedForPreview() {
         let expectedOrder: [GameCity] = [
-            .beijing, .shanghai, .newYork, .losAngeles, .sanFrancisco,
-            .london, .barcelona, .newDelhi, .bangkok
+            .newYork, .losAngeles, .sanFrancisco, .tokyo,
+            .london, .barcelona, .beijing, .shanghai, .bangkok
         ]
         XCTAssertEqual(GameCity.allCases, expectedOrder)
         XCTAssertEqual(GameCity.allCases.count, 9)
+        XCTAssertEqual(GameCity.allCases[0], .newYork)
+        XCTAssertEqual(GameCity.allCases[1], .losAngeles)
+        XCTAssertEqual(GameCity.allCases[2], .sanFrancisco)
 
         var shortCodes = Set<String>()
         for city in GameCity.allCases {
@@ -42,28 +45,28 @@ final class CityProfileTests: XCTestCase {
     }
 
     func testCityMetadataAndRecommendedThemes() {
-        let expectedFreeSamples: Set<GameCity> = [.beijing, .newYork, .bangkok]
+        let expectedFreeSamples: Set<GameCity> = [.newYork, .tokyo, .beijing, .bangkok]
         let expectedLevels: [GameCity: Int] = [
-            .beijing: 1, .newYork: 1, .bangkok: 1,
-            .shanghai: 2, .london: 2,
-            .sanFrancisco: 3, .losAngeles: 3,
-            .barcelona: 4, .newDelhi: 4
+            .newYork: 1, .tokyo: 1, .beijing: 1, .bangkok: 1,
+            .london: 2, .shanghai: 2,
+            .losAngeles: 3, .sanFrancisco: 3,
+            .barcelona: 4
         ]
         let expectedThemes: [GameCity: GameTheme] = [
-            .beijing: .day,
-            .shanghai: .night,
             .newYork: .sunny,
             .losAngeles: .sunny,
             .sanFrancisco: .rain,
+            .tokyo: .night,
             .london: .rain,
             .barcelona: .sunny,
-            .newDelhi: .sunny,
+            .beijing: .day,
+            .shanghai: .night,
             .bangkok: .night
         ]
         let expectedCodes: [GameCity: String] = [
-            .beijing: "BJ", .shanghai: "SH", .newYork: "NYC",
-            .losAngeles: "LA", .sanFrancisco: "SF", .london: "LDN",
-            .barcelona: "BCN", .newDelhi: "DEL", .bangkok: "BKK"
+            .newYork: "NYC", .losAngeles: "LA", .sanFrancisco: "SF",
+            .tokyo: "TYO", .london: "LDN", .barcelona: "BCN",
+            .beijing: "BJ", .shanghai: "SH", .bangkok: "BKK"
         ]
 
         for city in GameCity.allCases {
@@ -77,13 +80,23 @@ final class CityProfileTests: XCTestCase {
                 XCTAssertEqual(city.iapProductID, "net.hyperpurity.offtheclock.city.\(city.rawValue)")
             }
         }
+
+        let tokyo = GameCity.tokyo.profile
+        XCTAssertEqual(tokyo.speedScale, 1.04)
+        XCTAssertEqual(tokyo.fallSpeedScale, 1.0)
+        XCTAssertEqual(tokyo.perfectEdgeWindowScale, 1.08)
+        XCTAssertEqual(tokyo.energyGainScale, 1.08)
+        XCTAssertEqual(tokyo.flightPickupDensityScale, 1.15)
+        XCTAssertEqual(tokyo.weights.hallway, 1.35)
+        XCTAssertEqual(tokyo.weights.overheadRateScale, 1.25)
+        XCTAssertEqual(tokyo.skyAccentHex, 0xFF5C8A)
     }
 
     func testPersistenceRoundTripAndDefaultFallback() {
-        XCTAssertEqual(GameCity.loadSaved(defaults: testDefaults), .beijing)
+        XCTAssertEqual(GameCity.loadSaved(defaults: testDefaults), .newYork)
 
         testDefaults.set("nonexistent_city", forKey: GameCity.storageKey)
-        XCTAssertEqual(GameCity.loadSaved(defaults: testDefaults), .beijing)
+        XCTAssertEqual(GameCity.loadSaved(defaults: testDefaults), .newYork)
 
         for city in GameCity.allCases {
             city.save(defaults: testDefaults)

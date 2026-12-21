@@ -66,14 +66,14 @@ public struct CityProfile: Equatable, Sendable {
 }
 
 public enum GameCity: String, CaseIterable, Identifiable, Sendable {
-    case beijing
-    case shanghai
     case newYork
     case losAngeles
     case sanFrancisco
+    case tokyo
     case london
     case barcelona
-    case newDelhi
+    case beijing
+    case shanghai
     case bangkok
 
     public static let storageKey = "verge.selectedCity"
@@ -82,14 +82,14 @@ public enum GameCity: String, CaseIterable, Identifiable, Sendable {
 
     public var recommendedTheme: GameTheme {
         switch self {
-        case .beijing: return .day
-        case .shanghai: return .night
         case .newYork: return .sunny
         case .losAngeles: return .sunny
         case .sanFrancisco: return .rain
+        case .tokyo: return .night
         case .london: return .rain
         case .barcelona: return .sunny
-        case .newDelhi: return .sunny
+        case .beijing: return .day
+        case .shanghai: return .night
         case .bangkok: return .night
         }
     }
@@ -99,13 +99,13 @@ public enum GameCity: String, CaseIterable, Identifiable, Sendable {
     /// Progression metadata only; not enforced while all cities are unlocked for preview.
     public var requiredLevel: Int {
         switch self {
-        case .beijing, .newYork, .bangkok:
+        case .newYork, .tokyo, .beijing, .bangkok:
             return 1
-        case .shanghai, .london:
+        case .london, .shanghai:
             return 2
-        case .sanFrancisco, .losAngeles:
+        case .losAngeles, .sanFrancisco:
             return 3
-        case .barcelona, .newDelhi:
+        case .barcelona:
             return 4
         }
     }
@@ -113,9 +113,9 @@ public enum GameCity: String, CaseIterable, Identifiable, Sendable {
     /// Future IAP identifier metadata (not enforced yet during TestFlight preview).
     public var iapProductID: String? {
         switch self {
-        case .beijing, .newYork, .bangkok:
+        case .newYork, .tokyo, .beijing, .bangkok:
             return nil
-        case .shanghai, .losAngeles, .sanFrancisco, .london, .barcelona, .newDelhi:
+        case .losAngeles, .sanFrancisco, .london, .barcelona, .shanghai:
             return "net.hyperpurity.offtheclock.city.\(rawValue)"
         }
     }
@@ -128,7 +128,7 @@ public enum GameCity: String, CaseIterable, Identifiable, Sendable {
     public static func loadSaved(defaults: UserDefaults = .standard) -> GameCity {
         guard let raw = defaults.string(forKey: storageKey),
               let city = GameCity(rawValue: raw) else {
-            return .beijing
+            return .newYork
         }
         return city
     }
@@ -139,18 +139,6 @@ public enum GameCity: String, CaseIterable, Identifiable, Sendable {
 
     public var profile: CityProfile {
         switch self {
-        case .beijing:
-            return CityProfile(
-                weights: CitySequenceWeights(hallway: 1.25),
-                skyAccentHex: 0xC83E37,
-                shortCode: "BJ"
-            )
-        case .shanghai:
-            return CityProfile(
-                weights: CitySequenceWeights(hallway: 1.60),
-                skyAccentHex: 0x00D4FF,
-                shortCode: "SH"
-            )
         case .newYork:
             return CityProfile(
                 perfectEdgeWindowScale: 1.15,
@@ -181,6 +169,20 @@ public enum GameCity: String, CaseIterable, Identifiable, Sendable {
                 skyAccentHex: 0x6BB6D9,
                 shortCode: "SF"
             )
+        case .tokyo:
+            return CityProfile(
+                speedScale: 1.04,
+                fallSpeedScale: 1.0,
+                perfectEdgeWindowScale: 1.08,
+                energyGainScale: 1.08,
+                flightPickupDensityScale: 1.15,
+                weights: CitySequenceWeights(
+                    hallway: 1.35,
+                    overheadRateScale: 1.25
+                ),
+                skyAccentHex: 0xFF5C8A,
+                shortCode: "TYO"
+            )
         case .london:
             return CityProfile(
                 fallSpeedScale: 0.88,
@@ -198,11 +200,17 @@ public enum GameCity: String, CaseIterable, Identifiable, Sendable {
                 skyAccentHex: 0x2FD3B2,
                 shortCode: "BCN"
             )
-        case .newDelhi:
+        case .beijing:
             return CityProfile(
-                flightPickupDensityScale: 1.35,
-                skyAccentHex: 0xFF9F43,
-                shortCode: "DEL"
+                weights: CitySequenceWeights(hallway: 1.25),
+                skyAccentHex: 0xC83E37,
+                shortCode: "BJ"
+            )
+        case .shanghai:
+            return CityProfile(
+                weights: CitySequenceWeights(hallway: 1.60),
+                skyAccentHex: 0x00D4FF,
+                shortCode: "SH"
             )
         case .bangkok:
             return CityProfile(

@@ -8,6 +8,18 @@ public enum ChunkVisualStyle: String, Equatable, Sendable {
     case bangkokBTS
     case newYorkBrownstone
     case timesSquare
+    case tokyoShibuya
+    case tokyoSuburban
+    case shanghaiShikumen
+    case shanghaiLujiazui
+    case londonVictorian
+    case londonUnderground
+    case sfVictorian
+    case sfGoldenGate
+    case laStudio
+    case laBoulevard
+    case barcelonaTerracotta
+    case barcelonaPromenade
     case cityAccent
 }
 
@@ -195,51 +207,291 @@ public enum CityDistrictCatalog {
                 )
             ]
 
-        case .shanghai, .losAngeles, .sanFrancisco, .london, .barcelona, .newDelhi:
+        case .losAngeles:
             return [
                 CityDistrict(
                     index: 0,
-                    nameKey: "generic_downtown",
-                    primaryStyle: .cityAccent,
+                    nameKey: "la_studio",
+                    primaryStyle: .laStudio,
                     secondaryStyle: .classicOffice,
                     trafficChance: 0.12,
                     speedBonusScale: 0.0,
-                    skyTintHex: city.profile.skyAccentHex,
+                    skyTintHex: 0xFF9A62,
                     skyTintStrength: 0.14,
                     overheadBonusScale: 1.0
                 ),
                 CityDistrict(
                     index: 1,
-                    nameKey: "generic_traffic",
+                    nameKey: "la_freeway",
                     primaryStyle: .trafficOverpass,
-                    secondaryStyle: .cityAccent,
-                    trafficChance: 0.45,
+                    secondaryStyle: .laStudio,
+                    trafficChance: 0.58,
                     speedBonusScale: 0.04,
-                    skyTintHex: 0x9C6B50,
-                    skyTintStrength: 0.20,
+                    skyTintHex: 0xE67E45,
+                    skyTintStrength: 0.22,
                     overheadBonusScale: 1.08
                 ),
                 CityDistrict(
                     index: 2,
-                    nameKey: "generic_neon",
-                    primaryStyle: .timesSquare,
-                    secondaryStyle: .cityAccent,
-                    trafficChance: 0.18,
+                    nameKey: "la_sunset",
+                    primaryStyle: .laBoulevard,
+                    secondaryStyle: .trafficOverpass,
+                    trafficChance: 0.22,
                     speedBonusScale: 0.08,
-                    skyTintHex: 0x34245C,
+                    skyTintHex: 0xB84A62,
                     skyTintStrength: 0.28,
                     overheadBonusScale: 1.16
                 ),
                 CityDistrict(
                     index: 3,
-                    nameKey: "generic_express",
-                    primaryStyle: .cityAccent,
-                    secondaryStyle: .trafficOverpass,
-                    trafficChance: 0.25,
+                    nameKey: "la_coast",
+                    primaryStyle: .laStudio,
+                    secondaryStyle: .laBoulevard,
+                    trafficChance: 0.18,
                     speedBonusScale: 0.12,
-                    skyTintHex: 0x17203A,
+                    skyTintHex: 0x3A2E5C,
                     skyTintStrength: 0.34,
                     overheadBonusScale: 1.24
+                )
+            ]
+
+        case .sanFrancisco:
+            return [
+                CityDistrict(
+                    index: 0,
+                    nameKey: "sf_ladies",
+                    primaryStyle: .sfVictorian,
+                    secondaryStyle: .classicOffice,
+                    trafficChance: 0.10,
+                    speedBonusScale: 0.0,
+                    skyTintHex: 0x8CC4D9,
+                    skyTintStrength: 0.14,
+                    overheadBonusScale: 1.0
+                ),
+                CityDistrict(
+                    index: 1,
+                    nameKey: "sf_cable",
+                    primaryStyle: .trafficOverpass,
+                    secondaryStyle: .sfVictorian,
+                    trafficChance: 0.48,
+                    speedBonusScale: 0.04,
+                    skyTintHex: 0x6B8EA3,
+                    skyTintStrength: 0.20,
+                    overheadBonusScale: 1.06
+                ),
+                CityDistrict(
+                    index: 2,
+                    nameKey: "sf_bridge",
+                    primaryStyle: .sfGoldenGate,
+                    secondaryStyle: .trafficOverpass,
+                    trafficChance: 0.20,
+                    speedBonusScale: 0.08,
+                    skyTintHex: 0xB8523A,
+                    skyTintStrength: 0.28,
+                    overheadBonusScale: 1.18
+                ),
+                CityDistrict(
+                    index: 3,
+                    nameKey: "sf_fog",
+                    primaryStyle: .sfVictorian,
+                    secondaryStyle: .sfGoldenGate,
+                    trafficChance: 0.16,
+                    speedBonusScale: 0.12,
+                    skyTintHex: 0x2B3B4E,
+                    skyTintStrength: 0.36,
+                    overheadBonusScale: 1.24
+                )
+            ]
+
+        case .tokyo:
+            return [
+                CityDistrict(
+                    index: 0,
+                    nameKey: "tyo_shibuya",
+                    primaryStyle: .tokyoShibuya,
+                    secondaryStyle: .classicOffice,
+                    trafficChance: 0.16,
+                    speedBonusScale: 0.0,
+                    skyTintHex: 0xFF5C8A,
+                    skyTintStrength: 0.18,
+                    overheadBonusScale: 1.05
+                ),
+                CityDistrict(
+                    index: 1,
+                    nameKey: "tyo_traffic",
+                    primaryStyle: .trafficOverpass,
+                    secondaryStyle: .tokyoShibuya,
+                    trafficChance: 0.52,
+                    speedBonusScale: 0.04,
+                    skyTintHex: 0x4A5B8C,
+                    skyTintStrength: 0.22,
+                    overheadBonusScale: 1.15
+                ),
+                CityDistrict(
+                    index: 2,
+                    nameKey: "tyo_rail",
+                    primaryStyle: .tokyoSuburban,
+                    secondaryStyle: .trafficOverpass,
+                    trafficChance: 0.24,
+                    speedBonusScale: 0.08,
+                    skyTintHex: 0x2F3F6B,
+                    skyTintStrength: 0.28,
+                    overheadBonusScale: 1.28
+                ),
+                CityDistrict(
+                    index: 3,
+                    nameKey: "tyo_tower",
+                    primaryStyle: .tokyoShibuya,
+                    secondaryStyle: .tokyoSuburban,
+                    trafficChance: 0.20,
+                    speedBonusScale: 0.12,
+                    skyTintHex: 0x1D1238,
+                    skyTintStrength: 0.36,
+                    overheadBonusScale: 1.32
+                )
+            ]
+
+        case .london:
+            return [
+                CityDistrict(
+                    index: 0,
+                    nameKey: "ldn_brick",
+                    primaryStyle: .londonVictorian,
+                    secondaryStyle: .classicOffice,
+                    trafficChance: 0.10,
+                    speedBonusScale: 0.0,
+                    skyTintHex: 0x7A8FA3,
+                    skyTintStrength: 0.14,
+                    overheadBonusScale: 1.0
+                ),
+                CityDistrict(
+                    index: 1,
+                    nameKey: "ldn_bus",
+                    primaryStyle: .trafficOverpass,
+                    secondaryStyle: .londonVictorian,
+                    trafficChance: 0.52,
+                    speedBonusScale: 0.04,
+                    skyTintHex: 0x8F4D4A,
+                    skyTintStrength: 0.20,
+                    overheadBonusScale: 1.08
+                ),
+                CityDistrict(
+                    index: 2,
+                    nameKey: "ldn_tube",
+                    primaryStyle: .londonUnderground,
+                    secondaryStyle: .trafficOverpass,
+                    trafficChance: 0.22,
+                    speedBonusScale: 0.08,
+                    skyTintHex: 0x2E4366,
+                    skyTintStrength: 0.28,
+                    overheadBonusScale: 1.18
+                ),
+                CityDistrict(
+                    index: 3,
+                    nameKey: "ldn_bigben",
+                    primaryStyle: .londonVictorian,
+                    secondaryStyle: .londonUnderground,
+                    trafficChance: 0.18,
+                    speedBonusScale: 0.12,
+                    skyTintHex: 0x1C2538,
+                    skyTintStrength: 0.34,
+                    overheadBonusScale: 1.24
+                )
+            ]
+
+        case .barcelona:
+            return [
+                CityDistrict(
+                    index: 0,
+                    nameKey: "bcn_gothic",
+                    primaryStyle: .barcelonaTerracotta,
+                    secondaryStyle: .classicOffice,
+                    trafficChance: 0.08,
+                    speedBonusScale: 0.0,
+                    skyTintHex: 0xE09165,
+                    skyTintStrength: 0.14,
+                    overheadBonusScale: 1.0
+                ),
+                CityDistrict(
+                    index: 1,
+                    nameKey: "bcn_cabs",
+                    primaryStyle: .trafficOverpass,
+                    secondaryStyle: .barcelonaTerracotta,
+                    trafficChance: 0.50,
+                    speedBonusScale: 0.04,
+                    skyTintHex: 0xC99F49,
+                    skyTintStrength: 0.20,
+                    overheadBonusScale: 1.06
+                ),
+                CityDistrict(
+                    index: 2,
+                    nameKey: "bcn_mosaic",
+                    primaryStyle: .barcelonaPromenade,
+                    secondaryStyle: .trafficOverpass,
+                    trafficChance: 0.16,
+                    speedBonusScale: 0.08,
+                    skyTintHex: 0x2BA89C,
+                    skyTintStrength: 0.26,
+                    overheadBonusScale: 1.14
+                ),
+                CityDistrict(
+                    index: 3,
+                    nameKey: "bcn_coast",
+                    primaryStyle: .barcelonaTerracotta,
+                    secondaryStyle: .barcelonaPromenade,
+                    trafficChance: 0.14,
+                    speedBonusScale: 0.12,
+                    skyTintHex: 0x1F3D5E,
+                    skyTintStrength: 0.32,
+                    overheadBonusScale: 1.20
+                )
+            ]
+
+        case .shanghai:
+            return [
+                CityDistrict(
+                    index: 0,
+                    nameKey: "sh_shikumen",
+                    primaryStyle: .shanghaiShikumen,
+                    secondaryStyle: .classicOffice,
+                    trafficChance: 0.10,
+                    speedBonusScale: 0.0,
+                    skyTintHex: 0xA86E5C,
+                    skyTintStrength: 0.14,
+                    overheadBonusScale: 1.0
+                ),
+                CityDistrict(
+                    index: 1,
+                    nameKey: "sh_elevated",
+                    primaryStyle: .trafficOverpass,
+                    secondaryStyle: .shanghaiShikumen,
+                    trafficChance: 0.54,
+                    speedBonusScale: 0.04,
+                    skyTintHex: 0x4A6B8F,
+                    skyTintStrength: 0.22,
+                    overheadBonusScale: 1.10
+                ),
+                CityDistrict(
+                    index: 2,
+                    nameKey: "sh_lujiazui",
+                    primaryStyle: .shanghaiLujiazui,
+                    secondaryStyle: .trafficOverpass,
+                    trafficChance: 0.20,
+                    speedBonusScale: 0.08,
+                    skyTintHex: 0x185B8F,
+                    skyTintStrength: 0.30,
+                    overheadBonusScale: 1.22
+                ),
+                CityDistrict(
+                    index: 3,
+                    nameKey: "sh_bund",
+                    primaryStyle: .shanghaiShikumen,
+                    secondaryStyle: .shanghaiLujiazui,
+                    trafficChance: 0.18,
+                    speedBonusScale: 0.12,
+                    skyTintHex: 0x111C38,
+                    skyTintStrength: 0.36,
+                    overheadBonusScale: 1.28
                 )
             ]
         }

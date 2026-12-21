@@ -153,6 +153,13 @@ public final class PlayerController {
             }
         }
     }
+    /// Endless-mode gate for the capped dash-smash refund. Set explicitly by the scene from the
+    /// live run mode; daily runs leave it `false` and keep legacy behavior.
+    public var dashSmashRefundEnabled: Bool = false
+    /// Energy returned by obstacle smashes during the current dash (legacy refund included).
+    public private(set) var dashSmashRefundTotal: Double = 0
+    /// Obstacles already credited during the current dash.
+    private var dashSmashRefundedObstacles: Set<UUID> = []
     public private(set) var shieldCharges: Int = 0
     public private(set) var shieldInvulnTimer: TimeInterval = 0
     public var effectivePerfectEdgeWindow: CGFloat {
@@ -207,6 +214,7 @@ public final class PlayerController {
         windSpeedBias = 0
         shieldCharges = modifiers.hasOneTimeShield ? 1 : 0
         shieldInvulnTimer = 0
+        clearDashSmashRefund()
 
         isOnFloor = false
         isSliding = false
@@ -333,13 +341,29 @@ public final class PlayerController {
     /// - Otherwise, the runner stumbles, may shed one outfit stage, and loses a
     ///   conservative amount of horizontal velocity. The first hit and hits while
     ///   recovering retain extra speed so an ordinary mistake has a reachable exit.
+    ///
+    /// Pass the obstacle's identity to let an enabled endless dash-smash refund credit it
+    /// once. Callers without an identity, or with the refund disabled, keep legacy behavior.
     @discardableResult
-    public func applyObstacleClip(kind: ObstacleKind) -> [PlayerEvent] {
+    public func applyObstacleClip(
+        kind: ObstacleKind,
+        obstacleID: UUID? = nil,
+        isBreakable: Bool = true
+    ) -> [PlayerEvent] {
         guard !isDead else { return [] }
 
         if isDashing || isFlying {
-            if isDashing && modifiers.smashEnergyRefund > 0 {
-                addEnergy(modifiers.smashEnergyRefund)
+            // Flight smashes never refund; the refund is only for a deliberate right-swipe dash.
+            if isDashing {
+                if modifiers.smashEnergyRefund > 0 {
+                    // Legacy theme refund, unchanged. The endless refund never stacks on top of it.
+                    addEnergy(modifiers.smashEnergyRefund)
+                } else if dashSmashRefundEnabled && isBreakable, let obstacleID {
+                    addEnergy(awardDashSmashRefund(
+                        obstacleID: obstacleID,
+                        amount: GameConfig.dashSmashRefundPerObstacle
+                    ))
+                }
             }
             return [.smashedObstacle]
         }
@@ -368,6 +392,25 @@ public final class PlayerController {
         return events
     }
 
+    /// Credits one smash against the current dash's refund budget.
+    ///
+    /// Returns the energy actually granted: zero when the obstacle was already credited this
+    /// dash or the budget is spent. The budget is strictly below `GameConfig.dashEnergyCost`.
+    private func awardDashSmashRefund(obstacleID: UUID, amount: Double) -> Double {
+        let cap = min(GameConfig.dashSmashRefundCapPerDash, GameConfig.dashEnergyCost.nextDown)
+        let remaining = cap - dashSmashRefundTotal
+        guard amount > 0, remaining > 0 else { return 0 }
+        guard dashSmashRefundedObstacles.insert(obstacleID).inserted else { return 0 }
+        let granted = min(amount, remaining)
+        dashSmashRefundTotal += granted
+        return granted
+    }
+
+    private func clearDashSmashRefund() {
+        dashSmashRefundTotal = 0
+        dashSmashRefundedObstacles.removeAll(keepingCapacity: true)
+    }
+
     /// Returns `true` when a dash or flight smash destroys a bomb instead of killing the runner.
     public func smashBombIfInvulnerable() -> Bool {
         isDashing || isFlying
@@ -386,6 +429,7 @@ public final class PlayerController {
         isSliding = false
         isFastFalling = false
         dashTimer = 0
+        clearDashSmashRefund()
         slideTimer = 0
         flightTimer = 0
         flightGlideTimer = 0
@@ -686,6 +730,7 @@ public final class PlayerController {
                 // Survive hitting a tall wall mid-surge by ending dash cleanly with a small scramble hop.
                 isDashing = false
                 dashTimer = 0
+                clearDashSmashRefund()
                 velocity.x = 0
                 velocity.y = max(velocity.y, 220)
                 return
@@ -1069,6 +1114,7 @@ public final class PlayerController {
             flightBaseVelocityX = max(dashBaseVelocityX, GameConfig.initialVelocityX)
             isDashing = false
             dashTimer = 0
+            clearDashSmashRefund()
         } else {
             flightBaseVelocityX = max(velocity.x, GameConfig.initialVelocityX)
         }
@@ -1126,6 +1172,7 @@ public final class PlayerController {
         }
         isDashing = true
         dashTimer = GameConfig.dashDuration
+        clearDashSmashRefund()
         dashBaseVelocityX = velocity.x
         velocity.x = min(
             effectiveMaxVelocityX,
@@ -1143,6 +1190,7 @@ public final class PlayerController {
     private func endDash() {
         isDashing = false
         dashTimer = 0
+        clearDashSmashRefund()
         let carriedSpeed = max(dashBaseVelocityX, min(velocity.x, dashBaseVelocityX + 50))
         velocity.x = min(effectiveMaxVelocityX, carriedSpeed)
         if !isOnFloor {

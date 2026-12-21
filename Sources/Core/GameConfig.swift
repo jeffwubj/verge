@@ -52,6 +52,11 @@ public enum GameConfig {
     public static let dashSpeedBoost: CGFloat = 280
     public static let dashMinEnergy: Double = 0.5
     public static let dashEnergyCost: Double = 0.5
+    /// Endless-only: energy returned per ordinary breakable obstacle smashed by a deliberate dash.
+    public static let dashSmashRefundPerObstacle: Double = 0.08
+    /// Endless-only: total smash refund one dash can return. Must stay strictly below `dashEnergyCost`
+    /// so smashing can never pay for the next dash.
+    public static let dashSmashRefundCapPerDash: Double = 0.20
     public static let perfectEnergyGain: Double = 0.28
     public static let slideEnergyGain: Double = 0.18
     public static let passiveEnergyRate: Double = 0.03

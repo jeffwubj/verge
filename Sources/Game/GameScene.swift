@@ -659,6 +659,8 @@ public final class GameScene: SKScene {
         let palette = hud.selectedTheme.palette
         activeModifiers = RunModifiers.combine(city: hud.selectedCity, theme: hud.selectedTheme)
         controller.modifiers = activeModifiers
+        // Live-run mode gate: only endless dashes earn the capped smash refund; daily keeps legacy rules.
+        controller.dashSmashRefundEnabled = !hud.runMode.isDaily
         windCycleElapsed = 0
         currentWindDirection = 0
         currentWindFactor = 0
@@ -1487,6 +1489,8 @@ public final class GameScene: SKScene {
     // MARK: - Obstacles Evaluation
 
     private func evaluateObstacles() {
+        // Re-assert the live mode gate every evaluation so a daily run never carries the refund.
+        controller.dashSmashRefundEnabled = !hud.runMode.isDaily
         let playerRect = controller.hitbox
 
         let playerX = controller.position.x
@@ -1495,7 +1499,11 @@ public final class GameScene: SKScene {
             if chunk.frame.maxX < playerX - 80 || chunk.frame.minX > playerX + 320 { continue }
             for obstacle in chunk.obstacles {
                 if !obstacle.triggered && playerRect.intersects(obstacle.rect) {
-                    let clipEvents = controller.applyObstacleClip(kind: obstacle.kind)
+                    let clipEvents = controller.applyObstacleClip(
+                        kind: obstacle.kind,
+                        obstacleID: obstacle.id,
+                        isBreakable: obstacle.isBreakable
+                    )
                     if clipEvents.contains(.smashedObstacle) {
                         levelBuilder.triggerObstacle(
                             id: obstacle.id,

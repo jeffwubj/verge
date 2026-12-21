@@ -18,10 +18,27 @@ final class BossEncounterTests: XCTestCase {
         )
         let bossChunk = try XCTUnwrap(builder.chunks.first { $0.type == .boss })
         XCTAssertGreaterThanOrEqual(bossChunk.frame.minX, 16_000)
-        XCTAssertNotNil(bossChunk.bossState?.bossNode.childNode(withName: BossVisualBuilders.NodeName.silhouette))
+        let bossNode = try XCTUnwrap(bossChunk.bossState?.bossNode)
+        XCTAssertNotNil(bossNode.childNode(withName: BossVisualBuilders.NodeName.silhouette))
 
-        let target = CGPoint(x: bossChunk.frame.minX - 490, y: bossChunk.frame.maxY + GameConfig.playerHeight * 0.5)
+        let standY = bossChunk.frame.maxY + GameConfig.playerHeight * 0.5
+
+        // Telegraph waits until the boss is on the visible roof. The old 490pt
+        // approach starts the throw while the figure is still off camera.
+        let farTarget = CGPoint(x: bossChunk.frame.minX - 490, y: standY)
         var events = builder.update(
+            dt: 1.0 / 60.0, playerPosition: farTarget,
+            playerVelocityX: 300, isPlayerDashing: false,
+            cameraLeftX: farTarget.x - 300, cameraRightX: 17_000
+        )
+        XCTAssertFalse(events.contains(.bossTelegraph))
+        XCTAssertEqual(bossChunk.bossState?.phase, .waiting)
+
+        let target = CGPoint(
+            x: bossNode.position.x - BossVisualMetrics.visibleAhead + 12,
+            y: standY
+        )
+        events = builder.update(
             dt: 1.0 / 60.0, playerPosition: target,
             playerVelocityX: 300, isPlayerDashing: false,
             cameraLeftX: target.x - 300, cameraRightX: 17_000

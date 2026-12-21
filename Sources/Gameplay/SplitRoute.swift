@@ -37,6 +37,46 @@ final class SplitRoute {
         draw()
     }
 
+    // Budget to the earlier input, a jump with a short hold. At sprint speed
+    // take off just inside the roof (minimum half-width is 0.58 × speed).
+    private(set) var stampPreview: SKNode?
+    @MainActor
+    func previewStamp(playerX: CGFloat, speed: CGFloat, right: CGFloat, cameraY: CGFloat,
+                      chunks: [SequenceChunk], flying: Bool) {
+        let lead = roof.midX - playerX
+        let jumpLead = max(164, speed * 0.54)
+        let visibleLead = right - playerX - StampInkBonus.plateWidth / 2
+        // Leave a readable interval even if the natural warning just misses the budget.
+        let previewLead = max(jumpLead + speed * 0.72, visibleLead + speed * 0.35)
+        guard !flying, speed > 0, lead > visibleLead, !isOpen,
+              visibleLead - jumpLead < speed * 0.65, lead <= previewLead else {
+            stampPreview?.isHidden = true
+            return
+        }
+
+        // Stay on the facade below the road and ordinary route signs. If a
+        // deep drop puts that slot under the gauge, use the clear sky above.
+        let x = right - 120
+        var low = CGFloat.infinity, high = -CGFloat.infinity
+        for chunk in chunks where chunk.frame.maxX > x - 64 && chunk.frame.minX < x + 64 {
+            low = min(low, chunk.frame.maxY)
+            high = max(high, chunk.splitRoute?.deck.maxY ?? chunk.frame.maxY)
+        }
+        var y = min(cameraY - 68, low - 36)
+        if y < cameraY - 84 { y = max(cameraY + 60, high + 44) }
+        guard y <= cameraY + 76 else {
+            stampPreview?.isHidden = true
+            return
+        }
+        if stampPreview == nil {
+            let node = StampInkVisualBuilder.makeAdvanceSign()
+            platform.parent?.addChild(node)
+            stampPreview = node
+        }
+        stampPreview?.position = CGPoint(x: x, y: y)
+        stampPreview?.isHidden = false
+    }
+
     // One clock for warning, descent, contact and return. Budget the remaining
     // animation against the live approach, including mid-encounter boosts.
     private var pressProgress: CGFloat = 0
@@ -139,12 +179,14 @@ final class SplitRoute {
         case .stamp:
             platform.alpha = 0.35
             block(approach, roof.midX - 56, floor, 112, 4, red)
-            let warning = L10n.pick(zh: "驳回", ja: "却下", ko: "반려", en: "REJECT", fr: "REFUSÉ", es: "RECHAZO")
-            label(approach, "! ↓ \(warning) ↓ !", roof.midX, floor + 11, red)
-            let jump = L10n.pick(zh: "长按跳", ja: "長押し", ko: "길게 점프", en: "HOLD JUMP", fr: "MAINTIENS", es: "MANTÉN")
-            let slide = L10n.pick(zh: "滑铲回能", ja: "滑って回復", ko: "슬라이드", en: "SLIDE +EN", fr: "GLISSE +EN", es: "DESLIZA +EN")
-            label(sign, "↑ \(jump) $10", deck.minX - 4, top + 9, gold)
-            label(sign, "↓ \(slide)", deck.minX - 4, floor + 10, mint)
+            for x in [roof.midX - 36, roof.midX, roof.midX + 36] {
+                for i in 0..<4 {
+                    let dx = CGFloat(i * 3)
+                    block(approach, x - dx - 2, floor + 8 + dx, 4, 4, red)
+                    block(approach, x + dx - 2, floor + 8 + dx, 4, 4, red)
+                }
+            }
+            StampInkVisualBuilder.addTrails(to: sign, x: deck.minX - 4, upperY: top + 14, lowerY: floor + 13)
         case .skylight:
             block(glass, panel.minX, panel.minY, panel.width, 6, mint)
             for i in 0..<6 { block(glass, panel.minX + CGFloat(i * 16), panel.minY, 2, 6, .white) }

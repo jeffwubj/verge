@@ -482,6 +482,11 @@ public final class LevelBuilder {
                 // GameScene supplies the previous rendered viewport. Wait for the
                 // lettering to clear its right edge, even on a narrow screen.
                 let visible = cameraRightX >= leg.anchorX + StampInkBonus.plateWidth / 2 && cameraLeftX <= leg.anchorX
+                if let route, leg.phase == .waiting {
+                    let cameraY = worldLayer.scene?.camera?.position.y ?? playerPosition.y
+                    route.previewStamp(playerX: playerPosition.x, speed: playerVelocityX, right: cameraRightX,
+                                       cameraY: cameraY, chunks: chunks, flying: isPlayerFlying)
+                }
                 var descent: CGFloat = 0
                 if let route, visible, leg.phase != .waiting, !route.isOpen {
                     descent = route.advancePress(dt: clampedDT, lead: leg.anchorX - playerPosition.x,

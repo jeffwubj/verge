@@ -369,6 +369,120 @@ final class StampInkBonusTests: XCTestCase {
         XCTAssertEqual(runner.hitbox.minY, chunk.frame.maxY, accuracy: 0.01)
     }
 
+    func testPreviewClearsDuringFlightAndNeverCoversTheRoad() throws {
+        let stamp = try XCTUnwrap(findStamp(city: .beijing) { _ in true })
+        let chunk = try XCTUnwrap(legChunk(stamp))
+        let route = try XCTUnwrap(chunk.splitRoute)
+        let right = chunk.frame.midX - 260
+        func update(cameraY: CGFloat, flying: Bool = false) {
+            route.previewStamp(playerX: right - 360, speed: 690, right: right, cameraY: cameraY,
+                               chunks: [chunk], flying: flying)
+        }
+        let floor = chunk.frame.maxY
+        update(cameraY: floor + 18)
+        let preview = try XCTUnwrap(route.stampPreview)
+        XCTAssertFalse(preview.isHidden)
+        XCTAssertLessThan(preview.calculateAccumulatedFrame().maxY, floor)
+        update(cameraY: floor + 80)
+        XCTAssertFalse(preview.isHidden)
+        XCTAssertGreaterThan(preview.calculateAccumulatedFrame().minY, route.deck.maxY)
+        update(cameraY: floor + 18, flying: true)
+        XCTAssertTrue(preview.isHidden)
+    }
+
+    func testStampPreviewFromLiveGenerationToJump() throws {
+        for speed: CGFloat in [690, 1000] {
+            for fps in [30, 60] {
+                try measurePreview(speed: speed, fps: fps)
+            }
+        }
+    }
+
+    func testSprintPreviewJumpPointLandsOnDeck() {
+        for speed: CGFloat in [690, 1000] {
+            let runner = PlayerController(startPosition: CGPoint(x: 0, y: 129))
+            let runway = CGRect(x: -40, y: 0, width: 500000, height: 120)
+            // Build up speed on a flat runway before enabling endless pacing.
+            for _ in 0..<9000 where runner.velocity.x < speed {
+                runner.advance(dt: 0.05, input: PlayerInput(), solidRects: [runway], isNearTakeoffEdge: false)
+            }
+            XCTAssertEqual(runner.velocity.x, speed, accuracy: 1)
+            runner.endlessPacingEnabled = true
+            let root = SKNode()
+            let roof = CGRect(x: runner.position.x - speed * 0.04, y: 0, width: speed * 1.16, height: 120)
+            let route = SplitRoute(kind: .stamp, roof: roof, id: 1, root: root)
+            var landed = false
+            for frame in 0..<60 {
+                let lead = roof.midX - runner.position.x
+                if lead < 300 { _ = route.advancePress(dt: dt, lead: lead, speed: speed) }
+                runner.splitRoute = route.isOpen ? route : nil
+                runner.advance(dt: dt, input: PlayerInput(jumpHeld: frame < 6, jumpJustPressed: frame == 0),
+                               solidRects: [roof], isNearTakeoffEdge: false)
+                if runner.isOnFloor && abs(runner.hitbox.minY - route.deck.maxY) < 0.1 {
+                    landed = true
+                    break
+                }
+            }
+            XCTAssertTrue(landed, "Upper route should accept the measured jump at \(speed)")
+        }
+    }
+
+    private func measurePreview(speed: CGFloat, fps: Int) throws {
+        let world = SKNode(), foreground = SKNode()
+        let scene = SKScene(size: CGSize(width: 1024, height: 768))
+        let camera = SKCameraNode()
+        scene.addChild(world)
+        scene.addChild(foreground)
+        scene.addChild(camera)
+        scene.camera = camera
+        let theme = GameTheme.day.palette
+        let builder = LevelBuilder(worldLayer: world, foregroundLayer: foreground, theme: theme)
+        builder.stampInkEnabled = true
+        builder.reset(theme: theme, seed: 1, modifiers: .combine(city: .beijing, theme: .day), mode: .endless)
+        let viewport = ViewportCamera.logicalSize(forViewSize: scene.size)
+        let zoom = ViewportCamera.targetZoom(velocityX: speed, isFlying: false, dashZoomPunch: 0)
+        let dt = 1.0 / Double(fps)
+        var x: CGFloat = 0
+        var firstRead: CGFloat?
+        let halfWidth = viewport.width * zoom / 2
+        camera.position.x = ViewportCamera.targetCameraX(playerX: x, viewportWidth: viewport.width, safeLeftInset: 0)
+        while x < 50000 {
+            x += speed * CGFloat(dt)
+            let floor = builder.chunks.first { $0.frame.maxX >= x }?.frame.maxY ?? 120
+            let y = floor + 9
+            let events = builder.update(dt: dt, playerPosition: CGPoint(x: x, y: y), playerVelocityX: speed,
+                                        isPlayerDashing: false, cameraLeftX: camera.position.x - halfWidth,
+                                        cameraRightX: camera.position.x + halfWidth)
+            camera.position.x = ViewportCamera.targetCameraX(playerX: x, viewportWidth: viewport.width, safeLeftInset: 0)
+            let target = ViewportCamera.targetCameraY(playerY: y, isOnFloor: true, velocityX: speed)
+            camera.position.y += (target - camera.position.y) * CGFloat(dt) * 7.5
+            guard let chunk = builder.chunks.first(where: { $0.splitRoute?.kind == .stamp }),
+                  let route = chunk.splitRoute, let leg = chunk.legState else { continue }
+            XCTAssertFalse(events.contains(.giantLegCrushedPlayer))
+            if let sign = route.stampPreview, !sign.isHidden {
+                let bounds = sign.calculateAccumulatedFrame()
+                XCTAssertGreaterThan(bounds.minX, camera.position.x)
+                XCTAssertLessThan(bounds.maxX, camera.position.x + halfWidth)
+                XCTAssertGreaterThan(bounds.minY, camera.position.y - 116)
+                XCTAssertLessThan(bounds.maxY, camera.position.y + 105)
+                XCTAssertEqual(sign.children.compactMap { ($0 as? SKSpriteNode)?.texture }.count, 3)
+                XCTAssertFalse((sign.children + route.sign.children + route.approach.children).contains { $0 is SKLabelNode })
+                XCTAssertTrue(leg.legBottomNode.isHidden)
+                if firstRead == nil { firstRead = x }
+            }
+            if !leg.legBottomNode.isHidden {
+                XCTAssertEqual(route.stampPreview?.isHidden, true)
+                let start = try XCTUnwrap(firstRead)
+                let jump = leg.anchorX - speed * 0.54
+                let seconds = (jump - start) / speed
+                print("STAMP PREVIEW 4:3", speed, fps, "to jump", seconds, "to slide", (leg.anchorX + 30 - start) / speed)
+                XCTAssertGreaterThanOrEqual(seconds, 0.65)
+                return
+            }
+        }
+        XCTFail("No generated stamp")
+    }
+
     func testRenderedStampTimelineAndRecycling() throws {
         for size in [CGSize(width: 1024, height: 768), CGSize(width: 667, height: 375), CGSize(width: 932, height: 430)] {
             for speed: CGFloat in [150, 410, 690, 1000] {
@@ -431,6 +545,9 @@ final class StampInkBonusTests: XCTestCase {
             }
         }
         print("STAMP", Int(size.width), Int(speed), "60Hz frames warning/fall/contact/rise/raised to center", frames)
+        if speed == 150 || (size.width == 932 && speed == 410) {
+            XCTAssertNil(route.stampPreview, "Ample natural preview needs no extra sign")
+        }
         XCTAssertEqual(stomps, 1)
         XCTAssertEqual(lifts, 1)
         XCTAssertGreaterThanOrEqual(frames.reduce(0, +), 18, "Full face visible for at least 0.30 s even at top speed")

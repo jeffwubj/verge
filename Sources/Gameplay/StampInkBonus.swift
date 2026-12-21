@@ -134,9 +134,7 @@ enum StampInkVisualBuilder {
                 }
             }
         }
-        let texture = SKTexture(image: canvas.image() ?? UIImage())
-        texture.filteringMode = .nearest
-        return texture
+        return pixelTexture(canvas)
     }()
 
     static func rejectPlate(at point: CGPoint) -> SKSpriteNode {
@@ -145,6 +143,76 @@ enum StampInkVisualBuilder {
         plate.position = point
         plate.zPosition = 1
         return plate
+    }
+
+    private static let dark = RGBA.rgb(15, 24, 43)
+    private static let gold = RGBA.rgb(255, 208, 60)
+    private static let mint = RGBA.rgb(66, 249, 220)
+    private static let red = RGBA.rgb(255, 67, 58)
+
+    // A miniature press with a crossed-out face, matching the red landing zone.
+    private static let pressIcon: SKTexture = {
+        let c = PixelCanvas(width: 22, height: 22)
+        c.fillRect(0, 0, 22, 22, dark)
+        c.fillRect(8, 1, 6, 5, .rgb(178, 193, 205))
+        c.fillRect(4, 5, 14, 3, .rgb(208, 136, 83))
+        c.fillRect(2, 7, 18, 9, red)
+        for x in 0..<7 {
+            c.fillRect(7 + x, 8 + x, 2, 1, .rgb(255, 252, 221))
+            c.fillRect(7 + x, 14 - x, 2, 1, .rgb(255, 252, 221))
+        }
+        c.fillRect(2, 18, 18, 2, red)
+        return pixelTexture(c)
+    }()
+
+    private static func pixelTexture(_ canvas: PixelCanvas) -> SKTexture {
+        let texture = SKTexture(image: canvas.image() ?? UIImage())
+        texture.filteringMode = .nearest
+        return texture
+    }
+
+    // Repeat the same rising coin and descending lightning trails at the fork.
+    private static let upperTrail = trail(upper: true)
+    private static let lowerTrail = trail(upper: false)
+    private static func trail(upper: Bool) -> SKTexture {
+        let c = PixelCanvas(width: 32, height: 11)
+        let color = upper ? gold : mint
+        c.fillRect(0, 0, 32, 11, dark)
+        func row(_ y: Int) -> Int { upper ? y : 9 - y }
+        for i in 0..<3 { c.fillRect(2 + i * 4, row(8 - i), 2, 2, color) }
+        for i in 0..<6 { c.fillRect(13 + i, row(6 - i), 2, 2, color) }
+        c.fillRect(13, row(1), 7, 2, color)
+        c.fillRect(18, upper ? 1 : 4, 2, 6, color)
+        if upper {
+            c.fillCircle(26, 5, 4, gold)
+            c.fillCircle(26, 5, 3, .rgb(181, 100, 17))
+            c.fillRect(26, 3, 1, 5, gold)
+        } else {
+            for i in 0..<5 {
+                c.fillRect(26 - i, i + 1, 3, 1, mint)
+                c.fillRect(27 - i, i + 5, 3, 1, mint)
+            }
+            c.fillRect(22, 5, 8, 1, mint)
+        }
+        return pixelTexture(c)
+    }
+
+    static func addTrails(to node: SKNode, x: CGFloat, upperY: CGFloat, lowerY: CGFloat) {
+        for (texture, y) in [(upperTrail, upperY), (lowerTrail, lowerY)] {
+            let trail = SKSpriteNode(texture: texture, size: CGSize(width: 64, height: 22))
+            trail.position = CGPoint(x: x, y: y)
+            node.addChild(trail)
+        }
+    }
+
+    static func makeAdvanceSign() -> SKNode {
+        let board = SKNode()
+        board.zPosition = 10
+        let icon = SKSpriteNode(texture: pressIcon, size: CGSize(width: 44, height: 44))
+        icon.position.x = -32
+        board.addChild(icon)
+        addTrails(to: board, x: 22, upperY: 11, lowerY: -11)
+        return board
     }
 
     static func makePreview(plan: StampInkBonus.Plan, theme: ThemePalette) -> SKNode {

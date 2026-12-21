@@ -714,10 +714,9 @@ public struct GameHUDView: View {
         return HStack(spacing: 7) {
             ZStack {
                 if flightReady {
-                    // Full charge burns instead of ringing the gauge.
-                    SurgeFlame(now: now, pulse: flightPulse)
-                        .frame(width: 34, height: 40)
-                        .offset(y: -2)
+                    // Full charge is a paper plane lifting off. No ring, and no flame.
+                    SurgeLift(now: now, pulse: flightPulse)
+                        .frame(width: 34, height: 34)
                 } else {
                     if dashReady {
                         Circle()
@@ -818,9 +817,11 @@ public struct GameHUDView: View {
                         .frame(width: 1.2, height: 9)
                         .offset(x: barWidth * 0.5 - 0.6)
                     if flightReady {
-                        SurgeFlame(now: now, pulse: flightPulse)
-                            .frame(width: 12, height: 16)
-                            .offset(x: barWidth - 10, y: -4)
+                        Image(systemName: "paperplane.fill")
+                            .font(.system(size: 9, weight: .black))
+                            .foregroundStyle(Self.flightGold)
+                            .rotationEffect(.degrees(-18))
+                            .offset(x: barWidth - 8, y: -1 - CGFloat(flightPulse) * 2)
                     }
                 }
                 .frame(width: barWidth, height: 9)
@@ -831,53 +832,23 @@ public struct GameHUDView: View {
         .opacity(dashReady || flightReady ? 1.0 : 0.92)
     }
 
-    /// Rising flame used when the surge bar is full. No ring.
-    private struct SurgeFlame: View {
+    /// Full-charge cue: a gold paper plane that lifts, matching the swipe-up flight.
+    private struct SurgeLift: View {
         let now: TimeInterval
         let pulse: Double
 
         var body: some View {
-            ZStack(alignment: .bottom) {
-                flame(width: 1.0, height: 1.0, color: Color(red: 0.95, green: 0.28, blue: 0.05), sway: 0)
-                flame(width: 0.72, height: 0.78, color: Color(red: 1.0, green: 0.55, blue: 0.08), sway: 1.7)
-                flame(width: 0.38, height: 0.48, color: Color(red: 1.0, green: 0.92, blue: 0.45), sway: 3.1)
+            let lift = CGFloat(sin(now * 3.2)) * 1.6
+            ZStack {
+                Capsule()
+                    .fill(GameHUDView.flightGold.opacity(0.22 + 0.12 * pulse))
+                    .frame(width: 28, height: 28)
+                Image(systemName: "paperplane.fill")
+                    .font(.system(size: 16, weight: .black))
+                    .foregroundStyle(GameHUDView.flightGold)
+                    .rotationEffect(.degrees(-16))
+                    .offset(y: -lift)
             }
-            .shadow(color: Color(red: 1.0, green: 0.45, blue: 0.05).opacity(0.55 + 0.25 * pulse), radius: 5)
-        }
-
-        private func flame(width: CGFloat, height: CGFloat, color: Color, sway: Double) -> some View {
-            let flicker = 0.86 + 0.14 * sin(now * 11 + sway)
-            let lean = CGFloat(sin(now * 7 + sway)) * 1.4
-            return FlameShape()
-                .fill(color)
-                .frame(width: 22 * width, height: 34 * height * flicker)
-                .offset(x: lean)
-        }
-    }
-
-    private struct FlameShape: Shape {
-        func path(in rect: CGRect) -> Path {
-            var path = Path()
-            let mid = rect.midX
-            path.move(to: CGPoint(x: mid, y: rect.minY))
-            path.addQuadCurve(
-                to: CGPoint(x: rect.maxX, y: rect.maxY * 0.72),
-                control: CGPoint(x: rect.maxX, y: rect.minY + rect.height * 0.38)
-            )
-            path.addQuadCurve(
-                to: CGPoint(x: mid, y: rect.maxY),
-                control: CGPoint(x: rect.maxX, y: rect.maxY)
-            )
-            path.addQuadCurve(
-                to: CGPoint(x: rect.minX, y: rect.maxY * 0.72),
-                control: CGPoint(x: rect.minX, y: rect.maxY)
-            )
-            path.addQuadCurve(
-                to: CGPoint(x: mid, y: rect.minY),
-                control: CGPoint(x: rect.minX, y: rect.minY + rect.height * 0.38)
-            )
-            path.closeSubpath()
-            return path
         }
     }
 

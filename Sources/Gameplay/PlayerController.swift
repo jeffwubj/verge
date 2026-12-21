@@ -500,9 +500,12 @@ public final class PlayerController {
                         position.y = rect.maxY + size.height * 0.5
                         velocity.y = max(velocity.y, 0)
                     } else if stepHeight > 0 {
-                        // Side wall impact: emergency climb clear of the wall + brief time penalty.
-                        position.y = rect.maxY + size.height * 0.5
-                        velocity.y = max(velocity.y, 175)
+                        // Stay on the near face and climb. Snapping onto the roof teleported
+                        // the runner up a tall wall in one frame. Flight does not end, and
+                        // the runner does not die; the bump costs a slice of flight time.
+                        let clearX = rect.minX - size.width * 0.5 - 0.5
+                        position.x = min(position.x, clearX)
+                        velocity.y = max(velocity.y, GameConfig.flightClimbSpeed)
                         wallHitThisStep = true
                     }
                 }

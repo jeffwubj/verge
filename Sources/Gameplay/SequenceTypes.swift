@@ -213,6 +213,7 @@ public final class SequenceChunk {
     public var solidRects: [CGRect]
     public let isCrane: Bool
     public var obstacles: [ObstacleInstance]
+    public var collectibles: [RoofCollectible]
     public var windows: [WindowPane]
     public var takeoffEdge: TakeoffEdge
     public var doves: [DoveActor]
@@ -241,6 +242,7 @@ public final class SequenceChunk {
         solidRects: [CGRect],
         isCrane: Bool = false,
         obstacles: [ObstacleInstance] = [],
+        collectibles: [RoofCollectible] = [],
         windows: [WindowPane] = [],
         takeoffEdge: TakeoffEdge,
         doves: [DoveActor] = [],
@@ -263,6 +265,7 @@ public final class SequenceChunk {
         self.baseSolidRects = solidRects
         self.isCrane = isCrane
         self.obstacles = obstacles
+        self.collectibles = collectibles
         self.windows = windows
         self.takeoffEdge = takeoffEdge
         self.baseTakeoffEdge = takeoffEdge
@@ -289,6 +292,9 @@ public final class SequenceChunk {
         takeoffEdge.y = baseTakeoffEdge.y + offsetY
         for i in obstacles.indices where !obstacles[i].triggered {
             obstacles[i].rect = obstacles[i].localRect.offsetBy(dx: 0, dy: offsetY)
+        }
+        for i in collectibles.indices where !collectibles[i].collected {
+            collectibles[i].worldRect = collectibles[i].worldRect.offsetBy(dx: 0, dy: offsetY)
         }
     }
 }

@@ -152,6 +152,8 @@ public final class GameScene: SKScene {
     /// Endless-mode boss return-to-sender parry for the encounter in flight.
     private let bossParry = BossParryEncounter()
     private var lastTrainTicketNodes: [SKSpriteNode] = []
+    /// Optional rooftop pigeon reward arcs; endless runs only.
+    private let rooftopPigeonGuide = RooftopPigeonGuide()
     private var lastDistanceMeters = 0
     /// Dollars already paid for distance this run. $1 is awarded every `salaryMetersPerDollar`.
     private var paidDistanceSalary = 0
@@ -421,6 +423,7 @@ public final class GameScene: SKScene {
         removeLastTrainTickets()
         bossParry.reset()
         clearCraneRails()
+        rooftopPigeonGuide.clear()
         hud.phase = .menu
         hud.clearCallout()
         hud.hideCoachCue()
@@ -643,6 +646,7 @@ public final class GameScene: SKScene {
         lastTrainEvent.reset()
         bossParry.reset()
         clearCraneRails()
+        rooftopPigeonGuide.clear()
         flightPickupSpawnTimer = 0
         flightPickupIndex = 0
         #if DEBUG
@@ -679,6 +683,7 @@ public final class GameScene: SKScene {
         spotlightOverlay.alpha = activeModifiers.isSpotlightNight ? Self.nightSpotlightAlpha : 0.0
         levelBuilder.stampInkEnabled = !hud.runMode.isDaily
         levelBuilder.reset(theme: palette, seed: telemetryRunSeed, modifiers: activeModifiers, mode: hud.runMode.isDaily ? .legacy : .endless)
+        rooftopPigeonGuide.reset(seed: telemetryRunSeed, endless: !hud.runMode.isDaily, worldLayer: worldLayer)
         hud.missions.startNewRun()
         missionToastTimer = 0
         lastMissionUpdateDistance = 0
@@ -984,6 +989,7 @@ public final class GameScene: SKScene {
             evaluateObstacles()
             updateFlightPickups(dt: dt)
             updateLastTrainEvent(dt: dt)
+            updateRooftopPigeonGuide(dt: dt, cameraLeftX: camLeft)
         }
         // Runs after death too, so a slide broken by a fall resolves instead of hanging.
         updateCraneRails()
@@ -1310,6 +1316,7 @@ public final class GameScene: SKScene {
                 lastTrainEvent.cancel()
                 removeLastTrainTickets()
                 updateCraneRails()
+                rooftopPigeonGuide.dismiss()
                 highlights.noteDeath(cause: HighlightDeathCause(rawValue: reason.rawValue) ?? .wall)
                 clearInputs()
                 if reason == .wall {
@@ -1844,6 +1851,40 @@ public final class GameScene: SKScene {
             }
         }
         flightPickupNodes = remaining
+    }
+
+    // MARK: - Rooftop pigeon reward arcs (optional, endless only)
+
+    private func updateRooftopPigeonGuide(dt: TimeInterval, cameraLeftX: CGFloat) {
+        guard rooftopPigeonGuide.isEnabled else { return }
+        let trainBusy = lastTrainEvent.state == .warning || lastTrainEvent.state == .collecting
+        let frame = RooftopPigeonFrame(
+            dt: dt,
+            playerRect: controller.hitbox,
+            playerX: controller.position.x,
+            playerSpeed: controller.velocity.x,
+            isPlayerOnFloor: controller.isOnFloor,
+            distanceMeters: controller.distanceMeters,
+            chunks: levelBuilder.chunks.map { PigeonChunkSnapshot(chunk: $0) },
+            attentionBusy: hud.coachCue != nil || hud.districtBanner != nil || trainBusy || controller.isFlying,
+            cameraLeftX: cameraLeftX
+        )
+        for event in rooftopPigeonGuide.update(frame) {
+            switch event {
+            case .flockAppeared:
+                break
+            case .flockFlushed:
+                audio.playFlap()
+            case .pickupCollected(let value, let at):
+                let scaled = max(1, Int((Double(value) * activeModifiers.salaryMultiplier).rounded()))
+                score += scaled
+                hud.addScorePopup(scaled, multiplier: max(1, combo))
+                hud.triggerCallout(L10n.salaryGainText(scaled), kind: .perfect)
+                audio.playPerfect()
+                lightHaptic.impactOccurred()
+                playerNode.spawnDustPuff(at: at, count: 5, in: foregroundLayer, color: UIColor(red: 1.0, green: 0.88, blue: 0.34, alpha: 1.0))
+            }
+        }
     }
 
     // MARK: - Last-train event (optional, once per run)

@@ -1304,7 +1304,7 @@ public final class GameScene: SKScene {
                 mediumHaptic.impactOccurred()
 
             case .bossTelegraph:
-                hud.triggerCallout("BOSS LOCK", kind: .warning)
+                hud.triggerCallout(L10n.bossLockWarning, kind: .warning)
                 audio.playBombLaunch()
                 quake(0.025)
             case .bossProjectileLaunched:
@@ -1313,10 +1313,17 @@ public final class GameScene: SKScene {
                 audio.playBombExplode()
                 playerNode.spawnDustPuff(at: at, count: 12, in: foregroundLayer, color: .red)
             case .bossProjectileHit:
-                let events = controller.kill(reason: .bossProjectile)
-                handlePlayerEvents(events)
-                audio.playBombHit()
-                quake(0.09)
+                if controller.smashBombIfInvulnerable() {
+                    awardBonus(GameConfig.bombSmashPay * max(1, combo))
+                    handlePlayerEvents([.smashedObstacle])
+                    audio.playDash()
+                    quake(0.045)
+                } else {
+                    let events = controller.kill(reason: .bossProjectile)
+                    handlePlayerEvents(events)
+                    audio.playBombHit()
+                    quake(0.09)
+                }
 
             case .giantLegCrushedPlayer:
                 if controller.smashBombIfInvulnerable() {

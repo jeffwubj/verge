@@ -746,6 +746,14 @@ public enum L10n {
 
     // MARK: - Epitaphs
 
+    public static var bossLockWarning: String {
+        pick(zh: "老板锁定了你", ja: "部長に狙われた", ko: "상사가 당신을 조준합니다", en: "BOSS LOCK", fr: "LE PATRON VOUS VISE", es: "EL JEFE TE APUNTA")
+    }
+
+    public static var epitaphBossFlavor: String {
+        pick(zh: "下班路上还躲不过老板的电脑", ja: "帰り道でも部長のPCから逃げられなかった", ko: "퇴근길에도 상사의 컴퓨터를 피하지 못했다", en: "The boss's computer followed you home", fr: "L'ordinateur du patron vous a rattrapé", es: "El ordenador del jefe te alcanzó")
+    }
+
     public static var epitaphBombTitle: String {
         pick(zh: "老板笔记本命中", ja: "部長のノートPCが命中", ko: "부장의 노트북에 명중", en: "Hit by the Boss's Laptop", fr: "Touché par l'ordinateur du patron", es: "Alcanzado por el portátil del jefe")
     }

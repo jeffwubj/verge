@@ -69,6 +69,7 @@ public final class LevelBuilder {
     private var lastPassedType: SequenceType = .hallway
     private var currentType: SequenceType = .hallway
     private var playerWasOnCrane: Bool = false
+    private var nextBossWorldX: CGFloat = 16_000
     private var patternDirector = PatternDirector()
 
     private let setPiecePool: [SequenceType] = [.hallway, .collapse, .bomb, .crane, .billboard, .leg, .boss]
@@ -125,6 +126,7 @@ public final class LevelBuilder {
         lastPassedType = .hallway
         currentType = .hallway
         playerWasOnCrane = false
+        nextBossWorldX = 16_000
 
         // Launch hallway (curIndex == 0)
         spawnNextChunk(referenceVelocityX: GameConfig.initialVelocityX)
@@ -165,6 +167,15 @@ public final class LevelBuilder {
             chunk.edgeGlowNode?.fillColor = theme.accent.withAlphaComponent(0.34)
             for obstacle in chunk.obstacles {
                 ObstacleNodeBuilder.applyTheme(to: obstacle, theme: theme)
+            }
+            if let boss = chunk.bossState {
+                BossVisualBuilders.applyTheme(
+                    theme,
+                    style: modifiers.city.bossStyle,
+                    bossNode: boss.bossNode,
+                    projectileNode: boss.projectileNode,
+                    tintable: chunk.tintableSprites
+                )
             }
         }
     }
@@ -424,18 +435,64 @@ public final class LevelBuilder {
             if var boss = chunk.bossState {
                 switch boss.phase {
                 case .waiting:
-                    if playerPosition.x > chunk.frame.minX - 500 { boss.phase = .telegraphing; boss.telegraphTimer = 0; events.append(.bossTelegraph) }
+                    if playerPosition.x > chunk.frame.minX - 500 {
+                        boss.phase = .telegraphing
+                        boss.telegraphTimer = 0
+                        BossVisualBuilders.showTelegraph(on: boss.bossNode, style: modifiers.city.bossStyle, theme: theme)
+                        events.append(.bossTelegraph)
+                    }
                 case .telegraphing:
                     boss.telegraphTimer += clampedDT
                     if boss.telegraphTimer >= 0.65 {
-                        boss.target = playerPosition; boss.projectilePosition = CGPoint(x: boss.bossNode.position.x, y: boss.bossNode.position.y - 60); boss.previousProjectilePosition = boss.projectilePosition
-                        let dx = boss.target.x - boss.projectilePosition.x, dy = boss.target.y - boss.projectilePosition.y; let len = max(1, hypot(dx,dy)); boss.velocity = CGVector(dx: dx / len * 900, dy: dy / len * 900)
-                        boss.projectileNode.position = boss.projectilePosition; boss.projectileNode.isHidden = false; boss.phase = .launched; events.append(.bossProjectileLaunched)
+                        boss.target = playerPosition
+                        boss.projectilePosition = CGPoint(
+                            x: boss.bossNode.position.x + BossVisualMetrics.handOffset.x,
+                            y: boss.bossNode.position.y + BossVisualMetrics.handOffset.y
+                        )
+                        boss.previousProjectilePosition = boss.projectilePosition
+                        let dx = boss.target.x - boss.projectilePosition.x
+                        let flightTime = max(0.42, min(0.82, abs(dx) / 760.0))
+                        let gravity: CGFloat = -900
+                        let vx = dx / flightTime
+                        let vy = (boss.target.y - boss.projectilePosition.y - 0.5 * gravity * flightTime * flightTime) / flightTime
+                        boss.velocity = CGVector(dx: vx, dy: vy)
+                        boss.projectileNode.position = boss.projectilePosition
+                        BossVisualBuilders.playThrow(
+                            bossNode: boss.bossNode,
+                            projectileNode: boss.projectileNode,
+                            style: modifiers.city.bossStyle,
+                            theme: theme
+                        )
+                        boss.phase = .launched
+                        events.append(.bossProjectileLaunched)
                     }
                 case .launched:
-                    boss.previousProjectilePosition = boss.projectilePosition; boss.projectilePosition.x += boss.velocity.dx * CGFloat(clampedDT); boss.projectilePosition.y += boss.velocity.dy * CGFloat(clampedDT); boss.projectileNode.position = boss.projectilePosition
-                    let swept = CGRect(x: min(boss.previousProjectilePosition.x, boss.projectilePosition.x)-10, y: min(boss.previousProjectilePosition.y, boss.projectilePosition.y)-10, width: abs(boss.velocity.dx * CGFloat(clampedDT))+20, height: abs(boss.velocity.dy * CGFloat(clampedDT))+20)
-                    if playerRect.intersects(swept) { boss.phase = .resolved; boss.projectileNode.isHidden = true; events.append(.bossProjectileHit) } else if boss.projectilePosition.x > playerPosition.x + 260 { boss.phase = .resolved; boss.projectileNode.isHidden = true; events.append(.bossProjectileMissed(at: boss.projectilePosition)) }
+                    boss.previousProjectilePosition = boss.projectilePosition
+                    boss.velocity.dy += -900 * CGFloat(clampedDT)
+                    boss.projectilePosition.x += boss.velocity.dx * CGFloat(clampedDT)
+                    boss.projectilePosition.y += boss.velocity.dy * CGFloat(clampedDT)
+                    boss.projectileNode.position = boss.projectilePosition
+                    let halfW = boss.hitRect.width * 0.5
+                    let halfH = boss.hitRect.height * 0.5
+                    let swept = CGRect(
+                        x: min(boss.previousProjectilePosition.x, boss.projectilePosition.x) - halfW,
+                        y: min(boss.previousProjectilePosition.y, boss.projectilePosition.y) - halfH,
+                        width: abs(boss.projectilePosition.x - boss.previousProjectilePosition.x) + halfW * 2,
+                        height: abs(boss.projectilePosition.y - boss.previousProjectilePosition.y) + halfH * 2
+                    )
+                    let passedTarget = (boss.velocity.dx < 0 && boss.projectilePosition.x < boss.target.x - 24) ||
+                        (boss.velocity.dx >= 0 && boss.projectilePosition.x > boss.target.x + 24)
+                    if playerRect.intersects(swept) {
+                        boss.phase = .resolved
+                        BossVisualBuilders.playImpact(at: boss.projectilePosition, in: foregroundLayer, style: modifiers.city.bossStyle, theme: theme, hit: true)
+                        BossVisualBuilders.settleProjectile(boss.projectileNode)
+                        events.append(.bossProjectileHit)
+                    } else if passedTarget || boss.projectilePosition.y < GameConfig.abyssY - 40 {
+                        boss.phase = .resolved
+                        BossVisualBuilders.playImpact(at: boss.projectilePosition, in: foregroundLayer, style: modifiers.city.bossStyle, theme: theme, hit: false)
+                        BossVisualBuilders.settleProjectile(boss.projectileNode)
+                        events.append(.bossProjectileMissed(at: boss.projectilePosition))
+                    }
                 case .resolved: break
                 }
                 chunk.bossState = boss
@@ -598,6 +655,9 @@ public final class LevelBuilder {
         if key == "bomb" {
             title = L10n.epitaphBombTitle
             flavor = L10n.epitaphBombFlavor
+        } else if key == "bossprojectile" {
+            title = L10n.epitaphBombTitle
+            flavor = L10n.epitaphBossFlavor
         } else if key == "wall" {
             switch seqType {
             case .hallway:
@@ -619,8 +679,8 @@ public final class LevelBuilder {
                 title = L10n.epitaphStampTitle
                 flavor = L10n.epitaphStampFlavor
             case .boss:
-                title = L10n.epitaphWallTitle
-                flavor = "The boss had the last word"
+                title = L10n.epitaphBombTitle
+                flavor = L10n.epitaphBossFlavor
             case .roof:
                 title = L10n.epitaphWallTitle
                 flavor = L10n.epitaphWallFlavor
@@ -744,7 +804,11 @@ public final class LevelBuilder {
             }
         }
 
-        if originX >= 16000, !chunks.contains(where: { $0.type == .boss }) { seqType = .boss; width = max(width, 900) }
+        if originX >= nextBossWorldX {
+            seqType = .boss
+            width = max(width, 900)
+            nextBossWorldX = originX + 14_000
+        }
 
         // Snap crane & billboard widths to 32pt tile grid.
         var billboardPanelHeight: CGFloat = 0
@@ -877,11 +941,27 @@ public final class LevelBuilder {
         } else if seqType == .leg {
             legState = makeLegState(for: chunkFrame, into: rootNode, crushableNodes: crushableNodes)
         } else if seqType == .boss {
-            let boss = SKShapeNode(rectOf: CGSize(width: 70, height: 110), cornerRadius: 8)
-            boss.fillColor = theme.accent; boss.strokeColor = .white; boss.lineWidth = 3
-            boss.position = CGPoint(x: chunkFrame.midX, y: topY + 70); boss.zPosition = 8; rootNode.addChild(boss)
-            let projectile = SKShapeNode(circleOfRadius: 10); projectile.fillColor = .red; projectile.strokeColor = .white; projectile.position = CGPoint(x: boss.position.x, y: boss.position.y - 60); projectile.zPosition = 9; rootNode.addChild(projectile)
-            bossState = BossState(bossNode: boss, projectileNode: projectile, target: .zero, hitRect: CGRect(x: 0, y: 0, width: 20, height: 20))
+            let encounter = BossVisualBuilders.buildBossEncounter(
+                city: modifiers.city,
+                theme: theme,
+                frame: chunkFrame,
+                seed: Int(truncatingIfNeeded: currentSeed &+ UInt64(curIndex) &* 7919)
+            )
+            rootNode.addChild(encounter.dressingNode)
+            rootNode.addChild(encounter.bossNode)
+            rootNode.addChild(encounter.projectileNode)
+            tintableSprites.append(contentsOf: encounter.tintableSprites)
+            bossState = BossState(
+                bossNode: encounter.bossNode,
+                projectileNode: encounter.projectileNode,
+                target: .zero,
+                hitRect: CGRect(
+                    x: -BossVisualMetrics.projectileHitSize.width * 0.5,
+                    y: -BossVisualMetrics.projectileHitSize.height * 0.5,
+                    width: BossVisualMetrics.projectileHitSize.width,
+                    height: BossVisualMetrics.projectileHitSize.height
+                )
+            )
         }
 
         // Obstacles: classic low obstacles + modded overhead slide bars!
@@ -1070,7 +1150,7 @@ public final class LevelBuilder {
             }
             return rng.bool(chance: 0.70) ? district.primaryStyle : district.secondaryStyle
         }
-        if seqType == .collapse || seqType == .bomb || seqType == .leg {
+        if seqType == .collapse || seqType == .bomb || seqType == .leg || seqType == .boss {
             if district.primaryStyle == .trafficOverpass && seqType == .collapse {
                 return district.secondaryStyle
             }

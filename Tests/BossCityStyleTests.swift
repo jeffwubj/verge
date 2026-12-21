@@ -25,8 +25,9 @@ final class BossCityStyleTests: XCTestCase {
 
     func testCityLooksAreDistinct() {
         let styles = BossCityStyles.all
-        XCTAssertEqual(Set(styles.map(\.outfit.headwear)).count, styles.count, "each city boss wears different headwear")
-        XCTAssertEqual(Set(styles.map(\.projectile.kind)).count, styles.count, "each city boss throws a different device")
+        XCTAssertEqual(Set(styles.map(\.outfit)).count, styles.count, "each city boss has a distinct outfit")
+        XCTAssertEqual(Set(styles.map(\.projectile)).count, styles.count, "each city boss throws a distinct computer")
+        XCTAssertTrue(styles.allSatisfy { [.laptop, .tablet, .monitor, .towerPC].contains($0.projectile.kind) })
         XCTAssertEqual(Set(styles.map(\.dressing.landmark)).count, styles.count, "each city shows a different landmark")
         XCTAssertEqual(Set(styles.map(\.dressing.roofProp)).count, styles.count, "each city places a different roof prop")
         XCTAssertEqual(Set(styles.map(\.effects.ambient)).count, styles.count, "each city has its own ambient effect")
@@ -117,7 +118,7 @@ final class BossCityStyleTests: XCTestCase {
         let projectile = BossVisualBuilders.makeProjectileShapeNode(style: style, theme: palette)
         XCTAssertNotNil(projectile.childNode(withName: BossVisualBuilders.NodeName.projectileSprite))
         XCTAssertNotNil(projectile.childNode(withName: BossVisualBuilders.NodeName.projectileTrail))
-        XCTAssertEqual(projectile.fillColor, .clear, "shape container must not paint over the city sprite")
+        XCTAssertEqual(projectile.fillColor.cgColor.alpha, 0, "shape container must not paint over the city sprite")
 
         let ring = boss.childNode(withName: BossVisualBuilders.NodeName.telegraphRing)
         XCTAssertEqual(ring?.isHidden, true)

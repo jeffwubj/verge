@@ -206,14 +206,14 @@ public struct BossState {
     public enum Phase: Equatable { case waiting, telegraphing, launched, resolved }
     public var phase: Phase
     public let bossNode: SKNode
-    public let projectileNode: SKShapeNode
+    public let projectileNode: SKNode
     public var target: CGPoint
     public var projectilePosition: CGPoint
     public var velocity: CGVector
     public var telegraphTimer: TimeInterval
     public var previousProjectilePosition: CGPoint
     public var hitRect: CGRect
-    public init(bossNode: SKNode, projectileNode: SKShapeNode, target: CGPoint, hitRect: CGRect) {
+    public init(bossNode: SKNode, projectileNode: SKNode, target: CGPoint, hitRect: CGRect) {
         self.phase = .waiting; self.bossNode = bossNode; self.projectileNode = projectileNode
         self.target = target; self.projectilePosition = projectileNode.position; self.velocity = .zero
         self.telegraphTimer = 0; self.previousProjectilePosition = projectileNode.position; self.hitRect = hitRect

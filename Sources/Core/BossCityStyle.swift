@@ -352,7 +352,7 @@ public enum BossCityStyles {
                     accent: BossColor(0x2E62B2), skin: skin, hair: hairDark
                 ),
                 projectile: BossProjectileStyle(
-                    kind: .smartphone, shell: BossColor(0x1A1C22), shellShadow: BossColor(0x0B0C10),
+                    kind: .laptop, shell: BossColor(0x1A1C22), shellShadow: BossColor(0x0B0C10),
                     screen: BossColor(0xFF5C8A), glyph: BossColor(0xFFFFFF), assetName: "boss-projectile"
                 ),
                 dressing: BossSceneDressing(
@@ -378,7 +378,7 @@ public enum BossCityStyles {
                     accent: BossColor(0x8C2F39), skin: skin, hair: hairGrey
                 ),
                 projectile: BossProjectileStyle(
-                    kind: .keyboard, shell: BossColor(0x3A3D45), shellShadow: BossColor(0x22242A),
+                    kind: .laptop, shell: BossColor(0x3A3D45), shellShadow: BossColor(0x22242A),
                     screen: BossColor(0x5B7B9A), glyph: BossColor(0xE6EAF0), assetName: "boss-projectile"
                 ),
                 dressing: BossSceneDressing(
@@ -404,7 +404,7 @@ public enum BossCityStyles {
                     accent: BossColor(0x2FD3B2), skin: skinTan, hair: hairDark
                 ),
                 projectile: BossProjectileStyle(
-                    kind: .calculator, shell: BossColor(0x2E3A45), shellShadow: BossColor(0x1A222A),
+                    kind: .tablet, shell: BossColor(0x2E3A45), shellShadow: BossColor(0x1A222A),
                     screen: BossColor(0x9BE8C8), glyph: BossColor(0x1A222A), assetName: "boss-projectile"
                 ),
                 dressing: BossSceneDressing(
@@ -456,7 +456,7 @@ public enum BossCityStyles {
                     accent: BossColor(0x00D4FF), skin: skin, hair: hairDark
                 ),
                 projectile: BossProjectileStyle(
-                    kind: .cashRegister, shell: BossColor(0x8A8F98), shellShadow: BossColor(0x555A62),
+                    kind: .laptop, shell: BossColor(0x8A8F98), shellShadow: BossColor(0x555A62),
                     screen: BossColor(0x00D4FF), glyph: BossColor(0x0A1A24), assetName: "boss-projectile"
                 ),
                 dressing: BossSceneDressing(
@@ -482,7 +482,7 @@ public enum BossCityStyles {
                     accent: BossColor(0xFF4757), skin: skinTan, hair: hairDark
                 ),
                 projectile: BossProjectileStyle(
-                    kind: .abacus, shell: BossColor(0x6E3F22), shellShadow: BossColor(0x452614),
+                    kind: .laptop, shell: BossColor(0x6E3F22), shellShadow: BossColor(0x452614),
                     screen: BossColor(0xFF4757), glyph: BossColor(0xF6E2B8), assetName: "boss-projectile"
                 ),
                 dressing: BossSceneDressing(

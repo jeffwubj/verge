@@ -411,6 +411,11 @@ public enum L10n {
         pick(zh: "滑铲!", ja: "スライディング!", ko: "슬라이딩!", en: "SLIDE!", fr: "GLISSADE !", es: "¡DESLIZADO!")
     }
 
+    /// Endless-only wet ink left after a REJECT stamp. Missing it is not a failure.
+    public static var calloutStampInk: String {
+        pick(zh: "湿墨回能", ja: "ウェットインク", ko: "젖은 잉크", en: "WET INK", fr: "ENCRE FRAÎCHE", es: "TINTA FRESCA")
+    }
+
     // MARK: - Outfit Shed Callouts
 
     public static var shedBriefcase: String {

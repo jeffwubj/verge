@@ -668,6 +668,7 @@ public final class GameScene: SKScene {
         weather?.windFactor = 0
         spotlightOverlay.isHidden = !activeModifiers.isSpotlightNight
         spotlightOverlay.alpha = activeModifiers.isSpotlightNight ? Self.nightSpotlightAlpha : 0.0
+        levelBuilder.stampInkEnabled = !hud.runMode.isDaily
         levelBuilder.reset(theme: palette, seed: telemetryRunSeed, modifiers: activeModifiers)
         hud.missions.startNewRun()
         missionToastTimer = 0
@@ -715,6 +716,7 @@ public final class GameScene: SKScene {
         foregroundLayer.removeAllChildren()
         let palette = hud.selectedTheme.palette
         activeModifiers = RunModifiers.combine(city: hud.selectedCity, theme: hud.selectedTheme)
+        levelBuilder.stampInkEnabled = !hud.runMode.isDaily
         levelBuilder.reset(theme: palette, seed: hud.runMode.makeSeed(), modifiers: activeModifiers)
         spotlightOverlay.isHidden = !activeModifiers.isSpotlightNight
         spotlightOverlay.alpha = activeModifiers.isSpotlightNight ? Self.nightSpotlightAlpha : 0.0
@@ -958,6 +960,7 @@ public final class GameScene: SKScene {
             playerPosition: controller.position,
             playerVelocityX: controller.velocity.x,
             isPlayerDashing: controller.isDashing,
+            isPlayerSliding: controller.isSliding,
             cameraLeftX: camLeft,
             cameraRightX: camRight
         )
@@ -1382,6 +1385,16 @@ public final class GameScene: SKScene {
 
             case .edgePassed:
                 break
+
+            case .stampInkCollected(let at):
+                // Endless-only wet ink. Energy only: no speed change, no compulsory follow-up.
+                guard !hud.runMode.isDaily else { break }
+                controller.addEnergy(StampInkBonus.energyGain * activeModifiers.energyGainScale)
+                hud.triggerCallout(L10n.calloutStampInk, kind: .slide)
+                audio.playSlide()
+                lightHaptic.impactOccurred()
+                playerNode.spawnDustPuff(at: at, count: 6, in: foregroundLayer, color: UIColor(red: 0.72, green: 0.16, blue: 0.18, alpha: 1))
+                pushHUDStats(force: true)
 
             case .collectibleCollected(let value, let at):
                 let scaled = max(1, Int((Double(value) * activeModifiers.salaryMultiplier).rounded()))

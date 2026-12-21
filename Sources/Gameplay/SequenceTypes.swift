@@ -176,6 +176,9 @@ public struct LegState {
     public var crushableNodes: [SKNode]
     /// Set once the stamp has caught the runner, so the crush only fires a single time.
     public var crushedPlayer: Bool
+    /// Optional wet-ink reward. Nil on daily runs and whenever the stamp roof is armed
+    /// with the original lethal-after-landing behavior.
+    var ink: StampInkState?
 
     public init(
         phase: Phase = .waiting,
@@ -197,6 +200,7 @@ public struct LegState {
         self.preSoundPlayed = preSoundPlayed
         self.crushableNodes = crushableNodes
         self.crushedPlayer = crushedPlayer
+        self.ink = nil
     }
 }
 

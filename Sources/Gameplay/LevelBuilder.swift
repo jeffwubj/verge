@@ -28,6 +28,8 @@ public final class LevelBuilder {
         case enteredCrane(Bool)
         case edgePassed
         case collectibleCollected(value: Int, at: CGPoint)
+        /// Endless-only: the runner slid or dashed through a cleared stamp's wet ink.
+        case stampInkCollected(at: CGPoint)
     }
 
     // MARK: - Public State
@@ -36,6 +38,10 @@ public final class LevelBuilder {
     public private(set) var theme: ThemePalette
     public private(set) var currentSeed: UInt64
     public private(set) var modifiers: RunModifiers = RunModifiers(city: .beijing, theme: .day)
+    /// When false, stamps keep the original lethal-after-landing crush and never show wet ink.
+    /// GameScene sets this from the run mode before each reset. Defaults off so daily timing
+    /// and existing stamp tests stay unchanged unless a run explicitly opts in.
+    public var stampInkEnabled = false
 
     private var solidRectsCache: [CGRect] = []
 
@@ -220,6 +226,7 @@ public final class LevelBuilder {
         playerPosition: CGPoint,
         playerVelocityX: CGFloat,
         isPlayerDashing: Bool,
+        isPlayerSliding: Bool = false,
         cameraLeftX: CGFloat,
         cameraRightX: CGFloat
     ) -> [LevelEvent] {
@@ -447,7 +454,9 @@ public final class LevelBuilder {
                     break
                 }
                 // Anyone caught under the stamp face is crushed; the roof edges beside it stay safe.
-                if !leg.crushedPlayer, leg.phase != .waiting {
+                // Endless wet-ink runs lift the crush only after the face has landed and settled.
+                let inkHazardLive = stampInkEnabled && (leg.ink?.phase == .open || leg.ink?.phase == .claimed || leg.ink?.phase == .expired)
+                if !inkHazardLive, !leg.crushedPlayer, leg.phase != .waiting {
                     let faceBottomY = leg.legBottomNode.position.y
                     let crushZone = CGRect(
                         x: leg.anchorX - Self.stampCrushHalfWidth,
@@ -459,6 +468,18 @@ public final class LevelBuilder {
                         leg.crushedPlayer = true
                         events.append(.giantLegCrushedPlayer)
                     }
+                }
+                if stampInkEnabled {
+                    advanceStampInk(
+                        leg: &leg,
+                        chunk: chunk,
+                        dt: clampedDT,
+                        playerRect: playerRect,
+                        playerX: playerPosition.x,
+                        sliding: isPlayerSliding,
+                        dashing: isPlayerDashing,
+                        events: &events
+                    )
                 }
                 // Match original Leg.m parallax drift on upper leg section.
                 let dxFromPlayer = leg.anchorX - playerPosition.x
@@ -1433,7 +1454,7 @@ public final class LevelBuilder {
         legTop.isHidden = true
         root.addChild(legTop)
 
-        return LegState(
+        var leg = LegState(
             phase: .waiting,
             legBottomNode: legBottom,
             legTopNode: legTop,
@@ -1442,6 +1463,83 @@ public final class LevelBuilder {
             velocityY: -1600,
             crushableNodes: crushableNodes
         )
+        if stampInkEnabled {
+            leg.ink = StampInkState()
+        }
+        return leg
+    }
+
+    /// Arms, opens, and resolves the optional wet-ink imprint on a stamp roof.
+    /// The imprint is skipped when the safe span past the stamp is too short, or when the
+    /// runner would already be on top of it by the time the crush lifts.
+    private func advanceStampInk(
+        leg: inout LegState,
+        chunk: SequenceChunk,
+        dt: TimeInterval,
+        playerRect: CGRect,
+        playerX: CGFloat,
+        sliding: Bool,
+        dashing: Bool,
+        events: inout [LevelEvent]
+    ) {
+        guard var ink = leg.ink else { return }
+        defer { leg.ink = ink }
+
+        switch ink.phase {
+        case .waiting:
+            guard leg.phase == .stomped else { return }
+            guard let plan = StampInkBonus.plan(roof: chunk.baseFrame, anchorX: leg.anchorX) else {
+                ink.phase = .expired
+                return
+            }
+            ink.plan = plan
+            ink.phase = .settling
+            ink.settleTimer = 0
+            let preview = StampInkVisualBuilder.makePreview(plan: plan, theme: theme)
+            chunk.rootNode.addChild(preview)
+            ink.previewNode = preview
+
+        case .settling:
+            ink.settleTimer += dt
+            guard ink.settleTimer >= StampInkBonus.settleDuration, let plan = ink.plan else { return }
+            ink.previewNode?.removeFromParent()
+            ink.previewNode = nil
+            // Open only if the runner is still far enough ahead to choose the slide or dash.
+            guard StampInkBonus.isReachable(plan: plan, playerX: playerX, hazardCleared: true) else {
+                ink.phase = .expired
+                return
+            }
+            let imprint = StampInkVisualBuilder.makeImprint(plan: plan, theme: theme)
+            chunk.rootNode.addChild(imprint)
+            ink.imprintNode = imprint
+            ink.phase = .open
+
+        case .open:
+            guard let plan = ink.plan else {
+                ink.phase = .expired
+                return
+            }
+            if StampInkBonus.collects(plan: plan, playerRect: playerRect, sliding: sliding, dashing: dashing) {
+                ink.phase = .claimed
+                if let node = ink.imprintNode {
+                    StampInkVisualBuilder.playClaim(node)
+                }
+                ink.imprintNode = nil
+                events.append(.stampInkCollected(at: CGPoint(x: plan.rect.midX, y: plan.rect.minY + 8)))
+                return
+            }
+            // Passed it, or left the roof, without sliding or dashing. No penalty.
+            if playerRect.minX > plan.rect.maxX || playerX > chunk.baseFrame.maxX + 24 {
+                ink.phase = .expired
+                if let node = ink.imprintNode {
+                    StampInkVisualBuilder.playExpire(node)
+                }
+                ink.imprintNode = nil
+            }
+
+        case .claimed, .expired:
+            break
+        }
     }
 
     /// Spins six office-prop gibs outward from a smashed low obstacle.
@@ -1610,6 +1708,12 @@ public final class LevelBuilder {
     }
 
     private func removeChunkNodes(_ chunk: SequenceChunk) {
+        if let ink = chunk.legState?.ink {
+            ink.previewNode?.removeAllActions()
+            ink.previewNode?.removeFromParent()
+            ink.imprintNode?.removeAllActions()
+            ink.imprintNode?.removeFromParent()
+        }
         chunk.rootNode.removeAllActions()
         chunk.rootNode.removeFromParent()
         for node in chunk.detachedNodes {

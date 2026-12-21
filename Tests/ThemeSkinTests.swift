@@ -22,6 +22,14 @@ final class ThemeSkinTests: XCTestCase {
         XCTAssertFalse(GameTheme.rain.palette.scanlines)
         XCTAssertFalse(GameTheme.snow.palette.scanlines)
 
+        // Night and rain keep atmosphere without washing rooftops, hallways, or the runner.
+        XCTAssertLessThanOrEqual(GameTheme.night.palette.tintStrength, 0.40)
+        XCTAssertLessThanOrEqual(GameTheme.night.palette.vignetteAlpha, 0.26)
+        XCTAssertLessThanOrEqual(GameTheme.rain.palette.tintStrength, 0.36)
+        XCTAssertLessThanOrEqual(GameTheme.rain.palette.vignetteAlpha, 0.24)
+        XCTAssertLessThan(GameConfig.weatherZ, GameConfig.playerZ)
+        XCTAssertLessThan(GameConfig.playerZ, GameConfig.overheadObstacleZ)
+
         // Unknown raw values default to .day.
         let key = "verge.selectedTheme"
         let previous = UserDefaults.standard.string(forKey: key)

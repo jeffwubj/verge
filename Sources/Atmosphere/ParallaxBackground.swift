@@ -542,11 +542,11 @@ public final class ParallaxBackground: SKNode {
         let farHazeTex = Self.makeVerticalGradientTexture(
             size: CGSize(width: 8, height: 128),
             topColor: palette.farFog.withAlphaComponent(0.0),
-            bottomColor: palette.farFog.withAlphaComponent((palette.weatherKind == .ash || palette.weatherKind == .snow) ? 0.28 : 0.34)
+            bottomColor: palette.farFog.withAlphaComponent((palette.weatherKind == .ash || palette.weatherKind == .snow) ? 0.18 : 0.22)
         )
         farHazeSprite.texture = farHazeTex
 
-        let fogBottomColor = palette.farFog.withAlphaComponent(palette.weatherKind == .neon ? 0.32 : 0.26)
+        let fogBottomColor = palette.farFog.withAlphaComponent(palette.weatherKind == .neon ? 0.20 : 0.16)
         let bottomFogTex = Self.makeVerticalGradientTexture(
             size: CGSize(width: 8, height: 128),
             topColor: palette.farFog.withAlphaComponent(0.0),
@@ -567,7 +567,7 @@ public final class ParallaxBackground: SKNode {
             )
             scanlinesSprite.texture = scanTex
             scanlinesSprite.isHidden = false
-            scanlinesSprite.alpha = 0.22
+            scanlinesSprite.alpha = 0.10
         } else {
             scanlinesSprite.isHidden = true
         }
@@ -781,7 +781,7 @@ public final class ParallaxBackground: SKNode {
         if jetActive {
             jetLayer.position.x -= jetSpeed * CGFloat(dt)
             // Subtle high-frequency flicker on afterburner
-            jetAfterburner.alpha = CGFloat.random(in: 0.55...1.0)
+            jetAfterburner.alpha = 0.72 + 0.22 * CGFloat(sin(elapsed * 18.0))
             if jetLayer.position.x < -viewportSize.width * 0.5 - 290 {
                 jetActive = false
                 jetLayer.isHidden = true
@@ -985,7 +985,7 @@ public final class ParallaxBackground: SKNode {
         format.opaque = false
         let renderer = UIGraphicsImageRenderer(size: size, format: format)
         let image = renderer.image { ctx in
-            UIColor.black.withAlphaComponent(0.32).setFill()
+            UIColor.black.withAlphaComponent(0.22).setFill()
             var y = 0
             while y < height {
                 ctx.fill(CGRect(x: 0, y: y, width: width, height: 1))

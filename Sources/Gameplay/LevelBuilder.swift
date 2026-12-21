@@ -194,7 +194,7 @@ public final class LevelBuilder {
                     marker.fillColor = theme.accent
                 }
             }
-            chunk.edgeGlowNode?.fillColor = theme.accent.withAlphaComponent(0.34)
+            chunk.edgeGlowNode?.fillColor = theme.accent.withAlphaComponent(0.46)
             for obstacle in chunk.obstacles {
                 ObstacleNodeBuilder.applyTheme(to: obstacle, theme: theme)
             }

@@ -48,16 +48,16 @@ extension CitySceneBuilders {
 
         // Ambient haze band hugging the roof line, coloured by the city effect palette.
         let haze = SKSpriteNode(
-            color: BossVisualBuilders.effectColor(style.effects.ambientParticle, theme: theme, alpha: 0.10),
-            size: CGSize(width: frame.width, height: 26)
+            color: BossVisualBuilders.effectColor(style.effects.ambientParticle, theme: theme, alpha: 0.06),
+            size: CGSize(width: frame.width, height: 22)
         )
-        haze.position = CGPoint(x: frame.midX, y: frame.maxY + 13)
+        haze.position = CGPoint(x: frame.midX, y: frame.maxY + 11)
         haze.zPosition = 0.6
         haze.blendMode = .add
         root.addChild(haze)
         haze.run(SKAction.repeatForever(SKAction.sequence([
-            SKAction.fadeAlpha(to: 0.55, duration: 1.6),
-            SKAction.fadeAlpha(to: 1.0, duration: 1.6)
+            SKAction.fadeAlpha(to: 0.72, duration: 1.8),
+            SKAction.fadeAlpha(to: 1.0, duration: 1.8)
         ])))
 
         return root

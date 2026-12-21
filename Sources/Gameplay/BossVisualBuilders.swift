@@ -119,7 +119,7 @@ public enum BossVisualBuilders {
 
         let glow = SKShapeNode(ellipseOf: CGSize(width: 96, height: 132))
         glow.name = NodeName.angryGlow
-        glow.fillColor = effectColor(style.effects.telegraph, theme: theme, alpha: 0.16)
+        glow.fillColor = effectColor(style.effects.telegraph, theme: theme, alpha: theme.tintStrength > 0.28 ? 0.26 : 0.16)
         glow.strokeColor = .clear
         glow.zPosition = -0.2
         glow.blendMode = .add
@@ -207,7 +207,7 @@ public enum BossVisualBuilders {
         let trail = SKEmitterNode()
         trail.name = NodeName.projectileTrail
         trail.particleTexture = AssetManifest.shared.bossPixelTexture()
-        trail.particleBirthRate = 60
+        trail.particleBirthRate = 36
         trail.particleLifetime = 0.28
         trail.particleLifetimeRange = 0.1
         trail.particleSize = CGSize(width: 3, height: 3)
@@ -266,13 +266,13 @@ public enum BossVisualBuilders {
             ]), withKey: "boss.windup")
         }
         if let glow = bossNode.childNode(withName: NodeName.angryGlow) as? SKShapeNode {
-            glow.fillColor = effectColor(style.effects.telegraph, theme: theme, alpha: 0.16)
+            glow.fillColor = effectColor(style.effects.telegraph, theme: theme, alpha: theme.tintStrength > 0.28 ? 0.26 : 0.16)
         }
         projectileNode.isHidden = false
         projectileNode.removeAction(forKey: "boss.spin")
         projectileNode.run(SKAction.repeatForever(SKAction.rotate(byAngle: .pi * 2, duration: 0.42)), withKey: "boss.spin")
         if let trail = projectileNode.childNode(withName: NodeName.projectileTrail) as? SKEmitterNode {
-            trail.particleBirthRate = 60
+            trail.particleBirthRate = 36
             trail.resetSimulation()
         }
     }
@@ -298,7 +298,7 @@ public enum BossVisualBuilders {
 
         let shards = SKEmitterNode()
         shards.particleTexture = AssetManifest.shared.bossPixelTexture()
-        shards.numParticlesToEmit = hit ? 26 : 14
+        shards.numParticlesToEmit = hit ? 16 : 10
         shards.particleBirthRate = 800
         shards.particleLifetime = 0.5
         shards.particleLifetimeRange = 0.2
@@ -359,7 +359,7 @@ public enum BossVisualBuilders {
             ring.fillColor = effectColor(style.effects.telegraph, theme: theme, alpha: 0.18)
         }
         if let glow = bossNode.childNode(withName: NodeName.angryGlow) as? SKShapeNode {
-            glow.fillColor = effectColor(style.effects.telegraph, theme: theme, alpha: 0.16)
+            glow.fillColor = effectColor(style.effects.telegraph, theme: theme, alpha: theme.tintStrength > 0.28 ? 0.26 : 0.16)
         }
         if let trail = projectileNode.childNode(withName: NodeName.projectileTrail) as? SKEmitterNode {
             trail.particleColor = effectColor(style.effects.trail, theme: theme, alpha: 1)
@@ -410,7 +410,7 @@ public enum BossVisualBuilders {
             emitter.emissionAngle = 0
             emitter.emissionAngleRange = 0.2
         case .neonSparks:
-            emitter.particleBirthRate = 10
+            emitter.particleBirthRate = 6
             emitter.particleLifetime = 0.6
             emitter.particleSize = CGSize(width: 2, height: 2)
             emitter.particleAlphaSpeed = -1.6
@@ -418,7 +418,7 @@ public enum BossVisualBuilders {
             emitter.emissionAngleRange = .pi * 2
             emitter.particleBlendMode = .add
         case .drizzle:
-            emitter.particleBirthRate = 30
+            emitter.particleBirthRate = 12
             emitter.particleLifetime = 0.9
             emitter.particleSize = CGSize(width: 1, height: 5)
             emitter.particleAlpha = 0.5

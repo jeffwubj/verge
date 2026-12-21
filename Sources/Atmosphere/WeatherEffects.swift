@@ -196,15 +196,15 @@ public final class WeatherEffects: SKNode {
         let count: Int
         switch palette.weatherKind {
         case .rain:
-            count = 72
+            count = 46
         case .embers:
-            count = 44
+            count = 32
         case .neon:
-            count = 50
+            count = 28
         case .ash:
-            count = 48
+            count = 28
         case .snow:
-            count = 64
+            count = 36
         }
 
         particles.reserveCapacity(count)
@@ -231,7 +231,7 @@ public final class WeatherEffects: SKNode {
                 : UIColor(red: 0.76, green: 0.90, blue: 1.0, alpha: 1.0)
             sprite.colorBlendFactor = 1.0
             sprite.zRotation = 0.24
-            let alpha = 0.20 + depth * 0.42
+            let alpha = 0.16 + depth * 0.28
             sprite.alpha = alpha
             return WeatherParticle(
                 sprite: sprite,
@@ -271,9 +271,9 @@ public final class WeatherEffects: SKNode {
             sprite.size = CGSize(width: width, height: height)
             sprite.color = (index % 3 == 0) ? palette.secondaryAccent : palette.accent
             sprite.colorBlendFactor = 1.0
-            sprite.blendMode = .add
+            sprite.blendMode = .alpha
             sprite.zRotation = 0.14
-            let alpha = 0.24 + depth * 0.48
+            let alpha = 0.16 + depth * 0.26
             sprite.alpha = alpha
             return WeatherParticle(
                 sprite: sprite,
@@ -295,7 +295,7 @@ public final class WeatherEffects: SKNode {
                 : UIColor(white: 0.78, alpha: 1.0)
             sprite.colorBlendFactor = 1.0
             sprite.zRotation = CGFloat.random(in: -0.62...0.48)
-            let alpha = 0.24 + depth * 0.42
+            let alpha = 0.16 + depth * 0.26
             sprite.alpha = alpha
             return WeatherParticle(
                 sprite: sprite,
@@ -311,13 +311,13 @@ public final class WeatherEffects: SKNode {
         case .snow:
             sprite.texture = snowFlakeTexture
             let t = max(0, min(1, (depth - 0.45) / 0.55))
-            let size = 2.0 + t * 2.8
+            let size = 2.2 + t * 2.4
             sprite.size = CGSize(width: size, height: size)
             sprite.color = (index % 4 == 0)
                 ? palette.secondaryAccent
-                : UIColor.white
+                : UIColor(red: 0.90, green: 0.96, blue: 1.0, alpha: 1.0)
             sprite.colorBlendFactor = 1.0
-            let alpha = 0.45 + t * 0.45
+            let alpha = 0.32 + t * 0.28
             sprite.alpha = alpha
             return WeatherParticle(
                 sprite: sprite,
@@ -338,7 +338,7 @@ public final class WeatherEffects: SKNode {
         }
         speedLines.removeAll()
 
-        let count = 22
+        let count = 14
         speedLines.reserveCapacity(count)
 
         for i in 0..<count {
@@ -443,7 +443,7 @@ public final class WeatherEffects: SKNode {
                 let twinkle = 0.72 + 0.28 * sin(particles[i].wobblePhase * 1.9)
                 particles[i].sprite.alpha = particles[i].baseAlpha * twinkle
             } else if palette.weatherKind == .neon {
-                let flicker = 0.65 + 0.35 * sin(CGFloat(elapsed) * particles[i].wobbleFreq + particles[i].wobblePhase)
+                let flicker = 0.82 + 0.18 * sin(CGFloat(elapsed) * particles[i].wobbleFreq + particles[i].wobblePhase)
                 particles[i].sprite.alpha = particles[i].baseAlpha * flicker
             } else if isSnow {
                 let shimmer = 0.85 + 0.15 * sin(particles[i].wobblePhase * 1.3)
@@ -485,7 +485,7 @@ public final class WeatherEffects: SKNode {
             line.sprite.position.x -= baseSpeed * line.speedFactor * dt
             let stretch: CGFloat = isDashing ? 1.55 : (0.85 + currentSpeedIntensity * 0.55)
             line.sprite.size.width = line.baseLength * stretch
-            line.sprite.alpha = line.alphaScale * (isDashing ? 1.0 : 0.72)
+            line.sprite.alpha = line.alphaScale * (isDashing ? 0.82 : 0.42)
             line.sprite.color = isDashing
                 ? ((i % 2 == 0) ? palette.accent : palette.secondaryAccent)
                 : ((i % 4 == 0) ? palette.accent : UIColor.white)

@@ -658,7 +658,7 @@ public enum HallVisualBuilder {
         root.addChild(interiorBg)
 
         let backlight = SKSpriteNode(
-            color: UIColor(white: 0.92, alpha: 0.20),
+            color: UIColor(white: 0.94, alpha: 0.16 + theme.tintStrength * 0.28),
             size: CGSize(width: floorFrame.width, height: max(12, hallHeight * 0.62))
         )
         backlight.position = CGPoint(x: floorFrame.midX, y: floorY + hallHeight * 0.42)
@@ -1095,16 +1095,26 @@ public enum ObstacleNodeBuilder {
         let texture = sheet.randomElement() ?? AssetManifest.shared.texture(named: "obstacles")
         texture.filteringMode = .nearest
 
+        let container = SKNode()
+        container.position = CGPoint(x: originX + 9, y: roofY + 9)
+        container.zPosition = 9
+
+        // Soft contact shadow keeps the 18pt office prop readable on tinted roofs and hallway floors.
+        let shadow = SKSpriteNode(color: UIColor(white: 0.02, alpha: 0.34), size: CGSize(width: 16, height: 3))
+        shadow.position = CGPoint(x: 0, y: -8)
+        shadow.zPosition = -0.2
+        container.addChild(shadow)
+
         let sprite = SKSpriteNode(texture: texture, size: CGSize(width: 18, height: 18))
-        sprite.position = CGPoint(x: originX + 9, y: roofY + 9)
-        sprite.zPosition = 9
+        sprite.zPosition = 0
+        container.addChild(sprite)
 
         // Compact, fair trip hitbox sitting flush on roofY.
         let hitRect = CGRect(x: originX + 2, y: roofY, width: 14, height: 9)
         return ObstacleInstance(
             kind: .low,
             rect: hitRect,
-            node: sprite,
+            node: container,
             triggered: false,
             clearedRewarded: false,
             isBreakable: true,
@@ -1213,7 +1223,7 @@ public enum ObstacleNodeBuilder {
         // Pulsing bottom clearance laser bar aligned exactly with `roofY + overheadClearance`.
         let glowBar = SKShapeNode(rectOf: CGSize(width: width + 4, height: 5), cornerRadius: 2.5)
         glowBar.position = CGPoint(x: midX, y: beamBottomY)
-        glowBar.fillColor = theme.accent.withAlphaComponent(0.38)
+        glowBar.fillColor = theme.accent.withAlphaComponent(0.48)
         glowBar.strokeColor = .clear
         glowBar.lineWidth = 0
         glowBar.blendMode = .add
@@ -1283,7 +1293,7 @@ public enum ObstacleNodeBuilder {
         guard obstacle.kind == .overhead else { return }
         obstacle.accentNode?.fillColor = theme.accent.withAlphaComponent(0.9)
         obstacle.coreAccentNode?.fillColor = theme.accent
-        obstacle.glowNode?.fillColor = theme.accent.withAlphaComponent(0.38)
+        obstacle.glowNode?.fillColor = theme.accent.withAlphaComponent(0.48)
         for chev in obstacle.chevronNodes {
             chev.strokeColor = theme.accent
         }
@@ -1307,7 +1317,7 @@ public enum TakeoffEdgeMarkerBuilder {
         let startX = edgeX - windowW
         let glow = SKShapeNode(rectOf: CGSize(width: windowW + 4, height: 6), cornerRadius: 3)
         glow.position = CGPoint(x: startX + windowW / 2, y: roofY + 0.5)
-        glow.fillColor = theme.accent.withAlphaComponent(0.34)
+        glow.fillColor = theme.accent.withAlphaComponent(0.46)
         glow.strokeColor = .clear
         glow.lineWidth = 0
         glow.blendMode = .add

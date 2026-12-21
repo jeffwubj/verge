@@ -31,6 +31,8 @@ public final class GameScene: SKScene {
     private let playerNode = PlayerNode()
     private let flashOverlay = SKSpriteNode(color: .white, size: CGSize(width: 1200, height: 600))
     private let spotlightOverlay = SKSpriteNode()
+    /// Night lighting stays on the runner-ahead corridor without crushing obstacle contrast.
+    private static let nightSpotlightAlpha: CGFloat = 0.50
     private var activeModifiers = RunModifiers.combine(city: .beijing, theme: .day)
     private var windCycleElapsed: TimeInterval = 0
     private var currentWindDirection: Int = 0
@@ -231,12 +233,12 @@ public final class GameScene: SKScene {
         spotlightOverlay.zPosition = 95
         spotlightOverlay.texture = Self.makeSpotlightTexture(size: CGSize(width: 512, height: 256))
         spotlightOverlay.size = CGSize(width: viewportSize.width * 1.15, height: viewportSize.height * 1.15)
-        spotlightOverlay.alpha = activeModifiers.isSpotlightNight ? 0.72 : 0.0
+        spotlightOverlay.alpha = activeModifiers.isSpotlightNight ? Self.nightSpotlightAlpha : 0.0
         spotlightOverlay.isHidden = !activeModifiers.isSpotlightNight
         cameraNode.addChild(spotlightOverlay)
 
         weather = WeatherEffects(viewportSize: viewportSize, theme: palette)
-        weather.zPosition = 100
+        weather.zPosition = GameConfig.weatherZ
         cameraNode.addChild(weather)
 
         flashOverlay.zPosition = 120
@@ -472,7 +474,7 @@ public final class GameScene: SKScene {
         activeModifiers = RunModifiers.combine(city: hud.selectedCity, theme: hud.selectedTheme)
         controller.modifiers = activeModifiers
         spotlightOverlay.isHidden = !activeModifiers.isSpotlightNight
-        spotlightOverlay.alpha = activeModifiers.isSpotlightNight ? 0.72 : 0.0
+        spotlightOverlay.alpha = activeModifiers.isSpotlightNight ? Self.nightSpotlightAlpha : 0.0
         if !activeModifiers.hasWindCycles {
             windCycleElapsed = 0
             currentWindDirection = 0
@@ -636,7 +638,7 @@ public final class GameScene: SKScene {
         hud.districtBanner = nil
         weather?.windFactor = 0
         spotlightOverlay.isHidden = !activeModifiers.isSpotlightNight
-        spotlightOverlay.alpha = activeModifiers.isSpotlightNight ? 0.72 : 0.0
+        spotlightOverlay.alpha = activeModifiers.isSpotlightNight ? Self.nightSpotlightAlpha : 0.0
         levelBuilder.reset(theme: palette, seed: telemetryRunSeed, modifiers: activeModifiers)
         hud.missions.startNewRun()
         missionToastTimer = 0
@@ -684,7 +686,7 @@ public final class GameScene: SKScene {
         activeModifiers = RunModifiers.combine(city: hud.selectedCity, theme: hud.selectedTheme)
         levelBuilder.reset(theme: palette, seed: hud.runMode.makeSeed(), modifiers: activeModifiers)
         spotlightOverlay.isHidden = !activeModifiers.isSpotlightNight
-        spotlightOverlay.alpha = activeModifiers.isSpotlightNight ? 0.72 : 0.0
+        spotlightOverlay.alpha = activeModifiers.isSpotlightNight ? Self.nightSpotlightAlpha : 0.0
         weather?.windFactor = 0
         hud.shieldActive = activeModifiers.hasOneTimeShield
         hud.windDirection = 0
@@ -884,7 +886,7 @@ public final class GameScene: SKScene {
         // Typhoon wind gusts cycle smoothly between tailwind (+1) and headwind (-1).
         updateWindCycle(dt: dt)
         if activeModifiers.isSpotlightNight {
-            let pulse = 0.68 + 0.06 * sin(runElapsed * 2.2)
+            let pulse = 0.46 + 0.04 * sin(runElapsed * 2.2)
             spotlightOverlay.alpha = CGFloat(pulse)
         }
 
@@ -1150,7 +1152,7 @@ public final class GameScene: SKScene {
                 }
                 awardBonus(GameConfig.dashPay * combo)
                 dashZoomPunch = -0.028
-                flashAlpha = max(flashAlpha, 0.22)
+                flashAlpha = max(flashAlpha, 0.16)
                 quake(0.028)
                 weather.setSpeedIntensity(1.0)
                 let dashCallout = (onBeat && activeModifiers.hasBeatBonus) ? L10n.beatBonusCallout : (onBeat ? L10n.calloutBeatSurge : L10n.calloutSurge)
@@ -1190,7 +1192,7 @@ public final class GameScene: SKScene {
                 if onBeat { incrementCombo() }
                 awardBonus(GameConfig.flightPay * combo)
                 dashZoomPunch = -0.042
-                flashAlpha = max(flashAlpha, 0.30)
+                flashAlpha = max(flashAlpha, 0.20)
                 quake(0.032)
                 weather.setSpeedIntensity(1.0)
                 hud.triggerCallout(L10n.gestureFlightDetailShort, kind: .flight)
@@ -1218,7 +1220,7 @@ public final class GameScene: SKScene {
                 highlights.log(.flightWallBump)
                 audio.playWallHit()
                 quake(0.032)
-                flashAlpha = max(flashAlpha, 0.24)
+                flashAlpha = max(flashAlpha, 0.16)
                 rigidHaptic.impactOccurred()
                 let bumpOrigin = CGPoint(x: controller.hitbox.maxX + 2, y: controller.position.y)
                 playerNode.spawnDustPuff(at: bumpOrigin, count: 10, in: foregroundLayer, color: UIColor(red: 1.0, green: 0.72, blue: 0.34, alpha: 0.95))
@@ -1234,7 +1236,7 @@ public final class GameScene: SKScene {
                 highlights.log(.shieldSaved)
                 audio.playPerfect()
                 quake(0.032)
-                flashAlpha = max(flashAlpha, 0.36)
+                flashAlpha = max(flashAlpha, 0.22)
                 mediumHaptic.impactOccurred()
                 hud.shieldActive = controller.shieldCharges > 0
                 hud.triggerCallout(L10n.shieldSavedCallout, kind: .surge)
@@ -1254,7 +1256,7 @@ public final class GameScene: SKScene {
                 } else if reason == .bomb {
                     audio.playBombHit()
                     quake(0.085)
-                    flashAlpha = max(flashAlpha, 0.72)
+                    flashAlpha = max(flashAlpha, 0.42)
                 } else {
                     quake(0.03)
                 }
@@ -1283,7 +1285,7 @@ public final class GameScene: SKScene {
             case .bombExploded:
                 audio.playBombExplode()
                 quake(0.075)
-                flashAlpha = max(flashAlpha, 0.62)
+                flashAlpha = max(flashAlpha, 0.38)
                 hitstopTimer = max(hitstopTimer, 0.016)
                 rigidHaptic.impactOccurred()
                 rigidHaptic.prepare()
@@ -1291,7 +1293,7 @@ public final class GameScene: SKScene {
             case .bombKilledPlayer:
                 if controller.smashBombIfInvulnerable() {
                     awardBonus(GameConfig.bombSmashPay * max(1, combo))
-                    flashAlpha = max(flashAlpha, 0.28)
+                    flashAlpha = max(flashAlpha, 0.18)
                     handlePlayerEvents([.smashedObstacle])
                 } else {
                     let events = controller.kill(reason: .bomb)
@@ -1327,7 +1329,7 @@ public final class GameScene: SKScene {
 
             case .giantLegCrushedPlayer:
                 if controller.smashBombIfInvulnerable() {
-                    flashAlpha = max(flashAlpha, 0.28)
+                    flashAlpha = max(flashAlpha, 0.18)
                     handlePlayerEvents([.smashedObstacle])
                 } else {
                     let events = controller.kill(reason: .wall)
@@ -1846,24 +1848,24 @@ public final class GameScene: SKScene {
         let renderer = UIGraphicsImageRenderer(size: size, format: format)
         let image = renderer.image { ctx in
             let cg = ctx.cgContext
-            let center = CGPoint(x: size.width * 0.36, y: size.height * 0.50)
+            let center = CGPoint(x: size.width * 0.44, y: size.height * 0.50)
             let colors = [
                 UIColor(red: 0.02, green: 0.05, blue: 0.14, alpha: 0.0).cgColor,
-                UIColor(red: 0.02, green: 0.05, blue: 0.14, alpha: 0.12).cgColor,
-                UIColor(red: 0.02, green: 0.05, blue: 0.14, alpha: 0.56).cgColor,
-                UIColor(red: 0.01, green: 0.03, blue: 0.10, alpha: 0.86).cgColor
+                UIColor(red: 0.02, green: 0.05, blue: 0.14, alpha: 0.08).cgColor,
+                UIColor(red: 0.02, green: 0.05, blue: 0.14, alpha: 0.34).cgColor,
+                UIColor(red: 0.01, green: 0.03, blue: 0.10, alpha: 0.58).cgColor
             ] as CFArray
             if let gradient = CGGradient(
                 colorsSpace: CGColorSpaceCreateDeviceRGB(),
                 colors: colors,
-                locations: [0.0, 0.38, 0.72, 1.0]
+                locations: [0.0, 0.46, 0.78, 1.0]
             ) {
                 cg.drawRadialGradient(
                     gradient,
                     startCenter: center,
-                    startRadius: size.height * 0.16,
+                    startRadius: size.height * 0.22,
                     endCenter: center,
-                    endRadius: size.width * 0.62,
+                    endRadius: size.width * 0.70,
                     options: [.drawsAfterEndLocation]
                 )
             }
@@ -1937,7 +1939,7 @@ public final class GameScene: SKScene {
         }
         audio.playPerfect()
         if milestone.isMajor {
-            flashAlpha = max(flashAlpha, 0.16)
+            flashAlpha = max(flashAlpha, 0.10)
             quake(0.012)
             rigidHaptic.impactOccurred()
         } else {
@@ -2122,7 +2124,7 @@ public final class GameScene: SKScene {
         var shakeX: CGFloat = 0
         var shakeY: CGFloat = 0
         if quakeIntensity > 0.001 {
-            let amp = quakeIntensity * 110
+            let amp = quakeIntensity * 78
             shakeX = CGFloat.random(in: -amp...amp)
             shakeY = CGFloat.random(in: -amp...amp)
         }

@@ -1029,6 +1029,7 @@ public final class LevelBuilder {
         }
 
         // Visual facade generation.
+        let facadeSeed = Int(truncatingIfNeeded: currentSeed &+ UInt64(curIndex) &* 7919)
         switch seqType {
         case .crane:
             let res = CraneVisualBuilder.buildCrane(frame: chunkFrame, theme: theme)
@@ -1041,16 +1042,13 @@ public final class LevelBuilder {
             tintableSprites.append(contentsOf: res.tintableSprites)
 
         case .hallway:
-            let facadeRes = BuildingVisualBuilder.buildFacade(
-                frame: chunkFrame,
-                buildingType: .hallway,
-                wallType: wallType,
-                windowType: windowType,
-                theme: theme,
-                includeDecorations: false
+            let facade = CitySceneBuilders.buildCityFacade(
+                frame: chunkFrame, city: modifiers.city, theme: theme, seed: facadeSeed
             )
-            rootNode.addChild(facadeRes.node)
-            tintableSprites.append(contentsOf: facadeRes.tintableSprites)
+            // The opaque hallway backing at -6 hides rooftop props inside the corridor.
+            facade.rootNode.zPosition = -12
+            rootNode.addChild(facade.rootNode)
+            tintableSprites.append(contentsOf: facade.tintableSprites)
 
             let hallRes = HallVisualBuilder.buildHallway(
                 floorFrame: chunkFrame,
@@ -1072,34 +1070,26 @@ public final class LevelBuilder {
                 district: currentDistrict,
                 chunkIndex: curIndex
             )
-            if style == .classicOffice {
-                let facadeRes = BuildingVisualBuilder.buildFacade(
-                    frame: chunkFrame,
-                    buildingType: seqType == .boss ? .roof : seqType,
-                    wallType: wallType,
-                    windowType: windowType,
-                    theme: theme,
-                    includeDecorations: true
-                )
-                rootNode.addChild(facadeRes.node)
-                tintableSprites.append(contentsOf: facadeRes.tintableSprites)
-                crushableNodes.append(contentsOf: facadeRes.decorNodes)
-            } else {
-                let built = buildCityVisuals(
-                    style: style,
-                    frame: chunkFrame,
-                    city: modifiers.city,
-                    theme: theme,
-                    seed: Int(truncatingIfNeeded: currentSeed &+ UInt64(curIndex) &* 7919)
-                )
-                rootNode.addChild(built.rootNode)
-                tintableSprites.append(contentsOf: built.tintableSprites)
-                crushableNodes.append(contentsOf: built.decorNodes)
-                if style == .trafficOverpass && !built.solidRects.isEmpty {
-                    isTrafficChunk = true
-                    solidRects = built.solidRects
-                }
+            let built = CitySceneBuilders.buildRoof(
+                frame: chunkFrame,
+                city: modifiers.city,
+                style: style,
+                theme: theme,
+                seed: facadeSeed
+            )
+            rootNode.addChild(built.rootNode)
+            tintableSprites.append(contentsOf: built.tintableSprites)
+            crushableNodes.append(contentsOf: built.decorNodes)
+            if style == .trafficOverpass && !built.solidRects.isEmpty {
+                isTrafficChunk = true
+                solidRects = built.solidRects
             }
+        }
+
+        if seqType == .crane || seqType == .billboard {
+            CitySceneBuilders.addCityTrim(frame: chunkFrame, city: modifiers.city, to: rootNode)
+        } else if seqType == .collapse {
+            CitySceneBuilders.addCollapseCracks(frame: chunkFrame, to: rootNode)
         }
 
         // Set-piece interactive actors.
@@ -1340,13 +1330,14 @@ public final class LevelBuilder {
 
     // MARK: - Reachability-Safe Gap Math
 
+    // Keep the original draw order, including detail rolls, for daily map compatibility.
     private func chosenVisualStyle(
         for seqType: SequenceType,
         district: CityDistrict,
         chunkIndex: Int
     ) -> ChunkVisualStyle {
         if chunkIndex <= 0 {
-            return .classicOffice
+            return .cityAccent
         }
         if chunkIndex == 1 {
             return district.primaryStyle
@@ -1373,56 +1364,7 @@ public final class LevelBuilder {
             }
             return district.primaryStyle
         }
-        return .classicOffice
-    }
-
-    private func buildCityVisuals(
-        style: ChunkVisualStyle,
-        frame: CGRect,
-        city: GameCity,
-        theme: ThemePalette,
-        seed: Int
-    ) -> CitySceneBuilders.BuiltChunkVisuals {
-        switch style {
-        case .beijingHutong:
-            return CitySceneBuilders.buildBeijingHutong(frame: frame, theme: theme, seed: seed)
-        case .trafficOverpass:
-            return CitySceneBuilders.buildTrafficJamOverpass(frame: frame, city: city, theme: theme, seed: seed)
-        case .bangkokNightMarket:
-            return CitySceneBuilders.buildBangkokNightMarket(frame: frame, theme: theme, seed: seed)
-        case .bangkokBTS:
-            return CitySceneBuilders.buildBangkokBTSViaduct(frame: frame, theme: theme, seed: seed)
-        case .newYorkBrownstone:
-            return CitySceneBuilders.buildNewYorkBrownstone(frame: frame, theme: theme, seed: seed)
-        case .timesSquare:
-            return CitySceneBuilders.buildTimesSquareDeck(frame: frame, theme: theme, seed: seed)
-        case .tokyoShibuya:
-            return CitySceneBuilders.buildTokyoShibuya(frame: frame, theme: theme, seed: seed)
-        case .tokyoSuburban:
-            return CitySceneBuilders.buildTokyoSuburban(frame: frame, theme: theme, seed: seed)
-        case .shanghaiShikumen:
-            return CitySceneBuilders.buildShanghaiShikumen(frame: frame, theme: theme, seed: seed)
-        case .shanghaiLujiazui:
-            return CitySceneBuilders.buildShanghaiLujiazui(frame: frame, theme: theme, seed: seed)
-        case .londonVictorian:
-            return CitySceneBuilders.buildLondonVictorian(frame: frame, theme: theme, seed: seed)
-        case .londonUnderground:
-            return CitySceneBuilders.buildLondonUnderground(frame: frame, theme: theme, seed: seed)
-        case .sfVictorian:
-            return CitySceneBuilders.buildSanFranciscoVictorian(frame: frame, theme: theme, seed: seed)
-        case .sfGoldenGate:
-            return CitySceneBuilders.buildSanFranciscoGoldenGate(frame: frame, theme: theme, seed: seed)
-        case .laStudio:
-            return CitySceneBuilders.buildLosAngelesStudio(frame: frame, theme: theme, seed: seed)
-        case .laBoulevard:
-            return CitySceneBuilders.buildLosAngelesBoulevard(frame: frame, theme: theme, seed: seed)
-        case .barcelonaTerracotta:
-            return CitySceneBuilders.buildBarcelonaTerracotta(frame: frame, theme: theme, seed: seed)
-        case .barcelonaPromenade:
-            return CitySceneBuilders.buildBarcelonaPromenade(frame: frame, theme: theme, seed: seed)
-        case .cityAccent, .classicOffice:
-            return CitySceneBuilders.buildDistrictTintAccent(frame: frame, city: city, theme: theme, seed: seed)
-        }
+        return .cityAccent
     }
 
     private func setPieceWeight(for type: SequenceType) -> Double {

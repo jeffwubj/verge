@@ -1,3 +1,4 @@
+import SpriteKit
 import XCTest
 @testable import Verge
 
@@ -89,7 +90,7 @@ final class CityDistrictTests: XCTestCase {
             .tokyo: (["tyo_shibuya", "tyo_traffic", "tyo_rail", "tyo_tower"], [.tokyoShibuya, .trafficOverpass, .tokyoSuburban, .tokyoShibuya]),
             .london: (["ldn_brick", "ldn_bus", "ldn_tube", "ldn_bigben"], [.londonVictorian, .trafficOverpass, .londonUnderground, .londonVictorian]),
             .barcelona: (["bcn_gothic", "bcn_cabs", "bcn_mosaic", "bcn_coast"], [.barcelonaTerracotta, .trafficOverpass, .barcelonaPromenade, .barcelonaTerracotta]),
-            .beijing: (["bj_hutong", "bj_ring2", "bj_cbd", "bj_changan"], [.beijingHutong, .trafficOverpass, .classicOffice, .beijingHutong]),
+            .beijing: (["bj_hutong", "bj_ring2", "bj_cbd", "bj_changan"], [.beijingHutong, .trafficOverpass, .beijingCBD, .beijingHutong]),
             .shanghai: (["sh_shikumen", "sh_elevated", "sh_lujiazui", "sh_bund"], [.shanghaiShikumen, .trafficOverpass, .shanghaiLujiazui, .shanghaiShikumen]),
             .bangkok: (["bkk_traffic", "bkk_bts", "bkk_market", "bkk_river"], [.trafficOverpass, .bangkokBTS, .bangkokNightMarket, .bangkokBTS])
         ]
@@ -144,5 +145,84 @@ final class CityDistrictTests: XCTestCase {
         XCTAssertEqual(clampedHigh.speedBonusScale, 0.25)
         XCTAssertEqual(clampedHigh.skyTintStrength, 0.45)
         XCTAssertEqual(clampedHigh.overheadBonusScale, 2.0)
+    }
+}
+
+@MainActor
+final class CityRoofTests: XCTestCase {
+    // A full 128pt tile keeps the cached texture identity, unlike cropped edge tiles.
+    private let frame = CGRect(x: 104, y: -256, width: 320, height: 384)
+    private let theme = GameTheme.day.palette
+
+    func testDistrictsAndFallbacksKeepEachCityFacade() throws {
+        let references: [GameCity: (CGRect, ThemePalette, Int) -> CitySceneBuilders.BuiltChunkVisuals] = [
+            .beijing: CitySceneBuilders.buildBeijingHutong,
+            .newYork: CitySceneBuilders.buildNewYorkBrownstone,
+            .tokyo: CitySceneBuilders.buildTokyoShibuya,
+            .shanghai: CitySceneBuilders.buildShanghaiShikumen,
+            .bangkok: CitySceneBuilders.buildBangkokNightMarket,
+            .london: CitySceneBuilders.buildLondonVictorian,
+            .sanFrancisco: CitySceneBuilders.buildSanFranciscoVictorian,
+            .losAngeles: CitySceneBuilders.buildLosAngelesStudio,
+            .barcelona: CitySceneBuilders.buildBarcelonaTerracotta
+        ]
+        for city in GameCity.allCases {
+            let build = try XCTUnwrap(references[city])
+            let base = build(frame, theme, 42)
+            let texture = try XCTUnwrap(base.tintableSprites.first?.texture)
+            let districts = CityDistrictCatalog.districts(for: city)
+            let choices = districts.flatMap { [$0.primaryStyle, $0.secondaryStyle] }
+            XCTAssertFalse(choices.contains(.classicOffice))
+            if city != .newYork { XCTAssertFalse(choices.contains(.timesSquare)) }
+            var hasDetail = false
+            for style in choices + [.classicOffice, .cityAccent, .timesSquare] where style != .trafficOverpass {
+                let roof = CitySceneBuilders.buildRoof(frame: frame, city: city, style: style, theme: theme, seed: 42)
+                XCTAssertTrue(roof.tintableSprites.first?.texture === texture, "\(city) \(style)")
+                XCTAssertEqual(roof.solidRects, [frame])
+                if choices.contains(style), style != .cityAccent, roof.decorNodes.count > base.decorNodes.count {
+                    hasDetail = true
+                }
+            }
+            XCTAssertTrue(hasDetail, "\(city) lost district dressing")
+        }
+    }
+
+    func testGeneratedSpecialRoofsKeepBeijingAndNewYorkMaterials() throws {
+        var seen = Set<SequenceType>()
+        for city in [GameCity.beijing, .newYork] {
+            let reference = city == .beijing
+                ? CitySceneBuilders.buildBeijingHutong(frame: frame, theme: theme, seed: 1)
+                : CitySceneBuilders.buildNewYorkBrownstone(frame: frame, theme: theme, seed: 1)
+            let texture = try XCTUnwrap(reference.tintableSprites.first?.texture)
+            let world = SKNode(), foreground = SKNode()
+            let builder = LevelBuilder(worldLayer: world, foregroundLayer: foreground, theme: theme)
+            for mode in [LevelGenerationMode.legacy, .endless] {
+                builder.reset(theme: theme, seed: 77, modifiers: .combine(city: city, theme: .day), mode: mode)
+                var lastIndex = -1
+                for x in stride(from: CGFloat.zero, to: 18_000, by: 400) {
+                    _ = builder.update(dt: 1.0 / 60, playerPosition: CGPoint(x: x, y: -1000), playerVelocityX: 300,
+                                       isPlayerDashing: false, cameraLeftX: x - 300, cameraRightX: x + 300)
+                    for chunk in builder.chunks where chunk.index > lastIndex {
+                        lastIndex = chunk.index
+                        guard [.roof, .hallway, .collapse, .bomb, .leg, .boss].contains(chunk.type),
+                              chunk.solidRects.first?.maxY == chunk.frame.maxY,
+                              chunk.frame.width >= 128 else { continue }
+                        XCTAssertTrue(chunk.tintableSprites.first?.texture === texture, "\(city) \(mode) \(chunk.index) \(chunk.type)")
+                        seen.insert(chunk.type)
+                    }
+                }
+            }
+        }
+        XCTAssertEqual(seen, [.roof, .hallway, .collapse, .bomb, .leg, .boss])
+    }
+
+    func testTrafficRetainsRoadAndVehicleContacts() {
+        for city in GameCity.allCases {
+            let traffic = CitySceneBuilders.buildRoof(frame: frame, city: city, style: .trafficOverpass, theme: theme, seed: 42)
+            let reference = CitySceneBuilders.buildTrafficJamOverpass(frame: frame, city: city, theme: theme, seed: 42)
+            XCTAssertEqual(traffic.solidRects, reference.solidRects)
+            XCTAssertGreaterThan(traffic.solidRects.count, 1)
+            XCTAssertEqual(traffic.solidRects.first?.maxY, frame.maxY - 20)
+        }
     }
 }

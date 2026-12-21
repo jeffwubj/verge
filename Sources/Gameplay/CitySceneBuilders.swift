@@ -35,6 +35,129 @@ public enum CitySceneBuilders {
         }
     }
 
+    /// Traffic owns the road and vehicle contacts. All other variants dress the
+    /// same city architecture, including legacy office and out-of-city fallbacks.
+    static func buildRoof(
+        frame: CGRect, city: GameCity, style: ChunkVisualStyle, theme: ThemePalette, seed: Int
+    ) -> BuiltChunkVisuals {
+        if style == .trafficOverpass {
+            return buildTrafficJamOverpass(frame: frame, city: city, theme: theme, seed: seed)
+        }
+
+        let facade = buildCityFacade(frame: frame, city: city, theme: theme, seed: seed)
+        // Keep signs below the running surface and skyline details behind the runner.
+        guard frame.width >= 80 else { return facade }
+        var rng = LocalRNG(seed: seed)
+        let x = frame.minX + frame.width * rng.cgFloat(in: 0.35...0.65)
+        let panel = CGRect(x: x - 24, y: frame.maxY - 49, width: 48, height: 24)
+        let base = CGPoint(x: x, y: frame.maxY)
+        let detail: SKNode
+        switch (city, style) {
+        case (.newYork, .timesSquare):
+            detail = buildPixelBillboard(rect: panel, primary: hex(0xD93884), secondary: hex(0x25CDE8),
+                                         style: rng.int(in: 0..<3), phase: 0)
+            detail.zPosition = 2
+        case (.beijing, .beijingCBD):
+            detail = buildNeonSign(rect: panel, color: hex(0x80D9FF), isVertical: false, pulse: false, phase: 0)
+            detail.zPosition = 2
+        case (_, .cityAccent):
+            detail = buildNeonSign(rect: panel, color: hex(city.profile.skyAccentHex),
+                                   isVertical: false, pulse: false, phase: 0)
+            detail.zPosition = 2
+        case (.london, .londonUnderground):
+            detail = makeUndergroundRoundel(center: CGPoint(x: x, y: panel.midY), phase: 0)
+            detail.zPosition = 2
+        case (.tokyo, .tokyoSuburban):
+            detail = makeSwayingPaperLantern(anchor: CGPoint(x: x, y: panel.maxY), bodyColor: hex(0xFF6650),
+                                             swayPhase: 0, swayDuration: 2)
+            detail.zPosition = 2
+        case (.sanFrancisco, .sfGoldenGate):
+            detail = bridgeCables(frame: frame, intlOrange: hex(0xC0362C), lightOrange: hex(0xDF5246))
+        case (.shanghai, .shanghaiLujiazui):
+            detail = buildShanghaiSpireFins(frame: frame, theme: theme, rng: &rng)
+            detail.zPosition = -1
+        case (.losAngeles, .laBoulevard):
+            detail = makePixelPalmTree(base: base, height: 48, theme: theme, phase: 0)
+            detail.zPosition = -1
+        case (.bangkok, .bangkokBTS), (.barcelona, .barcelonaPromenade):
+            detail = makeHarborOrStationLamp(base: base, height: 36, theme: theme)
+            detail.zPosition = -1
+        default:
+            return facade
+        }
+        facade.rootNode.addChild(detail)
+        return BuiltChunkVisuals(rootNode: facade.rootNode, solidRects: facade.solidRects,
+                                 tintableSprites: facade.tintableSprites, decorNodes: facade.decorNodes + [detail],
+                                 overheadBeamNodes: facade.overheadBeamNodes)
+    }
+
+    static func buildCityFacade(
+        frame: CGRect, city: GameCity, theme: ThemePalette, seed: Int
+    ) -> BuiltChunkVisuals {
+        let facade: BuiltChunkVisuals
+        switch city {
+        case .beijing: facade = buildBeijingHutong(frame: frame, theme: theme, seed: seed)
+        case .newYork: facade = buildNewYorkBrownstone(frame: frame, theme: theme, seed: seed)
+        case .bangkok: facade = buildBangkokNightMarket(frame: frame, theme: theme, seed: seed)
+        case .tokyo: facade = buildTokyoShibuya(frame: frame, theme: theme, seed: seed)
+        case .shanghai: facade = buildShanghaiShikumen(frame: frame, theme: theme, seed: seed)
+        case .london: facade = buildLondonVictorian(frame: frame, theme: theme, seed: seed)
+        case .sanFrancisco: facade = buildSanFranciscoVictorian(frame: frame, theme: theme, seed: seed)
+        case .losAngeles: facade = buildLosAngelesStudio(frame: frame, theme: theme, seed: seed)
+        case .barcelona: facade = buildBarcelonaTerracotta(frame: frame, theme: theme, seed: seed)
+        }
+        addCityTrim(frame: frame, city: city, to: facade.rootNode)
+        return facade
+    }
+
+    /// Continue the same inset stripe on catwalks, hall floors and road decks.
+    static func addCityTrim(frame: CGRect, city: GameCity, to root: SKNode) {
+        let band = CGRect(x: frame.minX, y: frame.maxY - 8, width: frame.width, height: 2)
+        addColorRect(band, color: hex(city.profile.skyAccentHex, alpha: 0.78), z: 2, to: root)
+    }
+
+    static func addCollapseCracks(frame: CGRect, to root: SKNode) {
+        let path = CGMutablePath()
+        for x in stride(from: frame.minX + 22, to: frame.maxX - 10, by: 56) {
+            path.move(to: CGPoint(x: x, y: frame.maxY - 1))
+            path.addLine(to: CGPoint(x: x - 7, y: frame.maxY - 12))
+            path.addLine(to: CGPoint(x: x + 3, y: frame.maxY - 11))
+            path.addLine(to: CGPoint(x: x - 5, y: frame.maxY - 26))
+        }
+        let cracks = SKShapeNode(path: path)
+        cracks.strokeColor = hex(0x191720)
+        cracks.lineWidth = 2
+        cracks.zPosition = 3
+        root.addChild(cracks)
+    }
+
+    private static func bridgeCables(frame: CGRect, intlOrange: UIColor, lightOrange: UIColor) -> SKNode {
+        let topY = frame.maxY
+        let cableContainer = SKNode()
+        cableContainer.zPosition = -0.9
+        let midX = frame.midX
+        let edgeCableY = topY + 68
+        let midCableY = topY + 26
+        let ctrlY = midCableY * 2 - edgeCableY
+        let mainPath = CGMutablePath()
+        mainPath.move(to: CGPoint(x: frame.minX, y: edgeCableY))
+        mainPath.addQuadCurve(to: CGPoint(x: frame.maxX, y: edgeCableY), control: CGPoint(x: midX, y: ctrlY))
+        let mainCable = SKShapeNode(path: mainPath)
+        mainCable.strokeColor = lightOrange.withAlphaComponent(0.92)
+        mainCable.lineWidth = 3.2
+        cableContainer.addChild(mainCable)
+
+        var sx = frame.minX + 18
+        while sx < frame.maxX - 14 {
+            let t = (sx - frame.minX) / max(1, frame.width)
+            let cy = (1 - t) * (1 - t) * edgeCableY + 2 * (1 - t) * t * ctrlY + t * t * edgeCableY
+            let cableH = max(8, cy - topY)
+            addColorRect(CGRect(x: sx - 0.8, y: topY, width: 1.6, height: cableH), color: intlOrange.withAlphaComponent(0.76), z: -0.05, to: cableContainer)
+            sx += 22
+        }
+        return cableContainer
+    }
+
     // MARK: - 1. Beijing Hutong
 
     /// Vermilion/terracotta courtyard wall, curved grey clay-tile eaves with upturned
@@ -321,6 +444,7 @@ public enum CitySceneBuilders {
                 to: root,
                 tintable: &tintable
             )
+            addCityTrim(frame: slabRect, city: city, to: root)
             // Underside shadow soffit.
             addColorRect(
                 CGRect(x: frame.minX, y: slabBottomY, width: frame.width, height: 4),
@@ -2563,29 +2687,7 @@ public enum CitySceneBuilders {
         addColorRect(CGRect(x: frame.minX, y: topY - 5, width: frame.width, height: 5), color: hex(0x323740), z: 1.25, to: root)
         addColorRect(CGRect(x: frame.minX, y: topY - 2, width: frame.width, height: 2), color: hex(0xD8DCE4), z: 1.38, to: root)
 
-        // Graceful catenary main cable & vertical suspender cable lines rising behind player (z < 0).
-        let cableContainer = SKNode()
-        cableContainer.zPosition = -0.9
-        let midX = frame.midX
-        let edgeCableY = topY + 68
-        let midCableY = topY + 26
-        let ctrlY = midCableY * 2 - edgeCableY
-        let mainPath = CGMutablePath()
-        mainPath.move(to: CGPoint(x: frame.minX, y: edgeCableY))
-        mainPath.addQuadCurve(to: CGPoint(x: frame.maxX, y: edgeCableY), control: CGPoint(x: midX, y: ctrlY))
-        let mainCable = SKShapeNode(path: mainPath)
-        mainCable.strokeColor = lightOrange.withAlphaComponent(0.92)
-        mainCable.lineWidth = 3.2
-        cableContainer.addChild(mainCable)
-
-        var sx = frame.minX + 18
-        while sx < frame.maxX - 14 {
-            let t = (sx - frame.minX) / max(1, frame.width)
-            let cy = (1 - t) * (1 - t) * edgeCableY + 2 * (1 - t) * t * ctrlY + t * t * edgeCableY
-            let cableH = max(8, cy - topY)
-            addColorRect(CGRect(x: sx - 0.8, y: topY, width: 1.6, height: cableH), color: intlOrange.withAlphaComponent(0.76), z: -0.05, to: cableContainer)
-            sx += 22
-        }
+        let cableContainer = bridgeCables(frame: frame, intlOrange: intlOrange, lightOrange: lightOrange)
         root.addChild(cableContainer)
         decor.append(cableContainer)
 

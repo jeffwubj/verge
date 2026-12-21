@@ -3,6 +3,7 @@ import Foundation
 public enum ChunkVisualStyle: String, Equatable, Sendable {
     case classicOffice
     case beijingHutong
+    case beijingCBD
     case trafficOverpass
     case bangkokNightMarket
     case bangkokBTS
@@ -26,6 +27,7 @@ public enum ChunkVisualStyle: String, Equatable, Sendable {
 public struct CityDistrict: Equatable, Sendable {
     public let index: Int              // 0...3 within city
     public let nameKey: String         // matches L10n.districtTitle(key:)
+    // Styles select district details over the city facade. Only traffic changes geometry.
     public let primaryStyle: ChunkVisualStyle
     public let secondaryStyle: ChunkVisualStyle
     public let trafficChance: Double   // 0.0...0.65 chance a roof chunk becomes trafficOverpass
@@ -69,7 +71,7 @@ public enum CityDistrictCatalog {
                     index: 0,
                     nameKey: "bj_hutong",
                     primaryStyle: .beijingHutong,
-                    secondaryStyle: .classicOffice,
+                    secondaryStyle: .cityAccent,
                     trafficChance: 0.08,
                     speedBonusScale: 0.0,
                     skyTintHex: 0xC9986A,
@@ -90,8 +92,8 @@ public enum CityDistrictCatalog {
                 CityDistrict(
                     index: 2,
                     nameKey: "bj_cbd",
-                    primaryStyle: .classicOffice,
-                    secondaryStyle: .timesSquare,
+                    primaryStyle: .beijingCBD,
+                    secondaryStyle: .beijingHutong,
                     trafficChance: 0.12,
                     speedBonusScale: 0.08,
                     skyTintHex: 0x5C7FA3,
@@ -165,7 +167,7 @@ public enum CityDistrictCatalog {
                     index: 0,
                     nameKey: "ny_brownstone",
                     primaryStyle: .newYorkBrownstone,
-                    secondaryStyle: .classicOffice,
+                    secondaryStyle: .cityAccent,
                     trafficChance: 0.10,
                     speedBonusScale: 0.0,
                     skyTintHex: 0xB86B43,
@@ -213,7 +215,7 @@ public enum CityDistrictCatalog {
                     index: 0,
                     nameKey: "la_studio",
                     primaryStyle: .laStudio,
-                    secondaryStyle: .classicOffice,
+                    secondaryStyle: .cityAccent,
                     trafficChance: 0.12,
                     speedBonusScale: 0.0,
                     skyTintHex: 0xFF9A62,
@@ -261,7 +263,7 @@ public enum CityDistrictCatalog {
                     index: 0,
                     nameKey: "sf_ladies",
                     primaryStyle: .sfVictorian,
-                    secondaryStyle: .classicOffice,
+                    secondaryStyle: .cityAccent,
                     trafficChance: 0.10,
                     speedBonusScale: 0.0,
                     skyTintHex: 0x8CC4D9,
@@ -309,7 +311,7 @@ public enum CityDistrictCatalog {
                     index: 0,
                     nameKey: "tyo_shibuya",
                     primaryStyle: .tokyoShibuya,
-                    secondaryStyle: .classicOffice,
+                    secondaryStyle: .cityAccent,
                     trafficChance: 0.16,
                     speedBonusScale: 0.0,
                     skyTintHex: 0xFF5C8A,
@@ -357,7 +359,7 @@ public enum CityDistrictCatalog {
                     index: 0,
                     nameKey: "ldn_brick",
                     primaryStyle: .londonVictorian,
-                    secondaryStyle: .classicOffice,
+                    secondaryStyle: .cityAccent,
                     trafficChance: 0.10,
                     speedBonusScale: 0.0,
                     skyTintHex: 0x7A8FA3,
@@ -405,7 +407,7 @@ public enum CityDistrictCatalog {
                     index: 0,
                     nameKey: "bcn_gothic",
                     primaryStyle: .barcelonaTerracotta,
-                    secondaryStyle: .classicOffice,
+                    secondaryStyle: .cityAccent,
                     trafficChance: 0.08,
                     speedBonusScale: 0.0,
                     skyTintHex: 0xE09165,
@@ -453,7 +455,7 @@ public enum CityDistrictCatalog {
                     index: 0,
                     nameKey: "sh_shikumen",
                     primaryStyle: .shanghaiShikumen,
-                    secondaryStyle: .classicOffice,
+                    secondaryStyle: .cityAccent,
                     trafficChance: 0.10,
                     speedBonusScale: 0.0,
                     skyTintHex: 0xA86E5C,

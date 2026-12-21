@@ -1173,9 +1173,9 @@ public final class LevelBuilder {
                 rootNode.addChild(overhead.node)
                 obstacles.append(overhead)
             }
-        } else if seqType == .hallway, generationMode == .endless, let plan = activeEndlessPlan {
+        } else if seqType == .hallway, generationMode == .endless {
             obstacles.append(contentsOf: placeEndlessObstacles(
-                plan: plan,
+                pattern: activeEndlessPlan?.pattern ?? specialHallwayPattern(width: width, vx: vx),
                 originX: originX,
                 width: width,
                 topY: topY,
@@ -1215,7 +1215,7 @@ public final class LevelBuilder {
             }
         } else if seqType == .roof, generationMode == .endless, let plan = activeEndlessPlan {
             obstacles.append(contentsOf: placeEndlessObstacles(
-                plan: plan,
+                pattern: plan.pattern,
                 originX: originX,
                 width: width,
                 topY: topY,

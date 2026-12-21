@@ -17,6 +17,7 @@ final class EndlessGenerationTests: XCTestCase {
         let topY: CGFloat
         let token: String
         let obstacleKinds: [ObstacleKind]
+        let lowBoxes: [CGFloat]
         let solidCount: Int
         let record: EndlessPlanRecord?
     }
@@ -66,7 +67,7 @@ final class EndlessGenerationTests: XCTestCase {
             let prevTop = i > 0 ? ordered[i - 1].topY : s.topY
             result.append(ChunkSample(index: s.index, type: s.type, minX: s.minX, maxX: s.maxX, topY: s.topY,
                                       token: retoken(s, prevTop: prevTop), obstacleKinds: s.obstacleKinds,
-                                      solidCount: s.solidCount, record: s.record))
+                                      lowBoxes: s.lowBoxes, solidCount: s.solidCount, record: s.record))
         }
         _ = harness.world
         return result
@@ -82,6 +83,7 @@ final class EndlessGenerationTests: XCTestCase {
             index: chunk.index, type: chunk.type, minX: chunk.frame.minX, maxX: chunk.frame.maxX, topY: chunk.frame.maxY,
             token: token,
             obstacleKinds: chunk.obstacles.sorted { $0.rect.minX < $1.rect.minX }.map(\.kind),
+            lowBoxes: chunk.obstacles.filter { $0.kind == .low }.map(\.rect.midX),
             solidCount: chunk.solidRects.count,
             record: builder.endlessPlanRecords[chunk.index]
         )
@@ -311,6 +313,29 @@ final class EndlessGenerationTests: XCTestCase {
     }
 
     // MARK: - Pacing
+
+    func testLongRunsOfferRegularOptionalSlowdowns() {
+        for speed: CGFloat in [300, 480] {
+            var gaps = [CGFloat]()
+            for city in GameCity.allCases {
+                for seed: UInt64 in [17, 83] {
+                    let chunks = generate(seed: seed, city: city, theme: .day, mode: .endless,
+                                          untilX: 60_000, speed: speed)
+                    let boxes = chunks.filter { $0.type == .roof && $0.record?.isSpecial == false && $0.token != "jam:J" }
+                        .flatMap(\.lowBoxes).filter { $0 < 60_000 }.sorted()
+                    // Include both ends and every special encounter in the measured distance.
+                    let points = [CGFloat(0)] + boxes + [60_000]
+                    let distances = zip(points, points.dropFirst()).map { ($1 - $0) / 10 }
+                    XCTAssertLessThanOrEqual(distances.max()!, 500, "\(city) seed \(seed), \(speed) pt/s")
+                    gaps += distances
+                }
+            }
+            gaps.sort()
+            let p95 = gaps[gaps.count * 95 / 100]
+            print("BOXES \(speed) pt/s gaps=\(gaps.count) median=\(gaps[gaps.count / 2]) p95=\(p95) max=\(gaps.last!) m")
+            XCTAssertLessThan(p95, 300)
+        }
+    }
 
     func testRelaxAndStumbleReliefProduceCleanFutureChunks() {
         let harness = Harness(theme: GameTheme.day.palette)

@@ -420,6 +420,7 @@ public struct EndlessPatternDirector {
     private var phaseRemaining: Int
     private var twoBeatFollowUp: EndlessPattern?
     private var stairStepsRemaining = 0
+    private var lastBoxMeters = 0
     private var chunksSinceSpecial = 0
     private var chunksUntilSpecial: Int
     private var lastSpecial: SequenceType?
@@ -502,7 +503,20 @@ public struct EndlessPatternDirector {
             return EndlessRoutePlan(pattern: follow, phase: .peak, districtIndex: districtIndex, isOpening: isOpening, isTwoBeatFollowUp: true, stepsRemaining: 0)
         }
 
+        let boxDue = distanceMeters - lastBoxMeters >= 110
+        // Keep the first quiet landing, but skip a second rest when a box is overdue.
+        if boxDue && phase == .relax { phaseRemaining = 1 }
         advancePhaseIfNeeded()
+
+        // Reserve a readable hop before selecting another ordinary roof. Never retrofit
+        // a reward roof, interrupt a pair, or put an obstacle on a relief landing.
+        if phase != .relax, boxDue {
+            let choices: [EndlessPattern] = phase == .peak && !isOpening
+                ? [.doubleHop, .hopSlide, .slideHop, .hutongHops, .tripleHop] : [.singleHop, .shortRoofHop]
+            let hop = select(from: choices, maxIntensity: 2, avoidCooldown: true) ?? .singleHop
+            return EndlessRoutePlan(pattern: hop, phase: phase, districtIndex: districtIndex,
+                                    isOpening: isOpening, isTwoBeatFollowUp: false, stepsRemaining: 0)
+        }
 
         var chosen: EndlessPattern
         switch phase {
@@ -541,7 +555,8 @@ public struct EndlessPatternDirector {
     public mutating func cancelStair() { stairStepsRemaining = 0 }
 
     /// Records what the builder actually produced so cooldowns follow the real route.
-    public mutating func recordBuilt(token: String, fellBack: Bool) {
+    public mutating func recordBuilt(token: String, fellBack: Bool, lastBoxMeters: Int? = nil) {
+        if let lastBoxMeters { self.lastBoxMeters = lastBoxMeters }
         if fellBack { fallbackCount += 1 }
         recentTokens.append(token)
         if recentTokens.count > Self.cooldownLength { recentTokens.removeFirst(recentTokens.count - Self.cooldownLength) }
@@ -579,6 +594,7 @@ public struct EndlessPatternDirector {
 
     /// Stumble relief applies only to chunks not yet generated.
     public mutating func signalStumble() {
+        stairStepsRemaining = 0
         pendingReliefChunks = max(pendingReliefChunks, 3)
         twoBeatFollowUp = nil
         phase = .relax

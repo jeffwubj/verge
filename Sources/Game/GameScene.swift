@@ -680,6 +680,7 @@ public final class GameScene: SKScene {
         activeModifiers = RunModifiers.combine(city: hud.selectedCity, theme: hud.selectedTheme)
         controller.modifiers = activeModifiers
         // Live-run mode gate: only endless dashes earn the capped smash refund; daily keeps legacy rules.
+        controller.endlessPacingEnabled = !hud.runMode.isDaily
         controller.dashSmashRefundEnabled = !hud.runMode.isDaily
         windCycleElapsed = 0
         currentWindDirection = 0

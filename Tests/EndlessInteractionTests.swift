@@ -21,6 +21,7 @@ final class EndlessInteractionTests: XCTestCase {
         builder.stampInkEnabled = true
         builder.reset(theme: GameTheme.day.palette, seed: seed, modifiers: mods, mode: .endless)
         let runner = PlayerController()
+        runner.endlessPacingEnabled = true
         runner.modifiers = mods
         runner.reset(at: builder.startingPlayerPosition)
         let runway = [CGRect(x: 0, y: 0, width: 15_000, height: runner.hitbox.minY)]

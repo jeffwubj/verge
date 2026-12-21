@@ -13,7 +13,7 @@ final class TraversalProbeTests: XCTestCase {
         var checked = 0, recovered = 0
         for (city, weather, speed, seed) in [
             (GameCity.shanghai, GameTheme.day, CGFloat(300), UInt64(4)),
-            (.beijing, .rain, 300, 1), (.newYork, .night, 260, 2),
+            (.beijing, .rain, 300, 1), (.beijing, .day, 410, 17), (.newYork, .night, 260, 2),
             (.london, .sunny, 320, 5), (.tokyo, .snow, 420, 6),
             (.bangkok, .day, 640, 1), (.barcelona, .day, 640, 3),
             (.shanghai, .day, 640, 4), (.sanFrancisco, .rain, 420, 3)
@@ -95,7 +95,16 @@ final class TraversalProbeTests: XCTestCase {
             if player.isDead || events.contains(.shieldSaved) || player.doubleJumpCounter > 0 { return false }
             let box = player.hitbox.offsetBy(dx: -dx, dy: 0)
             for o in chunk.obstacles where box.intersects(o.rect) { return false }
-            if box.midX >= chunk.frame.maxX - 40 { return actions.isEmpty && player.isOnFloor && abs(box.minY - chunk.frame.maxY) < 5 }
+            if box.midX >= chunk.frame.maxX - 40 {
+                guard actions.isEmpty, abs(box.minY - chunk.frame.maxY) < 5 else { return false }
+                if player.isOnFloor { return true }
+                // A 2pt step down between cars can briefly clear isOnFloor at this exact
+                // sample. Require a real ground jump from the seam, without an air jump.
+                guard chunk.type == .roof, chunk.solidRects.first?.maxY != chunk.frame.maxY else { return false }
+                let jump = player.advance(dt: dt, input: PlayerInput(jumpJustPressed: true),
+                                          solidRects: solids, isNearTakeoffEdge: false)
+                return jump.contains(.jumped(isDouble: false, isPerfect: false)) && !player.isDead
+            }
         }
         return false
     }
@@ -113,6 +122,7 @@ final class TraversalProbeTests: XCTestCase {
             player.advance(dt: 0.05, input: PlayerInput(jumpJustPressed: boost), solidRects: floor, isNearTakeoffEdge: boost)
         }
         XCTAssertEqual(player.velocity.x, speed, accuracy: 1)
+        player.endlessPacingEnabled = true
         player.addEnergy(-1)
         return player
     }
@@ -124,7 +134,7 @@ final class TraversalProbeTests: XCTestCase {
         let builder = LevelBuilder(worldLayer: world, foregroundLayer: foreground, theme: mods.theme.palette)
         builder.reset(theme: mods.theme.palette, seed: 4, modifiers: mods, mode: .endless)
         _ = builder.update(dt: dt, playerPosition: .zero, playerVelocityX: 300, isPlayerDashing: false,
-                           cameraLeftX: 0, cameraRightX: 15_000)
+                           cameraLeftX: 0, cameraRightX: 45_000)
         let roof = try XCTUnwrap(builder.chunks.first { $0.type == .collapse })
         let next = builder.chunks[roof.index + 1]
         let player = runner(at: roof.frame.maxY, mods: mods, speed: 300)

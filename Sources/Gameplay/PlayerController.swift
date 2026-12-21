@@ -170,6 +170,9 @@ public final class PlayerController {
             }
         }
     }
+    /// Set by the scene at run start. Daily keeps the original acceleration and rewards.
+    public var endlessPacingEnabled = false
+
     /// Endless-mode gate for the capped dash-smash refund. Set explicitly by the scene from the
     /// live run mode; daily runs leave it `false` and keep legacy behavior.
     public var dashSmashRefundEnabled: Bool = false
@@ -896,9 +899,20 @@ public final class PlayerController {
         // Smooth diminishing acceleration so open runs never rocket to uncontrollable speed in seconds.
         if speedX < 140 { return 24 }
         if speedX < 240 { return 14 }
+        // Ease toward cruising speed. Earned speed above it settles slowly between tricks.
+        if endlessPacingEnabled {
+            return min(8, max(-4, (410 - speedX) * 0.06))
+        }
         if speedX < 340 { return 8 }
         if speedX < 480 { return 4.5 }
         return 2.0
+    }
+
+    // Only the speed kept after a trick tapers. Active boosts and energy stay intact.
+    private func retainedBoost(_ amount: CGFloat, from base: CGFloat, ceiling: CGFloat = 500) -> CGFloat {
+        guard endlessPacingEnabled else { return amount }
+        let speed = base / speedMultiplier
+        return amount * min(1, max(0, (ceiling - speed) / 250))
     }
 
     private func performGroundJump(isPerfect: Bool, events: inout [PlayerEvent]) {
@@ -910,7 +924,7 @@ public final class PlayerController {
         velocity.y = GameConfig.maxJumpSpeed * Self.initialJumpVelocityScale
 
         if isPerfect {
-            velocity.x = min(effectiveMaxVelocityX, velocity.x + GameConfig.perfectBoostX)
+            velocity.x = min(effectiveMaxVelocityX, velocity.x + retainedBoost(GameConfig.perfectBoostX, from: velocity.x))
             addEnergy(GameConfig.perfectEnergyGain * modifiers.energyGainScale)
         }
 
@@ -1202,7 +1216,10 @@ public final class PlayerController {
         flightEndedThisStep = true
         flightTimer = 0
         if earlyDive {
-            let restored = max(flightBaseVelocityX, velocity.x - GameConfig.flightSpeedBoost * 0.6)
+            // The minimum flight cruise speed is temporary, even on an immediate dive.
+            let restored = endlessPacingEnabled
+                ? flightBaseVelocityX + retainedBoost(GameConfig.flightSpeedBoost * 0.20, from: flightBaseVelocityX)
+                : max(flightBaseVelocityX, velocity.x - GameConfig.flightSpeedBoost * 0.6)
             velocity.x = min(effectiveMaxVelocityX, max(0, restored))
             isFastFalling = true
             velocity.y = GameConfig.fastFallVelocity
@@ -1247,7 +1264,9 @@ public final class PlayerController {
         isDashing = false
         dashTimer = 0
         clearDashSmashRefund()
-        let carriedSpeed = max(dashBaseVelocityX, min(velocity.x, dashBaseVelocityX + 50))
+        // Deliberately chaining surges can carry more speed than perfect jumps alone.
+        let bonus = retainedBoost(50, from: dashBaseVelocityX, ceiling: 560)
+        let carriedSpeed = max(dashBaseVelocityX, min(velocity.x, dashBaseVelocityX + bonus))
         velocity.x = min(effectiveMaxVelocityX, carriedSpeed)
         if !isOnFloor {
             // Exiting a surge dash over a gap never drops you suddenly: brief hang time + keep a jump!

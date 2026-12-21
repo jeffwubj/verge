@@ -179,10 +179,18 @@ extension LevelBuilder {
 
     // MARK: - Obstacles
 
+    // Special hallways have no ordinary plan. Apply the same landing and exit
+    // margins instead of rolling independent props next to the doorway or edge.
+    func specialHallwayPattern(width: CGFloat, vx: CGFloat) -> EndlessPattern {
+        if width >= requiredWidth(for: .lowHallway, vx: vx) { return .lowHallway }
+        if width >= requiredWidth(for: .singleBeam, vx: vx) { return .singleBeam }
+        return .openRun
+    }
+
     /// Places the plan's actions left to right with readable spacing. Returns an empty list
     /// for clean patterns. Short roofs use tighter margins because they carry one action.
     func placeEndlessObstacles(
-        plan: EndlessRoutePlan,
+        pattern: EndlessPattern,
         originX: CGFloat,
         width: CGFloat,
         topY: CGFloat,
@@ -190,9 +198,9 @@ extension LevelBuilder {
         ceilingY: CGFloat? = nil,
         into root: SKNode
     ) -> [ObstacleInstance] {
-        let actions = plan.pattern.actions
-        guard !actions.isEmpty, plan.pattern != .trafficJam else { return [] }
-        let (entry, exit) = margins(for: plan.pattern, vx: vx)
+        let actions = pattern.actions
+        guard !actions.isEmpty, pattern != .trafficJam else { return [] }
+        let (entry, exit) = margins(for: pattern, vx: vx)
         let usable = width - entry - exit
         guard usable > 24 else { return [] }
 
@@ -207,7 +215,7 @@ extension LevelBuilder {
             let obstacle: ObstacleInstance
             switch action {
             case .jump:
-                obstacle = ObstacleNodeBuilder.makeLowObstacle(originX: clampedX, roofY: topY, useAltSheet: plan.pattern == .hutongHops)
+                obstacle = ObstacleNodeBuilder.makeLowObstacle(originX: clampedX, roofY: topY, useAltSheet: pattern == .hutongHops)
             case .slide:
                 obstacle = ObstacleNodeBuilder.makeOverheadObstacle(originX: clampedX, roofY: topY, width: 46, ceilingY: ceilingY, theme: theme)
             }
@@ -276,7 +284,12 @@ extension LevelBuilder {
             token = "special:\(chunk.type.rawValue)"
         }
         let fellBack = endlessFallbackReason != nil
-        endlessDirector?.recordBuilt(token: token, fellBack: fellBack)
+        // Count only actual low boxes on ordinary roofs. Traffic, beams and special
+        // encounters cannot substitute for a voluntary slowdown.
+        let lastBox = chunk.obstacles.last { $0.kind == .low }
+        let boxMeters = chunk.type == .roof && !isTraffic && !endlessChunkIsSpecial
+            ? lastBox.map { Int($0.rect.midX / 10) } : nil
+        endlessDirector?.recordBuilt(token: token, fellBack: fellBack, lastBoxMeters: boxMeters)
         endlessPlanRecords[chunk.index] = EndlessPlanRecord(
             chunkIndex: chunk.index,
             planned: activeEndlessPlan?.pattern,

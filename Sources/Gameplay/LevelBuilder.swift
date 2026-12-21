@@ -386,7 +386,7 @@ public final class LevelBuilder {
                 case .stomped:
                     break
                 }
-                // Anyone still on the stamped roof, or caught under the stamp face, is crushed.
+                // Anyone caught under the stamp face is crushed; the roof edges beside it stay safe.
                 if !leg.crushedPlayer, leg.phase != .waiting {
                     let faceBottomY = leg.legBottomNode.position.y
                     let crushZone = CGRect(

@@ -121,7 +121,6 @@ public final class GameScene: SKScene {
     /// `--flight-demo` fills energy to 100% and auto-triggers flight after launch for screenshots.
     private var debugFlightDemo = false
     private var debugFlightDemoTriggered = false
-    private var debugStampDemo = false
     #endif
 
     // MARK: - Run Scoring
@@ -320,13 +319,6 @@ public final class GameScene: SKScene {
         if args.contains("--autostart") {
             startRun()
         }
-        #if DEBUG
-        // TEMP verification only: auto-run and jump gaps / the REJECT stamp.
-        if args.contains("--stamp-demo") {
-            debugStampDemo = true
-            startRun()
-        }
-        #endif
     }
 
     // MARK: - Viewport Sizing
@@ -836,23 +828,6 @@ public final class GameScene: SKScene {
 
         // Build single-frame input snapshot.
         #if DEBUG
-        if debugStampDemo {
-            let nearEdge = levelBuilder.isPlayerNearTakeoffEdge(
-                playerX: controller.position.x,
-                playerBottomY: controller.hitbox.minY
-            )
-            var jumpStamp = false
-            for chunk in levelBuilder.chunks {
-                guard let leg = chunk.legState, leg.phase != .waiting else { continue }
-                if abs(controller.position.x - leg.anchorX) < 110 { jumpStamp = true }
-            }
-            if (nearEdge || jumpStamp) && controller.isOnFloor {
-                jumpQueued = true
-                jumpHeld = true
-            } else if !nearEdge && !jumpStamp {
-                jumpHeld = false
-            }
-        }
         if debugFlightDemo && !debugFlightDemoTriggered && runElapsed >= 0.35 && controller.isFlightReady {
             debugFlightDemoTriggered = true
             flightQueued = true

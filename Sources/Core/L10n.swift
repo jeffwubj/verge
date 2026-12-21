@@ -1036,6 +1036,12 @@ public enum L10n {
         pick(zh: "卡点回能!", ja: "ビート回復!", ko: "비트 충전!", en: "BEAT BOOST!", fr: "RYTHME + !", es: "¡PULSO +!")
     }
 
+    /// Shown when a crane charge rail pays out. The rail itself is marked with shapes, so this
+    /// callout only confirms the result; it is never the sole signal.
+    public static func craneRailChargeCallout(_ percent: Int) -> String {
+        pick(zh: "滑轨蓄能 +\(percent)%", ja: "レールチャージ +\(percent)%", ko: "레일 충전 +\(percent)%", en: "RAIL CHARGE +\(percent)%", fr: "RAIL CHARGÉ +\(percent) %", es: "RAÍL CARGADO +\(percent)%")
+    }
+
     public static var artComingSoonTag: String {
         pick(zh: "美术筹备中", ja: "アート準備中", ko: "아트 준비 중", en: "Art soon", fr: "Visuel bientôt", es: "Arte pronto")
     }

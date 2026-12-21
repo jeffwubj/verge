@@ -155,6 +155,11 @@ public final class GameScene: SKScene {
     private var lastDistanceMeters = 0
     /// Dollars already paid for distance this run. $1 is awarded every `salaryMetersPerDollar`.
     private var paidDistanceSalary = 0
+
+    // MARK: - Crane charge rails (optional, endless only)
+
+    private var craneRails = CraneChargeRailTracker()
+    private var craneRailNodes: [Int: SKNode] = [:]
     /// Distance / score thresholds celebrated with the top banner.
     private var milestones = RunMilestones()
     /// A score mark reached in the same moment as a distance mark waits for the next frame group.
@@ -415,6 +420,7 @@ public final class GameScene: SKScene {
         lastTrainEvent.cancel()
         removeLastTrainTickets()
         bossParry.reset()
+        clearCraneRails()
         hud.phase = .menu
         hud.clearCallout()
         hud.hideCoachCue()
@@ -636,6 +642,7 @@ public final class GameScene: SKScene {
         removeLastTrainTickets()
         lastTrainEvent.reset()
         bossParry.reset()
+        clearCraneRails()
         flightPickupSpawnTimer = 0
         flightPickupIndex = 0
         #if DEBUG
@@ -978,6 +985,8 @@ public final class GameScene: SKScene {
             updateFlightPickups(dt: dt)
             updateLastTrainEvent(dt: dt)
         }
+        // Runs after death too, so a slide broken by a fall resolves instead of hanging.
+        updateCraneRails()
         #if DEBUG
         let tAfterObs = CACurrentMediaTime()
         #endif
@@ -1298,6 +1307,7 @@ public final class GameScene: SKScene {
             case .died(let reason):
                 lastTrainEvent.cancel()
                 removeLastTrainTickets()
+                updateCraneRails()
                 highlights.noteDeath(cause: HighlightDeathCause(rawValue: reason.rawValue) ?? .wall)
                 clearInputs()
                 if reason == .wall {
@@ -1914,6 +1924,97 @@ public final class GameScene: SKScene {
     private func removeLastTrainTickets() {
         lastTrainTicketNodes.forEach { $0.removeFromParent() }
         lastTrainTicketNodes.removeAll()
+    }
+
+    // MARK: - Crane charge rails
+
+    /// Endless runs only. Daily challenges keep their existing rules, so no rail is ever marked there.
+    private var craneRailsEnabled: Bool {
+        CraneChargeRailRules.isEnabled(for: hud.runMode)
+    }
+
+    private func updateCraneRails() {
+        let decks = levelBuilder.chunks.compactMap { chunk -> CraneRailDeck? in
+            guard chunk.isCrane, let slab = chunk.solidRects.first else { return nil }
+            // The slab top is the walkable deck; the chunk frame can extend a few points past it.
+            return CraneRailDeck(
+                id: chunk.index,
+                deckMinX: chunk.frame.minX,
+                deckMaxX: chunk.frame.maxX,
+                deckTopY: slab.maxY
+            )
+        }
+        let sync = craneRails.sync(decks: decks, enabled: craneRailsEnabled)
+        for id in sync.retired {
+            craneRailNodes.removeValue(forKey: id)?.removeFromParent()
+        }
+        for id in sync.marked {
+            guard let span = craneRails.span(of: id) else { continue }
+            let node = CraneChargeRailVisuals.makeRail(
+                deckID: id,
+                span: span,
+                reducedMotion: MotionEffectsPolicy.prefersReducedMotion
+            )
+            worldLayer.addChild(node)
+            craneRailNodes[id] = node
+        }
+
+        let trainActive = lastTrainEvent.state == .warning || lastTrainEvent.state == .collecting
+        let sample = CraneRailRunnerSample(
+            feetX: controller.position.x,
+            feetY: controller.hitbox.minY,
+            isOnFloor: controller.isOnFloor,
+            isSliding: controller.isSliding,
+            isDashing: controller.isDashing,
+            isFlying: controller.isFlying,
+            isDead: controller.isDead,
+            attentionBusy: trainActive
+        )
+        let events = craneRails.update(
+            sample: sample,
+            energyGainScale: activeModifiers.energyGainScale,
+            railsEnabled: craneRailsEnabled
+        )
+        let reduced = MotionEffectsPolicy.prefersReducedMotion
+        for event in events {
+            switch event {
+            case .chargeBegan(let id):
+                if let node = craneRailNodes[id] {
+                    CraneChargeRailVisuals.apply(.charging, to: node, reducedMotion: reduced)
+                }
+            case .charged(let id, let energy):
+                let state = craneRails.state(of: id) ?? .charged
+                if let node = craneRailNodes[id] {
+                    CraneChargeRailVisuals.apply(state, to: node, reducedMotion: reduced)
+                }
+                guard energy > 0 else { break }
+                controller.addEnergy(energy)
+                let percent = Int((energy * 100).rounded())
+                hud.triggerCallout(L10n.craneRailChargeCallout(percent), kind: .surge)
+                audio.playPerfect()
+                lightHaptic.impactOccurred()
+                if let span = craneRails.span(of: id) {
+                    CraneChargeRailVisuals.playChargeBurst(
+                        at: CGPoint(x: span.endX, y: span.deckTopY + 8),
+                        in: foregroundLayer,
+                        reducedMotion: reduced
+                    )
+                }
+                pushHUDStats(force: true)
+            case .missed(let id), .broken(let id), .withdrawn(let id):
+                if let node = craneRailNodes[id], let state = craneRails.state(of: id) {
+                    CraneChargeRailVisuals.apply(state, to: node, reducedMotion: reduced)
+                }
+            case .retired(let id):
+                craneRailNodes.removeValue(forKey: id)?.removeFromParent()
+            }
+        }
+    }
+
+    private func clearCraneRails() {
+        craneRailNodes.values.forEach { $0.removeFromParent() }
+        craneRailNodes.removeAll()
+        craneRails.reset()
     }
 
     private func updateDashLesson(dt: TimeInterval) {

@@ -136,6 +136,11 @@ public final class GameScene: SKScene {
     private var flightPickupFrames: [SKTexture] = []
     private var flightPickupSpawnTimer: TimeInterval = 0
     private var flightPickupIndex: Int = 0
+
+    // MARK: - Last-train event (optional, once per run)
+
+    private var lastTrainEvent = LastTrainEvent()
+    private var lastTrainTicketNodes: [SKSpriteNode] = []
     private var lastDistanceMeters = 0
     /// Dollars already paid for distance this run. $1 is awarded every `salaryMetersPerDollar`.
     private var paidDistanceSalary = 0
@@ -375,6 +380,8 @@ public final class GameScene: SKScene {
 
     public func returnToMenu() {
         clearInputs()
+        lastTrainEvent.cancel()
+        removeLastTrainTickets()
         hud.phase = .menu
         hud.clearCallout()
         hud.hideCoachCue()
@@ -581,6 +588,8 @@ public final class GameScene: SKScene {
         dashesCount = 0
         flightsCount = 0
         flightPickupNodes.removeAll()
+        removeLastTrainTickets()
+        lastTrainEvent.reset()
         flightPickupSpawnTimer = 0
         flightPickupIndex = 0
         #if DEBUG
@@ -900,6 +909,7 @@ public final class GameScene: SKScene {
         if !controller.isDead {
             evaluateObstacles()
             updateFlightPickups(dt: dt)
+            updateLastTrainEvent(dt: dt)
         }
         #if DEBUG
         let tAfterObs = CACurrentMediaTime()
@@ -1144,6 +1154,8 @@ public final class GameScene: SKScene {
                 mediumHaptic.prepare()
 
             case .flightStarted:
+                lastTrainEvent.cancel()
+                removeLastTrainTickets()
                 audio.playDash()
                 audio.playPerfect()
                 flightsCount += 1
@@ -1202,6 +1214,8 @@ public final class GameScene: SKScene {
                 pushHUDStats(force: true)
 
             case .died(let reason):
+                lastTrainEvent.cancel()
+                removeLastTrainTickets()
                 clearInputs()
                 if reason == .wall {
                     audio.playWallHit()
@@ -1606,6 +1620,76 @@ public final class GameScene: SKScene {
             }
         }
         flightPickupNodes = remaining
+    }
+
+    // MARK: - Last-train event (optional, once per run)
+
+    private func updateLastTrainEvent(dt: TimeInterval) {
+        let canStart = hud.coachCue == nil && !controller.isFlying && !controller.isDashing &&
+            hud.districtBanner == nil && districtBannerTimer <= 0
+        let action = lastTrainEvent.update(distanceMeters: controller.distanceMeters, dt: dt, canStart: canStart)
+        switch action {
+        case .started:
+            hud.triggerCallout(L10n.calloutSurge, kind: .warning)
+        case .completed(let success, let bonus):
+            removeLastTrainTickets()
+            if success {
+                awardBonus(bonus)
+                hud.triggerCallout(L10n.salaryGainText(bonus), kind: .perfect)
+            }
+        case .skipped, .cancelled:
+            removeLastTrainTickets()
+        case .none:
+            break
+        }
+
+        if lastTrainEvent.state == .collecting && lastTrainTicketNodes.isEmpty {
+            spawnLastTrainTickets()
+        }
+        guard lastTrainEvent.state == .collecting else { return }
+        let collectRect = controller.hitbox.insetBy(dx: -12, dy: -14)
+        var remaining: [SKSpriteNode] = []
+        for node in lastTrainTicketNodes {
+            if collectRect.contains(node.position) {
+                if lastTrainEvent.collectTicket(0) {
+                    score += 1
+                    hud.addScorePopup(1, multiplier: 1)
+                    audio.playPerfect()
+                    node.removeAllActions()
+                    node.run(.sequence([.group([.scale(to: 1.7, duration: 0.1), .fadeOut(withDuration: 0.1)]), .removeFromParent()]))
+                }
+            } else if node.position.x < controller.position.x - 36 {
+                node.removeFromParent()
+            } else {
+                remaining.append(node)
+            }
+        }
+        lastTrainTicketNodes = remaining
+    }
+
+    private func spawnLastTrainTickets() {
+        guard !lastTrainTicketNodes.isEmpty == false else { return }
+        if flightPickupFrames.isEmpty {
+            flightPickupFrames = AssetManifest.shared.sliceHorizontalSheet(named: "flight-pickup", frameWidth: 12, frameHeight: 12)
+        }
+        guard !flightPickupFrames.isEmpty else { return }
+        let baseX = controller.position.x + 92
+        let baseY = controller.position.y + 18
+        for index in 0..<LastTrainEvent.ticketCount {
+            let texture = flightPickupFrames[index % flightPickupFrames.count]
+            texture.filteringMode = .nearest
+            let node = SKSpriteNode(texture: texture, size: CGSize(width: 16, height: 16))
+            node.position = CGPoint(x: baseX + CGFloat(index) * 48, y: baseY + CGFloat(index == 1 ? 20 : 0))
+            node.zPosition = GameConfig.playerZ - 0.5
+            foregroundLayer.addChild(node)
+            node.run(.repeatForever(.sequence([.moveBy(x: 0, y: 3, duration: 0.22), .moveBy(x: 0, y: -3, duration: 0.22)])))
+            lastTrainTicketNodes.append(node)
+        }
+    }
+
+    private func removeLastTrainTickets() {
+        lastTrainTicketNodes.forEach { $0.removeFromParent() }
+        lastTrainTicketNodes.removeAll()
     }
 
     private func updateDashLesson(dt: TimeInterval) {

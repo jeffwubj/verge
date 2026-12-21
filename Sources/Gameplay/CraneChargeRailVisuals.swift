@@ -43,15 +43,6 @@ public enum CraneChargeRailVisuals {
         chevron.fillColor = UIColor(white: 1.0, alpha: 0.95)
         chevron.strokeColor = UIColor(white: 0.05, alpha: 0.9)
         chevron.lineWidth = 1
-        let cue = SKLabelNode(fontNamed: "Menlo-Bold")
-        cue.text = L10n.pick(zh: "滑铲充能", ja: "滑って充電", ko: "슬라이드 충전", en: "SLIDE +", fr: "GLISSE +", es: "DESLIZA +")
-        cue.fontSize = 12
-        cue.position = CGPoint(x: span.length / 2, y: 10)
-        let plate = SKSpriteNode(color: UIColor(white: 0.05, alpha: 0.9), size: CGSize(width: cue.frame.width + 10, height: 18))
-        plate.position = CGPoint(x: cue.position.x, y: 15)
-        plate.zPosition = -1
-        chevron.addChild(plate)
-        chevron.addChild(cue)
         root.addChild(chevron)
 
         // End gate: two short posts with an open top, so the finish is a shape, not a hue.

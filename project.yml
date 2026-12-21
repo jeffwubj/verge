@@ -47,6 +47,9 @@ targets:
       # Sources group above so each file lands in its own localization instead of the bundle root.
       - path: Sources/Localization
         buildPhase: resources
+      # App Store / TestFlight required-reason API declarations. Must be copied into the app bundle.
+      - path: PrivacyInfo.xcprivacy
+        buildPhase: resources
       - path: Assets/images
         buildPhase: resources
         type: folder

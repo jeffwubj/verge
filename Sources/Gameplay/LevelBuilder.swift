@@ -98,15 +98,26 @@ public final class LevelBuilder {
     private unowned let worldLayer: SKNode
     private unowned let foregroundLayer: SKNode
 
-    private var rng: SeededRNG
-    private var curIndex: Int = 0
+    var rng: SeededRNG
+    var curIndex: Int = 0
     private var nextIndex: Int = 0
     private var nextTypeIndex: Int = 0
     private var lastPassedType: SequenceType = .hallway
     private var currentType: SequenceType = .hallway
     private var playerWasOnCrane: Bool = false
-    private var nextBossWorldX: CGFloat = 16_000
+    var nextBossWorldX: CGFloat = 16_000
     private var patternDirector = PatternDirector()
+
+    /// Legacy (daily) or endless generation. Defaults to legacy so existing callers and tests
+    /// keep the Build 16 layout; `GameScene` sets endless explicitly for endless runs.
+    public private(set) var generationMode: LevelGenerationMode = .legacy
+    var endlessDirector: EndlessPatternDirector?
+    /// The plan being realized for the chunk under construction, plus its fallback state.
+    var activeEndlessPlan: EndlessRoutePlan?
+    var endlessFallbackReason: RouteFallbackReason?
+    var endlessChunkIsSpecial = false
+    /// Chunk index → plan record, for tests and telemetry. Endless mode only.
+    var endlessPlanRecords: [Int: EndlessPlanRecord] = [:]
 
     private let setPiecePool: [SequenceType] = [.hallway, .collapse, .bomb, .crane, .billboard, .leg, .boss]
     private var gibFramesCache: [SKTexture]?
@@ -141,7 +152,15 @@ public final class LevelBuilder {
 
     /// Clears existing chunks and deterministically rebuilds the level from `seed` with `modifiers`.
     public func reset(theme: ThemePalette, seed: UInt64, modifiers: RunModifiers) {
+        reset(theme: theme, seed: seed, modifiers: modifiers, mode: generationMode)
+    }
+
+    /// Clears existing chunks and deterministically rebuilds the level from `seed` with `modifiers`.
+    /// The generation `mode` is stored so later resets without a mode keep it; pass it explicitly
+    /// whenever the run mode can change.
+    public func reset(theme: ThemePalette, seed: UInt64, modifiers: RunModifiers, mode: LevelGenerationMode) {
         self.modifiers = modifiers
+        self.generationMode = mode
         reset(theme: theme, seed: seed)
     }
 
@@ -151,6 +170,11 @@ public final class LevelBuilder {
         self.currentSeed = seed
         self.rng = SeededRNG(seed: seed)
         self.patternDirector = PatternDirector(seed: seed)
+        self.endlessDirector = generationMode == .endless ? EndlessPatternDirector(seed: seed, city: modifiers.city) : nil
+        self.endlessPlanRecords.removeAll()
+        self.activeEndlessPlan = nil
+        self.endlessFallbackReason = nil
+        self.endlessChunkIsSpecial = false
         for chunk in chunks {
             removeChunkNodes(chunk)
         }
@@ -181,8 +205,12 @@ public final class LevelBuilder {
     }
 
     /// Cools future special-piece selection after the player stumbles.
+    ///
+    /// Only chunks that have not been generated yet are affected; visible terrain never moves.
+    /// Daily (legacy) runs ignore stumbles so every player gets the same layout.
     public func signalPlayerStumble() {
-        patternDirector.signalStumble()
+        guard generationMode == .endless else { return }
+        endlessDirector?.signalStumble()
     }
 
     /// Dynamically re-tints all active buildings, takeoff edge markers, and overhead hazard beams.
@@ -833,7 +861,21 @@ public final class LevelBuilder {
         let prev = chunks.last
 
         var seqType: SequenceType = .roof
-        if curIndex == nextIndex {
+        activeEndlessPlan = nil
+        endlessFallbackReason = nil
+        endlessChunkIsSpecial = false
+        if generationMode == .endless {
+            if curIndex >= 2, var director = endlessDirector {
+                if let special = director.nextSpecial(weights: modifiers.weights) {
+                    seqType = special
+                    endlessChunkIsSpecial = true
+                } else {
+                    let meters = max(0, Int(((prev?.frame.maxX ?? 0) / 10.0).rounded()))
+                    activeEndlessPlan = director.planNext(distanceMeters: meters)
+                }
+                endlessDirector = director
+            }
+        } else if curIndex == nextIndex {
             seqType = setPiecePool[nextTypeIndex]
             nextIndex += rng.int(in: 3...6)
             nextTypeIndex = pickWeightedSetPieceIndex()
@@ -913,6 +955,19 @@ public final class LevelBuilder {
                 seqType = .roof
                 // The opportunity is consumed; leave one complete safe chunk before retrying.
                 nextIndex = curIndex + 2
+                if generationMode == .endless {
+                    endlessDirector?.deferSpecial()
+                    endlessChunkIsSpecial = false
+                    let meters = max(0, Int((prev.frame.maxX / 10.0).rounded()))
+                    activeEndlessPlan = endlessDirector?.planNext(distanceMeters: meters)
+                }
+            }
+
+            if generationMode == .endless, let plan = activeEndlessPlan {
+                applyEndlessGeometry(plan: plan, prev: prev, vx: vx, seqType: &seqType, topY: &topY, width: &width, hallHeight: &hallHeight)
+                let rise = topY - prev.frame.maxY
+                let gap = computeSafeGap(velocityX: vx, rise: rise, isHallway: seqType == .hallway)
+                originX = prev.frame.maxX + gap
             }
         }
 
@@ -920,6 +975,9 @@ public final class LevelBuilder {
             seqType = .boss
             width = max(width, 900)
             nextBossWorldX = originX + 14_000
+            // A boss roof replaces whatever was planned here; it is not a fallback.
+            activeEndlessPlan = nil
+            endlessChunkIsSpecial = true
         }
 
         // Snap crane & billboard widths to 32pt tile grid.
@@ -1119,6 +1177,16 @@ public final class LevelBuilder {
                 rootNode.addChild(overhead.node)
                 obstacles.append(overhead)
             }
+        } else if seqType == .hallway, generationMode == .endless, let plan = activeEndlessPlan {
+            obstacles.append(contentsOf: placeEndlessObstacles(
+                plan: plan,
+                originX: originX,
+                width: width,
+                topY: topY,
+                vx: vx,
+                ceilingY: hallwayCeilingY,
+                into: rootNode
+            ))
         } else if seqType == .hallway {
             var usedXs: [CGFloat] = []
             // Guarantee an exciting hallway rhythm with occasional overhead slide beams.
@@ -1148,6 +1216,19 @@ public final class LevelBuilder {
                         usedXs.append(ox)
                     }
                 }
+            }
+        } else if seqType == .roof, generationMode == .endless, let plan = activeEndlessPlan {
+            obstacles.append(contentsOf: placeEndlessObstacles(
+                plan: plan,
+                originX: originX,
+                width: width,
+                topY: topY,
+                vx: vx,
+                into: rootNode
+            ))
+            if plan.pattern == .stepUpReward, let step = endlessStepRect(originX: originX, width: width, topY: topY) {
+                solidRects.append(step)
+                rootNode.addChild(EndlessStepVisualBuilder.build(rect: step, theme: theme))
             }
         } else if seqType == .roof {
             var usedXs: [CGFloat] = []
@@ -1241,6 +1322,9 @@ public final class LevelBuilder {
         )
 
         chunks.append(chunk)
+        if generationMode == .endless, curIndex >= 2 {
+            recordEndlessChunk(chunk, previous: prev, isTraffic: isTrafficChunk)
+        }
         curIndex += 1
     }
 
@@ -1258,6 +1342,16 @@ public final class LevelBuilder {
             return district.primaryStyle
         }
         if seqType == .roof {
+            if generationMode == .endless, let plan = activeEndlessPlan {
+                // The pattern decides traffic, not an independent art roll, so the route stays readable.
+                if plan.pattern == .trafficJam {
+                    return .trafficOverpass
+                }
+                // Traffic art changes collision (vehicles), so a clean planned roof must not pick it up.
+                let primary = district.primaryStyle == .trafficOverpass ? district.secondaryStyle : district.primaryStyle
+                let secondary = district.secondaryStyle == .trafficOverpass ? primary : district.secondaryStyle
+                return rng.bool(chance: 0.70) ? primary : secondary
+            }
             if rng.bool(chance: district.trafficChance) {
                 return .trafficOverpass
             }

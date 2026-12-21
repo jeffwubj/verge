@@ -678,7 +678,7 @@ public final class GameScene: SKScene {
         spotlightOverlay.isHidden = !activeModifiers.isSpotlightNight
         spotlightOverlay.alpha = activeModifiers.isSpotlightNight ? Self.nightSpotlightAlpha : 0.0
         levelBuilder.stampInkEnabled = !hud.runMode.isDaily
-        levelBuilder.reset(theme: palette, seed: telemetryRunSeed, modifiers: activeModifiers)
+        levelBuilder.reset(theme: palette, seed: telemetryRunSeed, modifiers: activeModifiers, mode: hud.runMode.isDaily ? .legacy : .endless)
         hud.missions.startNewRun()
         missionToastTimer = 0
         lastMissionUpdateDistance = 0
@@ -726,7 +726,7 @@ public final class GameScene: SKScene {
         let palette = hud.selectedTheme.palette
         activeModifiers = RunModifiers.combine(city: hud.selectedCity, theme: hud.selectedTheme)
         levelBuilder.stampInkEnabled = !hud.runMode.isDaily
-        levelBuilder.reset(theme: palette, seed: hud.runMode.makeSeed(), modifiers: activeModifiers)
+        levelBuilder.reset(theme: palette, seed: hud.runMode.makeSeed(), modifiers: activeModifiers, mode: hud.runMode.isDaily ? .legacy : .endless)
         spotlightOverlay.isHidden = !activeModifiers.isSpotlightNight
         spotlightOverlay.alpha = activeModifiers.isSpotlightNight ? Self.nightSpotlightAlpha : 0.0
         weather?.windFactor = 0
@@ -1178,6 +1178,8 @@ public final class GameScene: SKScene {
                 audio.playFootstep(onCrane: onCrane)
 
             case .stumbled:
+                // Endless runs ease the next few not-yet-generated chunks; daily layouts never change.
+                levelBuilder.signalPlayerStumble()
                 highlights.log(.stumbled)
                 audio.playStumble()
                 quake(0.015)

@@ -9,6 +9,9 @@ import UIKit
 /// roof past the stamp. Sliding or dashing through that imprint recovers a little energy.
 /// Standing, jumping, or missing it does nothing. Daily runs never arm this.
 enum StampInkBonus {
+    /// Keep the full face below the HUD and above a runner on the upper deck.
+    static let pressTravel: CGFloat = 80
+    static let plateWidth: CGFloat = 108
     /// Matches `LevelBuilder.stampCrushHalfWidth`: the lethal face is 112pt wide.
     static let crushHalfWidth: CGFloat = 56
     /// Crush stays live for this long after the face lands, so the stomp itself still kills.
@@ -114,6 +117,36 @@ struct StampInkState {
 /// without relying on color alone. Reduce Motion holds the mark steady.
 @MainActor
 enum StampInkVisualBuilder {
+    // Shared 5×7 pixel lettering for the moving face and its permanent roof print.
+    private static let plateTexture: SKTexture = {
+        let canvas = PixelCanvas(width: 43, height: 13)
+        let paper = RGBA.rgb(255, 248, 208)
+        canvas.fillRect(0, 0, 43, 13, .rgb(74, 9, 24))
+        canvas.fillRect(1, 1, 41, 11, .rgb(203, 26, 42))
+        canvas.strokeRect(1, 1, 41, 11, paper)
+        let e = [31, 16, 16, 30, 16, 16, 31]
+        let letters = [[30, 17, 17, 30, 20, 18, 17], e, [7, 2, 2, 2, 2, 18, 12],
+                       e, [15, 16, 16, 16, 16, 16, 15], [31, 4, 4, 4, 4, 4, 4]]
+        for (i, rows) in letters.enumerated() {
+            for (y, bits) in rows.enumerated() {
+                for x in 0..<5 where bits & (16 >> x) != 0 {
+                    canvas.set(4 + i * 6 + x, y + 3, paper)
+                }
+            }
+        }
+        let texture = SKTexture(image: canvas.image() ?? UIImage())
+        texture.filteringMode = .nearest
+        return texture
+    }()
+
+    static func rejectPlate(at point: CGPoint) -> SKSpriteNode {
+        let plate = SKSpriteNode(texture: plateTexture, size: CGSize(width: StampInkBonus.plateWidth, height: 32))
+        plate.name = "stamp.reject"
+        plate.position = point
+        plate.zPosition = 1
+        return plate
+    }
+
     static func makePreview(plan: StampInkBonus.Plan, theme: ThemePalette) -> SKNode {
         let node = makeMark(plan: plan, theme: theme, bright: false)
         node.alpha = 0.45

@@ -478,22 +478,31 @@ public final class LevelBuilder {
 
             // The endless press always retracts before the split. Daily presses still crush.
             if var leg = chunk.legState {
+                let route = leg.ink?.route
+                // GameScene supplies the previous rendered viewport. Wait for the
+                // lettering to clear its right edge, even on a narrow screen.
+                let visible = cameraRightX >= leg.anchorX + StampInkBonus.plateWidth / 2 && cameraLeftX <= leg.anchorX
+                var descent: CGFloat = 0
+                if let route, visible, leg.phase != .waiting, !route.isOpen {
+                    descent = route.advancePress(dt: clampedDT, lead: leg.anchorX - playerPosition.x,
+                                                 speed: playerVelocityX)
+                }
                 switch leg.phase {
                 case .waiting:
-                    if playerPosition.x > leg.anchorX - 480 {
+                    if route != nil ? visible : playerPosition.x > leg.anchorX - 480 {
                         leg.phase = .falling
                         leg.legBottomNode.isHidden = false
                         leg.legTopNode.isHidden = false
                     }
                 case .falling:
-                    let fdt = CGFloat(clampedDT)
-                    leg.legBottomNode.position.y += leg.velocityY * fdt
-                    if leg.ink?.route != nil {
-                        // A sprint can compress the animation, never the safe passage.
-                        let lead = max(0, leg.anchorX - playerPosition.x - 300)
-                        leg.legBottomNode.position.y = min(leg.legBottomNode.position.y, leg.targetBottomY + lead)
+                    if route == nil {
+                        leg.legBottomNode.position.y += leg.velocityY * CGFloat(clampedDT)
+                    } else if visible {
+                        leg.legBottomNode.position.y = leg.targetBottomY + StampInkBonus.pressTravel * (1 - descent)
                     }
-                    if leg.legBottomNode.position.y <= leg.targetBottomY {
+                    // SpriteKit stores positions with less precision than CGFloat.
+                    let landed = route == nil ? leg.legBottomNode.position.y <= leg.targetBottomY : descent >= 1
+                    if landed {
                         leg.legBottomNode.position.y = leg.targetBottomY
                         leg.velocityY = 0
                         leg.phase = .stomped
@@ -1589,8 +1598,9 @@ public final class LevelBuilder {
             leg.ink = StampInkState()
             if generationMode == .endless {
                 leg.ink?.route = SplitRoute(kind: .stamp, roof: frame, id: curIndex, root: root)
-                legBottom.position.y = frame.maxY + 148
-                leg.velocityY = -400
+                legBottom.position.y = leg.targetBottomY + StampInkBonus.pressTravel
+                legBottom.zPosition = 14
+                legBottom.addChild(StampInkVisualBuilder.rejectPlate(at: CGPoint(x: 0, y: 17)))
             }
         }
         return leg
@@ -1623,6 +1633,13 @@ public final class LevelBuilder {
             ink.plan = plan
             ink.phase = .settling
             ink.settleTimer = 0
+            if ink.route != nil {
+                // Dry seal belongs to the roof, independent of either reward's lifetime.
+                let seal = StampInkVisualBuilder.rejectPlate(at: CGPoint(x: leg.anchorX, y: chunk.baseFrame.maxY + 13))
+                seal.setScale(0.75)
+                seal.zPosition = 9
+                chunk.rootNode.addChild(seal)
+            }
             let preview = StampInkVisualBuilder.makePreview(plan: plan, theme: theme)
             chunk.rootNode.addChild(preview)
             ink.previewNode = preview
@@ -1631,9 +1648,8 @@ public final class LevelBuilder {
             ink.settleTimer += dt
             guard let plan = ink.plan else { return }
             if let route = ink.route {
-                let lead = leg.anchorX - playerX
-                let lift = route.advance(lead: lead, settled: ink.settleTimer)
-                leg.legBottomNode.position.y = leg.targetBottomY + 78 * lift
+                let lift = route.lift
+                leg.legBottomNode.position.y = leg.targetBottomY + StampInkBonus.pressTravel * lift * lift * (3 - 2 * lift)
                 guard route.isOpen else { return }
                 events.append(.stampRaised)
             } else {

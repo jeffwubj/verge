@@ -16,7 +16,7 @@ final class RoofCollectibleSystemTests: XCTestCase {
         let tokyo = RoofCollectiblePlanner.itemIdentifier(city: .tokyo, kind: .food)
         let london = RoofCollectiblePlanner.itemIdentifier(city: .london, kind: .food)
         XCTAssertNotEqual(tokyo, london)
-        let placement = RoofCollectiblePlanner.plan(seed: 7, chunkRect: CGRect(x: 0, y: -300, width: 400, height: 500), roofY: 180, obstacles: [], city: .tokyo, featured: true)
+        let placement = RoofCollectiblePlanner.plan(seed: 7, chunkRect: CGRect(x: 0, y: -300, width: 400, height: 500), roofY: 200, obstacles: [], city: .tokyo, featured: true)
         XCTAssertEqual(placement?.itemIdentifier.hasPrefix("tokyo-"), true)
         XCTAssertEqual(placement?.value, 4)
     }
@@ -26,7 +26,7 @@ final class RoofCollectibleSystemTests: XCTestCase {
         let chunk = CGRect(x: 0, y: -300, width: 600, height: 500)
         var placed = 0
         for seed in 1...20 {
-            guard let placement = RoofCollectiblePlanner.plan(seed: UInt64(seed), chunkRect: chunk, roofY: 180, obstacles: [obstacle], city: .beijing) else {
+            guard let placement = RoofCollectiblePlanner.plan(seed: UInt64(seed), chunkRect: chunk, roofY: 200, obstacles: [obstacle], city: .beijing) else {
                 XCTFail("seed \(seed) should still place a pickup beside the obstacle")
                 continue
             }
@@ -37,6 +37,52 @@ final class RoofCollectibleSystemTests: XCTestCase {
             XCTAssertLessThanOrEqual(placement.rect.maxX, lane.maxX)
         }
         XCTAssertEqual(placed, 20)
+    }
+
+    func testPlacementSitsOnRoofWithGroundRunnerOverlap() {
+        let chunk = CGRect(x: 0, y: -300, width: 420, height: 500)
+        let placement = RoofCollectiblePlanner.plan(seed: 41, chunkRect: chunk, roofY: 200, obstacles: [], city: .tokyo)
+        XCTAssertEqual(placement?.rect.minY, 202)
+        XCTAssertNotNil(placement)
+        if let placement {
+            let runner = CGRect(x: placement.rect.midX - 8, y: 200, width: 16, height: 18)
+            XCTAssertTrue(runner.intersects(placement.rect))
+        }
+    }
+
+    func testDenseOrUnsafeSurfaceHasNoPickup() {
+        let chunk = CGRect(x: 0, y: -300, width: 600, height: 500)
+        let series = [
+            CGRect(x: 160, y: 200, width: 24, height: 24),
+            CGRect(x: 280, y: 200, width: 24, height: 24)
+        ]
+        XCTAssertNil(RoofCollectiblePlanner.plan(seed: 8, chunkRect: chunk, roofY: 200, obstacles: series, city: .london))
+        XCTAssertNil(RoofCollectiblePlanner.plan(seed: 8, chunkRect: chunk, roofY: 220, obstacles: [], city: .london))
+        XCTAssertNil(RoofCollectiblePlanner.plan(seed: 8, chunkRect: CGRect(x: 0, y: -300, width: 270, height: 500), roofY: 200, obstacles: [], city: .london))
+    }
+
+    func testFlightRewardMovesOutOfFacadeOrSkipsBlockedColumn() {
+        let wall = CGRect(x: 80, y: -280, width: 40, height: 500)
+        let safe = FlightRewardPlacement.safeY(
+            atX: 100, preferredY: 180, minY: 86, maxY: 258,
+            solids: [wall], obstacles: []
+        )
+        XCTAssertNotNil(safe)
+        XCTAssertGreaterThanOrEqual(safe ?? 0, 230)
+        let blocked = FlightRewardPlacement.safeY(
+            atX: 100, preferredY: 180, minY: 86, maxY: 258,
+            solids: [CGRect(x: 80, y: 0, width: 40, height: 300)], obstacles: []
+        )
+        XCTAssertNil(blocked)
+    }
+
+    @MainActor
+    func testRewardVisualHasSharedHaloAndSparkles() {
+        let node = RoofCollectibleVisualBuilder.make(texture: nil, at: CGPoint(x: 20, y: 209))
+        XCTAssertNotNil(node.childNode(withName: "reward.halo"))
+        XCTAssertNotNil(node.childNode(withName: "reward.groundGlow"))
+        XCTAssertNotNil(node.childNode(withName: "reward.icon"))
+        XCTAssertEqual(node.children.filter { $0.name == "reward.sparkle" }.count, 2)
     }
 
     @MainActor

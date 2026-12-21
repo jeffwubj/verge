@@ -1074,15 +1074,16 @@ public final class LevelBuilder {
         }
 
         // First-pass collectibles only appear on ordinary roofs and hallways.
-        if seqType == .roof || seqType == .hallway {
+        if (seqType == .roof || seqType == .hallway) && !isTrafficChunk {
             let seed = currentSeed &+ UInt64(curIndex &* 7919)
             let obstacleRects = obstacles.map(\.rect)
             if let placement = RoofCollectiblePlanner.plan(seed: seed, chunkRect: chunkFrame, roofY: topY, obstacles: obstacleRects, city: modifiers.city, featured: curIndex % 5 == 0) {
                 let frames = AssetManifest.shared.sliceHorizontalSheet(named: "flight-pickup", frameWidth: 12, frameHeight: 12)
                 let texture = frames.isEmpty ? nil : frames[Int(seed % UInt64(frames.count))]
-                let node = SKSpriteNode(texture: texture, size: CGSize(width: 16, height: 16))
-                node.position = CGPoint(x: placement.rect.midX, y: placement.rect.midY)
-                node.zPosition = GameConfig.playerZ - 0.5
+                let node = RoofCollectibleVisualBuilder.make(
+                    texture: texture,
+                    at: CGPoint(x: placement.rect.midX, y: placement.rect.midY)
+                )
                 rootNode.addChild(node)
                 collectibles.append(RoofCollectible(kind: placement.kind, itemIdentifier: placement.itemIdentifier, value: placement.value, worldRect: placement.rect, node: node))
             }

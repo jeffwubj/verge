@@ -1630,11 +1630,21 @@ public final class GameScene: SKScene {
         tex.filteringMode = .nearest
 
         let node = SKSpriteNode(texture: tex, size: CGSize(width: 14, height: 14))
-        // Spread pickups across the steerable vertical band so climbing/descending is rewarding.
+        // Flight rewards may float, but must not appear inside facades or hazards.
         let yWave = sin(x * 0.011) * 48.0
         let rawY = 205.0 + yWave
-        node.position = CGPoint(x: x, y: min(GameConfig.flightMaxY - 12, max(GameConfig.flightMinY + 46, rawY)))
+        let obstacleRects = levelBuilder.chunks.flatMap { $0.obstacles.map(\.rect) }
+        guard let safeY = FlightRewardPlacement.safeY(
+            atX: x,
+            preferredY: rawY,
+            minY: GameConfig.flightMinY + 18,
+            maxY: GameConfig.flightMaxY - 18,
+            solids: levelBuilder.allSolidRects,
+            obstacles: obstacleRects
+        ) else { return }
+        node.position = CGPoint(x: x, y: safeY)
         node.zPosition = GameConfig.playerZ - 0.5
+        RoofCollectibleVisualBuilder.decorate(node)
         foregroundLayer.addChild(node)
         let bob = SKAction.repeatForever(.sequence([
             .moveBy(x: 0, y: 3, duration: 0.25),
@@ -1736,13 +1746,25 @@ public final class GameScene: SKScene {
         }
         guard !flightPickupFrames.isEmpty else { return }
         let baseX = controller.position.x + 92
-        let baseY = controller.position.y + 18
+        let lastX = baseX + CGFloat(LastTrainEvent.ticketCount - 1) * 48
+        guard let safeChunk = levelBuilder.chunks.first(where: {
+            (($0.type == .roof && $0.solidRects.count == 1) || $0.type == .hallway) &&
+            $0.frame.minX + 48 <= baseX && $0.frame.maxX - 48 >= lastX &&
+            $0.obstacles.allSatisfy { obstacle in
+                obstacle.rect.maxX < baseX - 48 || obstacle.rect.minX > lastX + 48
+            }
+        }) else {
+            lastTrainEvent.skip()
+            return
+        }
+        let baseY = safeChunk.frame.maxY + 9
         for index in 0..<LastTrainEvent.ticketCount {
             let texture = flightPickupFrames[index % flightPickupFrames.count]
             texture.filteringMode = .nearest
             let node = SKSpriteNode(texture: texture, size: CGSize(width: 16, height: 16))
-            node.position = CGPoint(x: baseX + CGFloat(index) * 48, y: baseY + CGFloat(index == 1 ? 20 : 0))
+            node.position = CGPoint(x: baseX + CGFloat(index) * 48, y: baseY)
             node.zPosition = GameConfig.playerZ - 0.5
+            RoofCollectibleVisualBuilder.decorate(node, groundGlow: true)
             foregroundLayer.addChild(node)
             node.run(.repeatForever(.sequence([.moveBy(x: 0, y: 3, duration: 0.22), .moveBy(x: 0, y: -3, duration: 0.22)])))
             lastTrainTicketNodes.append(node)

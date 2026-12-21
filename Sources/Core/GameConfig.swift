@@ -67,10 +67,11 @@ public enum GameConfig {
     public static let flightClimbSpeed: CGFloat = 360
     public static let flightDescendSpeed: CGFloat = 290
     /// How fast vertical speed follows the climb/descend target (per second). Higher = snappier.
-    public static let flightSteerResponse: CGFloat = 26
+    public static let flightSteerResponse: CGFloat = 18
     public static let flightWallPenalty: TimeInterval = 0.55
-    public static let flightWallVaultTolerance: CGFloat = 26
-    public static let flightRiseDuration: TimeInterval = 0.35
+    /// Lip height that can be skimmed without a wall-bump penalty. Larger values popped the runner onto roofs.
+    public static let flightWallVaultTolerance: CGFloat = 6
+    public static let flightRiseDuration: TimeInterval = 0.55
     public static let flightWarningDuration: TimeInterval = 0.6
     public static let flightGlideDuration: TimeInterval = 0.25
     public static let flightSpeedBoost: CGFloat = 200

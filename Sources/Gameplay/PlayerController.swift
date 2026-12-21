@@ -178,6 +178,8 @@ public final class PlayerController {
     private var dashBaseVelocityX: CGFloat = 0
     private var flightBaseVelocityX: CGFloat = 0
     private var flightWallBumpCooldown: TimeInterval = 0
+    private var flightTakeoffY: CGFloat = 0
+    private var flightEndedThisStep: Bool = false
     private var coyotePerfectEligible: Bool = false
 
     // MARK: - Initialization & Reset
@@ -237,6 +239,8 @@ public final class PlayerController {
         flightGlideTimer = 0
         flightWallBumpTimer = 0
         flightWallBumpCooldown = 0
+        flightTakeoffY = 0
+        flightEndedThisStep = false
         outfitStage = 0
         shedInvulnTimer = 0
         flightElapsed = 0
@@ -273,6 +277,7 @@ public final class PlayerController {
         guard clampedDt > 0 else { return [] }
 
         var events: [PlayerEvent] = []
+        flightEndedThisStep = false
 
         if isDead {
             stepDead(dt: clampedDt)
@@ -454,101 +459,7 @@ public final class PlayerController {
 
         // 3. Flight vertical steering, cruise, roof skimming & wall bump handling.
         if isFlying {
-            flightWallBumpTimer = max(0, flightWallBumpTimer - dt)
-            flightWallBumpCooldown = max(0, flightWallBumpCooldown - dt)
-
-            // Ignore a same-frame slide so a leftover swipe cannot cancel flight on takeoff.
-            if input.slideJustPressed && flightElapsed > 0 {
-                endFlight(earlyDive: true, events: &events)
-            } else {
-                flightTimer -= dt
-                flightElapsed += dt
-
-                // Vertical steering: the initial takeoff swoop arcs up toward `flightCruiseY`.
-                // Afterwards: hold screen to climb, release to glide down. Steering answers quickly
-                // so a tap-and-hold visibly lifts the runner.
-                var targetVy: CGFloat
-                if flightElapsed < GameConfig.flightRiseDuration {
-                    let targetY = GameConfig.flightCruiseY
-                    targetVy = (targetY - position.y) * 9.0
-                } else if input.jumpHeld {
-                    targetVy = GameConfig.flightClimbSpeed
-                } else {
-                    targetVy = -GameConfig.flightDescendSpeed
-                }
-                if input.jumpHeld && flightElapsed < GameConfig.flightRiseDuration {
-                    // Holding during the takeoff swoop climbs straight away.
-                    targetVy = max(targetVy, GameConfig.flightClimbSpeed)
-                }
-                let vyBlend = min(1, CGFloat(dt) * GameConfig.flightSteerResponse)
-                velocity.y += (targetVy - velocity.y) * vyBlend
-
-                // Horizontal step + wall bump / vault resolution (never tunnel or die mid-flight).
-                let prevMaxX = hitbox.maxX
-                position.x += velocity.x * fdt
-                var wallHitThisStep = false
-                for rect in solidRects {
-                    let current = hitbox
-                    guard current.intersects(rect) else { continue }
-                    let hitLeftFace = prevMaxX <= rect.minX + Self.sweptFaceTolerance
-                        || (current.maxX - rect.minX) < (rect.maxY - current.minY)
-                    guard hitLeftFace else { continue }
-
-                    let stepHeight = rect.maxY - current.minY
-                    if stepHeight > 0 && stepHeight <= GameConfig.flightWallVaultTolerance {
-                        // Grazing near a roof lip: skim smoothly over the edge without penalty.
-                        position.y = rect.maxY + size.height * 0.5
-                        velocity.y = max(velocity.y, 0)
-                    } else if stepHeight > 0 {
-                        // Stay on the near face and climb. Snapping onto the roof teleported
-                        // the runner up a tall wall in one frame. Flight does not end, and
-                        // the runner does not die; the bump costs a slice of flight time.
-                        let clearX = rect.minX - size.width * 0.5 - 0.5
-                        position.x = min(position.x, clearX)
-                        velocity.y = max(velocity.y, GameConfig.flightClimbSpeed)
-                        wallHitThisStep = true
-                    }
-                }
-                if wallHitThisStep && flightWallBumpCooldown <= 0 {
-                    flightWallBumpCooldown = 0.35
-                    flightWallBumpTimer = 0.25
-                    flightTimer -= GameConfig.flightWallPenalty
-                    events.append(.flightWallBump)
-                }
-
-                // Vertical step + roof skimming + ceiling/floor clamps.
-                let prevMinY = hitbox.minY
-                position.y += velocity.y * fdt
-                for rect in solidRects {
-                    let current = hitbox
-                    let horizontalCheck = current.insetBy(dx: Self.collisionInset, dy: 0)
-                    guard horizontalCheck.width > 0, horizontalCheck.intersects(rect) else { continue }
-                    if velocity.y <= 0 && prevMinY >= rect.maxY - Self.sweptFaceTolerance && current.minY <= rect.maxY {
-                        position.y = rect.maxY + size.height * 0.5
-                        velocity.y = 0
-                    } else if current.intersects(rect) && position.y < rect.maxY + size.height * 0.5 {
-                        position.y = rect.maxY + size.height * 0.5
-                        velocity.y = max(velocity.y, 0)
-                    }
-                }
-                if position.y > GameConfig.flightMaxY {
-                    position.y = GameConfig.flightMaxY
-                    velocity.y = min(velocity.y, 0)
-                } else if position.y < GameConfig.flightMinY {
-                    position.y = GameConfig.flightMinY
-                    velocity.y = max(velocity.y, 0)
-                }
-
-                if flightTimer <= 0 {
-                    endFlight(earlyDive: false, events: &events)
-                    // Ensure ending flight never drops the runner inside a tall roof.
-                    for rect in solidRects where hitbox.intersects(rect) {
-                        if position.y < rect.maxY + size.height * 0.5 {
-                            position.y = rect.maxY + size.height * 0.5
-                        }
-                    }
-                }
-            }
+            stepFlight(dt: dt, input: input, solidRects: solidRects, events: &events)
         }
 
         if isFlying {
@@ -748,8 +659,10 @@ public final class PlayerController {
                 || (current.maxX - rect.minX) < (rect.maxY - current.minY)
             guard hitLeftFace else { continue }
 
-            if isFlying {
-                // Flight ignores wall death and does not clamp or auto-step.
+            if isFlying || flightEndedThisStep {
+                // Flight ignores wall death. The ending frame also stays clear of a
+                // wall the runner was pressed against, so glide can start cleanly.
+                position.x = min(position.x, rect.minX - size.width * 0.5)
                 continue
             }
 
@@ -963,6 +876,193 @@ public final class PlayerController {
         events.append(.outfitShed(stage: outfitStage))
     }
 
+    // MARK: - Flight
+
+    private func stepFlight(
+        dt: TimeInterval,
+        input: PlayerInput,
+        solidRects: [CGRect],
+        events: inout [PlayerEvent]
+    ) {
+        let fdt = CGFloat(dt)
+        flightWallBumpTimer = max(0, flightWallBumpTimer - dt)
+        flightWallBumpCooldown = max(0, flightWallBumpCooldown - dt)
+
+        // Ignore a same-frame slide so a leftover swipe cannot cancel flight on takeoff.
+        if input.slideJustPressed && flightElapsed > 0 {
+            endFlight(earlyDive: true, events: &events)
+            separateFlightFromSolids(solidRects)
+            return
+        }
+
+        flightTimer -= dt
+        flightElapsed += dt
+
+        let targetVy = flightTargetVelocity(dt: dt, jumpHeld: input.jumpHeld)
+        let vyBlend = min(1, CGFloat(dt) * GameConfig.flightSteerResponse)
+        velocity.y += (targetVy - velocity.y) * vyBlend
+        velocity.y = min(GameConfig.flightClimbSpeed, max(-GameConfig.flightDescendSpeed, velocity.y))
+
+        resolveFlightHorizontal(dt: fdt, solidRects: solidRects, events: &events)
+        resolveFlightVertical(dt: fdt, solidRects: solidRects)
+        clampFlightAltitude()
+        separateFlightFromSolids(solidRects)
+        clampFlightAltitude()
+
+        if flightTimer <= 0 {
+            endFlight(earlyDive: false, events: &events)
+            separateFlightFromSolids(solidRects)
+        }
+    }
+
+    /// Takeoff eases toward cruise along a smoothstep so the runner lifts instead of rocketing.
+    /// After the rise window, hold climbs and release descends.
+    private func flightTargetVelocity(dt: TimeInterval, jumpHeld: Bool) -> CGFloat {
+        if flightElapsed < GameConfig.flightRiseDuration {
+            let cruiseTarget = max(GameConfig.flightCruiseY, flightTakeoffY)
+            let t = min(1, CGFloat(flightElapsed / GameConfig.flightRiseDuration))
+            let eased = t * t * (3 - 2 * t)
+            let desiredY = flightTakeoffY + (cruiseTarget - flightTakeoffY) * eased
+            let follow = (desiredY - position.y) / max(CGFloat(dt), 1.0 / 120.0)
+            var target = min(GameConfig.flightClimbSpeed, max(-GameConfig.flightDescendSpeed * 0.35, follow))
+            if jumpHeld {
+                target = max(target, GameConfig.flightClimbSpeed)
+            }
+            return target
+        }
+        return jumpHeld ? GameConfig.flightClimbSpeed : -GameConfig.flightDescendSpeed
+    }
+
+    private func resolveFlightHorizontal(
+        dt: CGFloat,
+        solidRects: [CGRect],
+        events: inout [PlayerEvent]
+    ) {
+        let prevMaxX = hitbox.maxX
+        position.x += velocity.x * dt
+
+        var blockedX: CGFloat?
+        var wallHitThisStep = false
+
+        for rect in solidRects {
+            let current = hitbox
+            guard current.intersects(rect) else { continue }
+            // Already standing on or clearing this roof: keep flying over it.
+            if current.minY >= rect.maxY - 0.05 {
+                continue
+            }
+
+            let cameFromLeft = prevMaxX <= rect.minX + Self.sweptFaceTolerance
+            let overlappingFace = current.maxX > rect.minX && current.minX < rect.minX
+            guard cameFromLeft || overlappingFace else { continue }
+
+            let remainingLip = rect.maxY - current.minY
+            let standY = rect.maxY + size.height * 0.5
+            if remainingLip > 0,
+               remainingLip <= GameConfig.flightWallVaultTolerance,
+               standY <= GameConfig.flightMaxY + 0.01,
+               canOccupy(
+                center: CGPoint(x: position.x, y: standY),
+                size: size,
+                excluding: rect,
+                in: solidRects
+               ) {
+                // Grazing a lip: a few pixels of lift, never a snap up a tall face.
+                position.y = standY
+                velocity.y = max(velocity.y, 0)
+                continue
+            }
+
+            let clearX = rect.minX - size.width * 0.5
+            blockedX = min(blockedX ?? clearX, clearX)
+            wallHitThisStep = true
+        }
+
+        if let blockedX {
+            position.x = min(position.x, blockedX)
+            velocity.y = max(velocity.y, GameConfig.flightClimbSpeed)
+        }
+
+        if wallHitThisStep && flightWallBumpCooldown <= 0 {
+            flightWallBumpCooldown = 0.35
+            flightWallBumpTimer = 0.25
+            flightTimer -= GameConfig.flightWallPenalty
+            events.append(.flightWallBump)
+        }
+    }
+
+    private func resolveFlightVertical(dt: CGFloat, solidRects: [CGRect]) {
+        let prevMinY = hitbox.minY
+        let prevMaxY = hitbox.maxY
+        let movingUp = velocity.y > 0
+        position.y += velocity.y * dt
+
+        for rect in solidRects {
+            let current = hitbox
+            let horizontalCheck = current.insetBy(dx: Self.collisionInset, dy: 0)
+            guard horizontalCheck.width > 0, horizontalCheck.intersects(rect) else { continue }
+
+            if !movingUp,
+               prevMinY >= rect.maxY - Self.sweptFaceTolerance,
+               current.minY <= rect.maxY,
+               current.maxY > rect.maxY {
+                position.y = rect.maxY + size.height * 0.5
+                velocity.y = 0
+            } else if movingUp,
+                      prevMaxY <= rect.minY + Self.sweptFaceTolerance,
+                      current.maxY >= rect.minY,
+                      current.minY < rect.minY {
+                // Rise into an underside (hallway ceiling, crane slab) and stop there.
+                position.y = rect.minY - size.height * 0.5
+                velocity.y = 0
+            }
+        }
+    }
+
+    private func clampFlightAltitude() {
+        let floorY = min(GameConfig.flightMinY, flightTakeoffY)
+        if position.y > GameConfig.flightMaxY {
+            position.y = GameConfig.flightMaxY
+            velocity.y = min(velocity.y, 0)
+        } else if position.y < floorY {
+            position.y = floorY
+            velocity.y = max(velocity.y, 0)
+        }
+    }
+
+    /// Push the flyer out of solids without hopping onto a tall roof.
+    private func separateFlightFromSolids(_ solidRects: [CGRect]) {
+        for _ in 0..<4 {
+            var moved = false
+            for rect in solidRects {
+                let current = hitbox
+                guard current.intersects(rect) else { continue }
+
+                let overlapLeft = current.maxX - rect.minX
+                let overlapRight = rect.maxX - current.minX
+                let overlapUp = rect.maxY - current.minY
+                let overlapDown = current.maxY - rect.minY
+                let smallest = min(overlapLeft, overlapRight, overlapUp, overlapDown)
+
+                if overlapUp <= GameConfig.flightWallVaultTolerance + 0.5,
+                   overlapUp <= smallest + 0.01,
+                   rect.maxY + size.height * 0.5 <= GameConfig.flightMaxY + 0.01 {
+                    position.y += overlapUp
+                    velocity.y = max(velocity.y, 0)
+                } else if overlapDown <= overlapUp && overlapDown <= overlapLeft {
+                    position.y -= overlapDown
+                    velocity.y = min(velocity.y, 0)
+                } else if overlapLeft <= overlapRight {
+                    position.x -= overlapLeft
+                } else {
+                    position.x += overlapRight
+                }
+                moved = true
+            }
+            if !moved { break }
+        }
+    }
+
     private func beginFlight(events: inout [PlayerEvent]) {
         addEnergy(-GameConfig.flightEnergyCost)
         if isDashing {
@@ -982,6 +1082,7 @@ public final class PlayerController {
         isFlying = true
         flightTimer = GameConfig.flightDuration
         flightElapsed = 0
+        flightTakeoffY = position.y
         flightCounter += 1
         isOnFloor = false
         flightGlideTimer = 0
@@ -996,6 +1097,7 @@ public final class PlayerController {
 
     private func endFlight(earlyDive: Bool, events: inout [PlayerEvent]) {
         isFlying = false
+        flightEndedThisStep = true
         flightTimer = 0
         if earlyDive {
             let restored = max(flightBaseVelocityX, velocity.x - GameConfig.flightSpeedBoost * 0.6)

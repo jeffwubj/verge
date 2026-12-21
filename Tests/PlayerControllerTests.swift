@@ -483,9 +483,14 @@ final class PlayerControllerTests: XCTestCase {
         )
         XCTAssertTrue(controller.isFlying)
 
-        // Advance a couple of frames so the takeoff frame is no longer locking out dive.
-        controller.advance(dt: dt, input: PlayerInput(), solidRects: floors, isNearTakeoffEdge: false)
-        controller.advance(dt: dt, input: PlayerInput(), solidRects: floors, isNearTakeoffEdge: false)
+        // Let the takeoff lift the runner clear of the roof before diving.
+        for _ in 0..<12 where controller.isFlying {
+            controller.advance(dt: dt, input: PlayerInput(), solidRects: floors, isNearTakeoffEdge: false)
+            if controller.hitbox.minY > floors[0].maxY + 16 {
+                break
+            }
+        }
+        XCTAssertGreaterThan(controller.hitbox.minY, floors[0].maxY + 8)
 
         let dive = controller.advance(
             dt: dt,

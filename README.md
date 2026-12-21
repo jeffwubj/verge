@@ -1,5 +1,7 @@
 # 准点下班：逃离 / OFF THE CLOCK: ESCAPE (Verge)
 
+[玩法扩展与开发计划](GAMEPLAY_VARIETY.md) · [上一轮关卡设计](GAMEPLAY_PLAN.md)
+
 > **今天坚决不加班。** 推开会议室大门，踩着办公室杂物，甩开丢笔记本的暴怒老板——哪怕跑丢公文包、跑掉皮鞋、脱到只剩白背心，也要准点逃离这栋写字楼！
 
 一款基于 **Swift + SpriteKit + SwiftUI** 的 iOS 17+ 横屏单手像素风跑酷游戏（仓库名 `Verge`，Bundle ID `net.hyperpurity.offtheclock`）。

@@ -14,6 +14,11 @@ enum StampInkBonus {
     static let crushHalfWidth: CGFloat = 56
     /// Crush stays live for this long after the face lands, so the stomp itself still kills.
     static let settleDuration: TimeInterval = 0.10
+    /// Longest frame the level simulation integrates. The crush lifts on the level step after
+    /// the imprint opens, and physics may move the runner by this much in between.
+    static let maxSimulationStep: TimeInterval = 0.05
+    /// Time the runner needs, at their current speed, between the imprint opening and reaching it.
+    static let reactionTime: TimeInterval = 0.12
     static let imprintWidth: CGFloat = 52
     /// Gap between the stamp face and the start of the imprint, so the two never overlap.
     static let gapAfterCrush: CGFloat = 12
@@ -42,11 +47,45 @@ enum StampInkBonus {
     }
 
     /// True when the runner can still reach `plan` after the hazard has cleared.
-    static func isReachable(plan: Plan, playerX: CGFloat, hazardCleared: Bool) -> Bool {
+    ///
+    /// Uses the runner's live speed rather than a fixed pace: the same 0.10 s settle carries a
+    /// late-run or freshly dashed runner several times farther than one leaving the office,
+    /// and a fixed distance that is generous at 220pt/s is a single frame at top speed.
+    static func isReachable(
+        plan: Plan,
+        playerX: CGFloat,
+        playerSpeedX: CGFloat,
+        anchorX: CGFloat,
+        hazardCleared: Bool
+    ) -> Bool {
         guard hazardCleared else { return false }
+        // Never lift the crush for a runner who is under the face or about to be.
+        if runnerThreatened(
+            playerX: playerX,
+            playerHalfWidth: GameConfig.playerWidth * 0.5,
+            playerSpeedX: playerSpeedX,
+            anchorX: anchorX
+        ) { return false }
+        let lead = plan.rect.minX - playerX
         // Already past the imprint, or so close the window would open under their feet.
-        if playerX >= plan.rect.minX - 4 { return false }
-        return plan.rect.minX - playerX >= minimumReactionDistance
+        guard lead >= minimumReactionDistance else { return false }
+        return lead >= max(0, playerSpeedX) * CGFloat(reactionTime)
+    }
+
+    /// The landed face stays lethal past the normal settle when the runner is already under
+    /// it or would reach it before the crush lifts. Speed only counts toward the face: a
+    /// runner who has cleared it cannot come back.
+    static func runnerThreatened(
+        playerX: CGFloat,
+        playerHalfWidth: CGFloat,
+        playerSpeedX: CGFloat,
+        anchorX: CGFloat
+    ) -> Bool {
+        let margin: CGFloat = 4
+        if abs(playerX - anchorX) <= crushHalfWidth + playerHalfWidth + margin { return true }
+        guard playerX < anchorX else { return false }
+        let reach = max(0, playerSpeedX) * CGFloat(maxSimulationStep)
+        return playerX + playerHalfWidth + reach >= anchorX - crushHalfWidth - margin
     }
 
     static func collects(plan: Plan, playerRect: CGRect, sliding: Bool, dashing: Bool) -> Bool {
@@ -72,6 +111,10 @@ struct StampInkState {
     var phase: Phase
     var plan: StampInkBonus.Plan?
     var settleTimer: TimeInterval
+    /// True once the imprint opened and the crush lifted. Only an imprint the runner was
+    /// actually shown makes the landed face safe; a skipped or withdrawn one leaves the
+    /// original lethal stamp in place.
+    var crushLifted = false
     var previewNode: SKNode?
     var imprintNode: SKNode?
 

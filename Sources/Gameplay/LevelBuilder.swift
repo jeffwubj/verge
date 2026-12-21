@@ -454,8 +454,10 @@ public final class LevelBuilder {
                     break
                 }
                 // Anyone caught under the stamp face is crushed; the roof edges beside it stay safe.
-                // Endless wet-ink runs lift the crush only after the face has landed and settled.
-                let inkHazardLive = stampInkEnabled && (leg.ink?.phase == .open || leg.ink?.phase == .claimed || leg.ink?.phase == .expired)
+                // Endless wet-ink runs lift the crush only once the imprint has actually opened.
+                // A roof too short for the imprint, or a runner already too close when the settle
+                // ends, keeps the original lethal-after-landing stamp.
+                let inkHazardLive = stampInkEnabled && leg.ink?.crushLifted == true
                 if !inkHazardLive, !leg.crushedPlayer, leg.phase != .waiting {
                     let faceBottomY = leg.legBottomNode.position.y
                     let crushZone = CGRect(
@@ -476,6 +478,7 @@ public final class LevelBuilder {
                         dt: clampedDT,
                         playerRect: playerRect,
                         playerX: playerPosition.x,
+                        playerVelocityX: playerVelocityX,
                         sliding: isPlayerSliding,
                         dashing: isPlayerDashing,
                         events: &events
@@ -1471,13 +1474,15 @@ public final class LevelBuilder {
 
     /// Arms, opens, and resolves the optional wet-ink imprint on a stamp roof.
     /// The imprint is skipped when the safe span past the stamp is too short, or when the
-    /// runner would already be on top of it by the time the crush lifts.
+    /// runner would already be on top of it by the time the crush lifts. A skipped imprint
+    /// never lifts the crush, so the stamp keeps its original lethal behavior.
     private func advanceStampInk(
         leg: inout LegState,
         chunk: SequenceChunk,
         dt: TimeInterval,
         playerRect: CGRect,
         playerX: CGFloat,
+        playerVelocityX: CGFloat,
         sliding: Bool,
         dashing: Bool,
         events: inout [LevelEvent]
@@ -1502,10 +1507,24 @@ public final class LevelBuilder {
         case .settling:
             ink.settleTimer += dt
             guard ink.settleTimer >= StampInkBonus.settleDuration, let plan = ink.plan else { return }
+            // The face stays lethal while the runner is under it or would reach it before the
+            // crush lifts, however long that takes. The faint preview stays up meanwhile.
+            guard !StampInkBonus.runnerThreatened(
+                playerX: playerX,
+                playerHalfWidth: playerRect.width * 0.5,
+                playerSpeedX: playerVelocityX,
+                anchorX: leg.anchorX
+            ) else { return }
             ink.previewNode?.removeFromParent()
             ink.previewNode = nil
-            // Open only if the runner is still far enough ahead to choose the slide or dash.
-            guard StampInkBonus.isReachable(plan: plan, playerX: playerX, hazardCleared: true) else {
+            // Open only if the runner, at their current speed, still has time to choose the slide or dash.
+            guard StampInkBonus.isReachable(
+                plan: plan,
+                playerX: playerX,
+                playerSpeedX: playerVelocityX,
+                anchorX: leg.anchorX,
+                hazardCleared: true
+            ) else {
                 ink.phase = .expired
                 return
             }
@@ -1513,6 +1532,7 @@ public final class LevelBuilder {
             chunk.rootNode.addChild(imprint)
             ink.imprintNode = imprint
             ink.phase = .open
+            ink.crushLifted = true
 
         case .open:
             guard let plan = ink.plan else {

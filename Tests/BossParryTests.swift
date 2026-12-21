@@ -119,23 +119,28 @@ final class BossParryTests: XCTestCase {
         XCTAssertFalse(e.builder.resolveBossProjectileContact(.parried))
     }
 
-    func testOrdinarySlidePassAfterTheThrowIsAimedMissesWithNoContact() throws {
+    func testSlideAfterTheThrowIsAimedKeepsTheLegacyContactOutcome() throws {
         let e = try makeEncounter()
-        // Stand still until the throw is aimed, then slide: the body drops below the locked target.
+        // Stand still until the throw is aimed, then slide. The device was locked on the standing
+        // body, and the builder's collision rect has never shrunk for a slide, so this is a contact
+        // in Build 16 too. Parry support must not change that legacy outcome.
         for _ in 0..<240 where e.chunk.bossState?.phase != .launched {
             step(e, at: e.standPoint)
         }
         let low = CGPoint(x: e.standPoint.x, y: e.chunk.frame.maxY + GameConfig.slideHeight * 0.5)
-        var resolvedWithoutHit = false
+        var hits = 0
         for _ in 0..<240 {
-            let events = step(e, at: low)
-            if events.contains(.bossProjectileHit) { break }
-            if e.chunk.bossState?.phase == .resolved {
-                resolvedWithoutHit = true
-                break
-            }
+            hits += step(e, at: low).filter { $0 == .bossProjectileHit }.count
+            if e.chunk.bossState?.phase == .contact || e.chunk.bossState?.phase == .resolved { break }
         }
-        XCTAssertTrue(resolvedWithoutHit)
+        XCTAssertEqual(hits, 1, "a slide does not dodge a device locked on the standing body")
+        XCTAssertEqual(e.chunk.bossState?.phase, .contact)
+        // A slide is neither a dash nor flight, so the scene's decision is the legacy hit, once.
+        XCTAssertEqual(
+            BossParryRules.contact(parryEnabled: true, isDashing: false, isFlying: false, dashRemaining: 0),
+            .struck
+        )
+        XCTAssertTrue(e.builder.resolveBossProjectileContact(.struck))
         XCTAssertEqual(e.chunk.bossState?.phase, .resolved)
         XCTAssertFalse(e.builder.resolveBossProjectileContact(.struck))
         XCTAssertFalse(e.builder.resolveBossProjectileContact(.parried))

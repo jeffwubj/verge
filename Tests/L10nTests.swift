@@ -157,6 +157,8 @@ final class L10nTests: XCTestCase {
         ]
 
         let allDistrictKeys = GameCity.allCases.flatMap { CityDistrictCatalog.districts(for: $0).map(\.nameKey) }
+        let eventKeys = GameCity.allCases.flatMap { CityDistrictCatalog.districts(for: $0).compactMap(\.trafficTitleKey) }
+        XCTAssertEqual(Set(eventKeys).count, 9)
         XCTAssertEqual(allDistrictKeys.count, 36)
         XCTAssertEqual(Set(allDistrictKeys).count, 36)
 
@@ -164,7 +166,7 @@ final class L10nTests: XCTestCase {
             L10n.preferredLanguage = language
             XCTAssertEqual(L10n.cityLabel(for: .tokyo), expectedTokyoLabels[language], "\(language)")
             XCTAssertEqual(L10n.cityTagline(for: .tokyo), expectedTokyoTaglines[language], "\(language)")
-            for key in allDistrictKeys {
+            for key in allDistrictKeys + eventKeys {
                 let localized = L10n.districtTitle(key: key)
                 XCTAssertFalse(localized.isEmpty, "\(language) \(key) should not be empty")
                 XCTAssertNotEqual(localized, key, "\(language) \(key) should be localized, not raw key")

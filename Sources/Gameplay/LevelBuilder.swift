@@ -481,22 +481,36 @@ public final class LevelBuilder {
 
             // The endless press always retracts before the split. Daily presses still crush.
             if var leg = chunk.legState {
+                let route = leg.ink?.route
+                // GameScene supplies the previous rendered viewport. Wait for the
+                // lettering to clear its right edge, even on a narrow screen.
+                let visible = cameraRightX >= leg.anchorX + StampInkBonus.plateWidth / 2 && cameraLeftX <= leg.anchorX
+                if let route, leg.phase == .waiting {
+                    let cameraY = worldLayer.scene?.camera?.position.y ?? playerPosition.y
+                    route.previewStamp(playerX: playerPosition.x, speed: playerVelocityX, right: cameraRightX,
+                                       cameraY: cameraY, chunks: chunks, flying: isPlayerFlying)
+                }
+                var descent: CGFloat = 0
+                if let route, visible, leg.phase != .waiting, !route.isOpen {
+                    descent = route.advancePress(dt: clampedDT, lead: leg.anchorX - playerPosition.x,
+                                                 speed: playerVelocityX)
+                }
                 switch leg.phase {
                 case .waiting:
-                    if playerPosition.x > leg.anchorX - 480 {
+                    if route != nil ? visible : playerPosition.x > leg.anchorX - 480 {
                         leg.phase = .falling
                         leg.legBottomNode.isHidden = false
                         leg.legTopNode.isHidden = false
                     }
                 case .falling:
-                    let fdt = CGFloat(clampedDT)
-                    leg.legBottomNode.position.y += leg.velocityY * fdt
-                    if leg.ink?.route != nil {
-                        // A sprint can compress the animation, never the safe passage.
-                        let lead = max(0, leg.anchorX - playerPosition.x - 300)
-                        leg.legBottomNode.position.y = min(leg.legBottomNode.position.y, leg.targetBottomY + lead)
+                    if route == nil {
+                        leg.legBottomNode.position.y += leg.velocityY * CGFloat(clampedDT)
+                    } else if visible {
+                        leg.legBottomNode.position.y = leg.targetBottomY + StampInkBonus.pressTravel * (1 - descent)
                     }
-                    if leg.legBottomNode.position.y <= leg.targetBottomY {
+                    // SpriteKit stores positions with less precision than CGFloat.
+                    let landed = route == nil ? leg.legBottomNode.position.y <= leg.targetBottomY : descent >= 1
+                    if landed {
                         leg.legBottomNode.position.y = leg.targetBottomY
                         leg.velocityY = 0
                         leg.phase = .stomped
@@ -891,11 +905,11 @@ public final class LevelBuilder {
         endlessChunkIsSpecial = false
         if generationMode == .endless {
             if curIndex >= 2, var director = endlessDirector {
-                if let special = director.nextSpecial(weights: modifiers.weights) {
+                let meters = max(0, Int(((prev?.frame.maxX ?? 0) / 10.0).rounded()))
+                if !director.needsTraffic(at: meters), let special = director.nextSpecial(weights: modifiers.weights) {
                     seqType = special
                     endlessChunkIsSpecial = true
                 } else {
-                    let meters = max(0, Int(((prev?.frame.maxX ?? 0) / 10.0).rounded()))
                     activeEndlessPlan = director.planNext(distanceMeters: meters)
                 }
                 endlessDirector = director
@@ -1140,13 +1154,15 @@ public final class LevelBuilder {
                 city: modifiers.city,
                 style: style,
                 theme: theme,
-                seed: facadeSeed
+                seed: facadeSeed,
+                fillTrafficExit: generationMode == .endless
             )
             rootNode.addChild(built.rootNode)
             tintableSprites.append(contentsOf: built.tintableSprites)
             crushableNodes.append(contentsOf: built.decorNodes)
             if style == .trafficOverpass && !built.solidRects.isEmpty {
-                isTrafficChunk = true
+                // The first contact is the road slab. Each remaining contact owns a vehicle.
+                isTrafficChunk = built.solidRects.count > 1
                 solidRects = built.solidRects
             }
         }
@@ -1226,7 +1242,7 @@ public final class LevelBuilder {
             obstacles.append(overhead)
         } else if isTrafficChunk {
             // Traffic-jam overpass vehicles ARE the jumpable streetscape — keep roofs uncluttered!
-            if curIndex >= 2 && rng.bool(chance: min(0.45, 0.25 * currentDistrict.overheadBonusScale)) {
+            if generationMode == .legacy && rng.bool(chance: min(0.45, 0.25 * currentDistrict.overheadBonusScale)) {
                 let bx = originX + width * 0.55
                 let overhead = ObstacleNodeBuilder.makeOverheadObstacle(
                     originX: bx,
@@ -1369,6 +1385,7 @@ public final class LevelBuilder {
             rootNode: rootNode,
             solidRects: solidRects,
             isCrane: seqType == .crane,
+            isTrafficOverpass: isTrafficChunk,
             obstacles: obstacles,
             collectibles: collectibles,
             windows: windows,
@@ -1399,7 +1416,7 @@ public final class LevelBuilder {
         }
         chunks.append(chunk)
         if generationMode == .endless, curIndex >= 2 {
-            recordEndlessChunk(chunk, previous: prev, isTraffic: isTrafficChunk)
+            recordEndlessChunk(chunk, previous: prev)
         }
         curIndex += 1
     }
@@ -1434,7 +1451,7 @@ public final class LevelBuilder {
             }
             return rng.bool(chance: 0.70) ? district.primaryStyle : district.secondaryStyle
         }
-        if seqType == .leg, generationMode == .endless, stampInkEnabled, district.primaryStyle == .trafficOverpass {
+        if generationMode == .endless, district.primaryStyle == .trafficOverpass {
             return .cityAccent
         }
         if seqType == .collapse || seqType == .bomb || seqType == .leg || seqType == .boss {
@@ -1595,8 +1612,9 @@ public final class LevelBuilder {
             leg.ink = StampInkState()
             if generationMode == .endless {
                 leg.ink?.route = SplitRoute(kind: .stamp, roof: frame, id: curIndex, root: root)
-                legBottom.position.y = frame.maxY + 148
-                leg.velocityY = -400
+                legBottom.position.y = leg.targetBottomY + StampInkBonus.pressTravel
+                legBottom.zPosition = 14
+                legBottom.addChild(StampInkVisualBuilder.rejectPlate(at: CGPoint(x: 0, y: 17)))
             }
         }
         return leg
@@ -1629,6 +1647,13 @@ public final class LevelBuilder {
             ink.plan = plan
             ink.phase = .settling
             ink.settleTimer = 0
+            if ink.route != nil {
+                // Dry seal belongs to the roof, independent of either reward's lifetime.
+                let seal = StampInkVisualBuilder.rejectPlate(at: CGPoint(x: leg.anchorX, y: chunk.baseFrame.maxY + 13))
+                seal.setScale(0.75)
+                seal.zPosition = 9
+                chunk.rootNode.addChild(seal)
+            }
             let preview = StampInkVisualBuilder.makePreview(plan: plan, theme: theme)
             chunk.rootNode.addChild(preview)
             ink.previewNode = preview
@@ -1637,9 +1662,8 @@ public final class LevelBuilder {
             ink.settleTimer += dt
             guard let plan = ink.plan else { return }
             if let route = ink.route {
-                let lead = leg.anchorX - playerX
-                let lift = route.advance(lead: lead, settled: ink.settleTimer)
-                leg.legBottomNode.position.y = leg.targetBottomY + 78 * lift
+                let lift = route.lift
+                leg.legBottomNode.position.y = leg.targetBottomY + StampInkBonus.pressTravel * lift * lift * (3 - 2 * lift)
                 guard route.isOpen else { return }
                 events.append(.stampRaised)
             } else {

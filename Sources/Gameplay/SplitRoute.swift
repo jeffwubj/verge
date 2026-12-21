@@ -15,6 +15,12 @@ final class SplitRoute {
     let sign = SKNode()
     let glass = SKNode()
     let approach = SKNode()
+    let instruction = SKNode()
+    private let gesture = SKNode()
+    private let followUp = SKNode()
+    private let takeoff = SKNode()
+    private let holdTicks = SKNode()
+    var actionQueued = false
     var paid = false
     var launched = false
     var broken = false
@@ -30,25 +36,88 @@ final class SplitRoute {
         self.roof = roof
         self.id = id
         let y = roof.maxY
-        let rise: CGFloat = kind == .vent || kind == .canopy ? 76 : 40
+        let rise: CGFloat = kind == .vent || kind == .canopy ? 76 : (kind == .stamp ? 40 : 48)
         let half: CGFloat = kind == .stamp ? 124 : 184
-        deck = CGRect(x: roof.midX - half, y: y + rise - 6, width: 2 * half, height: 6)
-        entry = CGRect(x: deck.minX - 96, y: y, width: 92, height: 20)
-        panel = kind == .wall ? CGRect(x: roof.midX + 44, y: deck.maxY, width: 14, height: 40)
+        let officeExit = id == 1 && kind == .gallery
+        let extensionX: CGFloat = officeExit ? 56 : 0
+        deck = CGRect(x: roof.midX - half - extensionX, y: y + rise - 6, width: 2 * half + extensionX, height: 6)
+        // On the office exit the same hold clears the original box at +160.
+        if officeExit {
+            entry = CGRect(x: roof.minX + 50, y: y, width: 54, height: 20)
+        } else if kind == .stamp {
+            entry = CGRect(x: deck.minX - 96, y: y, width: 92, height: 20)
+        } else {
+            entry = CGRect(x: deck.minX - 84, y: y, width: 100, height: 20)
+        }
+        panel = kind == .wall ? CGRect(x: roof.midX + 94, y: deck.maxY, width: 14, height: 40)
             : CGRect(x: deck.minX + 240, y: deck.minY, width: 96, height: 6)
         for node in [platform, approach, glass, sign] { node.zPosition = 12; root.addChild(node) }
         draw(obstacles: obstacles)
+        if kind != .stamp {
+            // Keep the original low boxes (z = 9) in front of the lower passage.
+            platform.zPosition = 8
+            instruction.isHidden = true
+            instruction.zPosition = GameConfig.playerZ - 1
+            root.addChild(instruction)
+            instruction.addChild(gesture)
+            instruction.addChild(followUp)
+        }
     }
 
-    /// The press hangs above the bridge after returning. Use distance as a deadline during boosts.
+    // Budget to the earlier input, a jump with a short hold. At sprint speed
+    // take off just inside the roof (minimum half-width is 0.58 × speed).
+    private(set) var stampPreview: SKNode?
     @MainActor
-    func advance(lead: CGFloat, settled: TimeInterval) -> CGFloat {
-        let timed = CGFloat((settled - 0.34) / 0.26)
-        lift = min(1, max(lift, timed, (236 - lead) / 104))
-        platform.alpha = 0.25 + lift * 0.75
-        sign.alpha = lift
-        if isOpen { approach.isHidden = true }
-        return lift * lift * (3 - 2 * lift)
+    func previewStamp(playerX: CGFloat, speed: CGFloat, right: CGFloat, cameraY: CGFloat,
+                      chunks: [SequenceChunk], flying: Bool) {
+        let lead = roof.midX - playerX
+        let jumpLead = max(164, speed * 0.54)
+        let visibleLead = right - playerX - StampInkBonus.plateWidth / 2
+        // Leave a readable interval even if the natural warning just misses the budget.
+        let previewLead = max(jumpLead + speed * 0.72, visibleLead + speed * 0.35)
+        guard !flying, speed > 0, lead > visibleLead, !isOpen,
+              visibleLead - jumpLead < speed * 0.65, lead <= previewLead else {
+            stampPreview?.isHidden = true
+            return
+        }
+
+        // Stay on the facade below the road and ordinary route signs. If a
+        // deep drop puts that slot under the gauge, use the clear sky above.
+        let x = right - 120
+        var low = CGFloat.infinity, high = -CGFloat.infinity
+        for chunk in chunks where chunk.frame.maxX > x - 64 && chunk.frame.minX < x + 64 {
+            low = min(low, chunk.frame.maxY)
+            high = max(high, chunk.splitRoute?.deck.maxY ?? chunk.frame.maxY)
+        }
+        var y = min(cameraY - 68, low - 36)
+        if y < cameraY - 84 { y = max(cameraY + 60, high + 44) }
+        guard y <= cameraY + 76 else {
+            stampPreview?.isHidden = true
+            return
+        }
+        if stampPreview == nil {
+            let node = StampInkVisualBuilder.makeAdvanceSign()
+            platform.parent?.addChild(node)
+            stampPreview = node
+        }
+        stampPreview?.position = CGPoint(x: x, y: y)
+        stampPreview?.isHidden = false
+    }
+
+    // One clock for warning, descent, contact and return. Budget the remaining
+    // animation against the live approach, including mid-encounter boosts.
+    private var pressProgress: CGFloat = 0
+    @MainActor
+    func advancePress(dt: TimeInterval, lead: CGFloat, speed: CGFloat) -> CGFloat {
+        let travel = max(0, speed) * CGFloat(dt)
+        let remaining = max(0, lead - 96)
+        let fraction = travel / max(1, remaining + travel)
+        pressProgress = min(1, pressProgress + max(CGFloat(dt) / 1.12, (1 - pressProgress) * fraction))
+        let descent = min(1, max(0, (pressProgress - 0.24) / 0.23))
+        lift = min(1, max(0, (pressProgress - 0.75) / 0.25))
+        platform.alpha = 0.35 + lift * 0.65
+        approach.isHidden = descent >= 1
+        return descent * descent
     }
 
     @MainActor
@@ -60,7 +129,7 @@ final class SplitRoute {
     @MainActor
     func update(rect: CGRect, previous: CGRect?, feet: CGFloat?, dashing: Bool, sliding: Bool = false) -> [LevelBuilder.LevelEvent] {
         var events: [LevelBuilder.LevelEvent] = []
-        if kind == .wall && !broken && PickupContact.intersects(panel, from: previous ?? rect, to: rect) {
+        if kind == .wall && launched && !broken && PickupContact.intersects(panel, from: previous ?? rect, to: rect) {
             broken = true
             if !dashing {
                 events.append(.routeWallHit)
@@ -73,7 +142,7 @@ final class SplitRoute {
             guard broken, !reportedBreak else { return events }
             reportedBreak = true
             glass.isHidden = true
-            if let parent = glass.parent { ShardBurstEmitter.emitGibs(in: panel, into: parent, count: 8) }
+            if !MotionEffectsPolicy.prefersReducedMotion, let parent = glass.parent { ShardBurstEmitter.emitGibs(in: panel, into: parent, count: 8) }
             events.append(.windowShattered(at: CGPoint(x: panel.midX, y: panel.midY)))
             reward = 18
         case .gallery, .vent, .canopy:
@@ -92,6 +161,54 @@ final class SplitRoute {
             if let perks { events.append(.icedCoffeeCollected(percent: perks.coffeePercent)) }
         }
         return events
+    }
+
+    /// The signal leads into the actual paint, even if the pad is beyond the right edge.
+    @MainActor
+    func guide(runner: PlayerController, camera: CGRect) {
+        let x = runner.position.x
+        let speed = max(150, runner.velocity.x)
+        let secondary = launched && (kind == .wall || kind == .skylight)
+        let end = secondary ? panel.minX : entry.maxX
+        instruction.isHidden = runner.isFlying || runner.isDead || paid || broken || actionQueued
+            || (launched && !secondary) || x > end || entry.minX - x > speed * 1.55
+        takeoff.isHidden = instruction.isHidden || secondary || x < entry.minX
+        guard !instruction.isHidden else { return }
+
+        gesture.isHidden = secondary
+        followUp.isHidden = !secondary
+        let start = secondary ? panel.minX - speed * 0.38 : entry.minX
+        let ready = x >= start
+        for (i, tick) in holdTicks.children.enumerated() {
+            tick.alpha = ready && runner.jumpHoldTimer > Double(i) * 0.025 ? 1 : 0.55
+        }
+        instruction.setScale(ready && !MotionEffectsPolicy.prefersReducedMotion ? 1.15 : 1)
+        let targetX = secondary ? panel.midX : entry.midX - 24
+        let targetY = secondary ? deck.maxY + 53 : roof.maxY + 48
+        instruction.position = CGPoint(x: min(camera.maxX - 90, max(x + 74, targetX)),
+                                       y: min(camera.midY + 44, max(camera.midY - 38, targetY)))
+    }
+
+    /// Rasterize the small, outlined pixel glyphs once per route, without font fallback.
+    @MainActor
+    private func glyph(_ rows: [String], color: UIColor) -> SKTexture {
+        let size = CGSize(width: CGFloat(rows[0].count + 2), height: CGFloat(rows.count + 2))
+        let format = UIGraphicsImageRendererFormat()
+        format.scale = 1
+        let image = UIGraphicsImageRenderer(size: size, format: format).image { context in
+            for border in [1, 0] {
+                (border == 1 ? UIColor.black : color).setFill()
+                for (y, row) in rows.enumerated() {
+                    for (x, pixel) in row.enumerated() where pixel != "." {
+                        context.fill(CGRect(x: x + 1 - border, y: y + 1 - border,
+                                            width: 1 + 2 * border, height: 1 + 2 * border))
+                    }
+                }
+            }
+        }
+        let texture = SKTexture(image: image)
+        texture.filteringMode = .nearest
+        return texture
     }
 
     @MainActor
@@ -126,37 +243,92 @@ final class SplitRoute {
             for x in [deck.minX, deck.maxX - 4] {
                 block(platform, x, floor, 4, top - floor - 6, dark.withAlphaComponent(0.55))
             }
-            RooftopIcon.arrow.place(in: platform, x: deck.minX - 12, y: top + 12, angle: .pi / 4)
+            // Inset launch paint leaves the runner and the lower obstacle unobscured.
+            block(approach, entry.minX - 3, floor - 10, entry.width + 6, 12, dark)
+            let paint = kind == .canopy ? red : kind == .vent ? mint : gold
+            block(approach, entry.minX, floor - 8, entry.width, 8, paint)
+            for x in stride(from: entry.minX + 2, to: entry.maxX - 4, by: 12) {
+                block(approach, x, floor - 7, 4, 6, .white)
+                if kind == .vent { block(approach, x, floor + 2, 2, 16, mint) }
+            }
+            for x in [entry.minX, entry.maxX - 3] { block(approach, x, floor, 3, 12, paint) }
+            for i in 0...6 {
+                let t = CGFloat(i) / 6
+                let x = entry.midX + (deck.minX + 22 - entry.midX) * t
+                let y = floor + 12 + (top - floor) * t + 76 * t * (1 - t)
+                block(approach, x - 4, y - 4, 8, 8, dark)
+                block(approach, x - 2, y - 2, 4, 4, gold)
+            }
+            func icon(_ parent: SKNode, _ texture: SKTexture, _ x: CGFloat, _ y: CGFloat,
+                      angle: CGFloat = 0, scale: CGFloat = 2) {
+                let sprite = SKSpriteNode(texture: texture)
+                sprite.position = CGPoint(x: x, y: y)
+                sprite.zRotation = angle
+                sprite.setScale(scale)
+                parent.addChild(sprite)
+            }
+            let arrow = ["....#...", "....##..", "....###.", "########", "########", "....###.", "....##..", "....#..."]
+            let up = glyph(arrow, color: gold)
+            let low = glyph(arrow, color: mint)
+            let white = glyph(arrow, color: .white)
+            let hand = glyph(["..##......", "..##......", "..##......", "..##.#....", "..######..",
+                              "..#######.", "#.########", "##########", ".#########", "..#######.", "...######."], color: .white)
+            // A fork with a straight through-lane and an explicit gesture above it.
+            icon(gesture, low, 0, -12)
+            icon(gesture, up, 0, 10, angle: .pi / 4)
+            if kind == .canopy {
+                icon(gesture, white, -24, 0, angle: -.pi / 2, scale: 3)
+            } else {
+                icon(gesture, hand, -24, -2)
+                if kind == .vent {
+                    icon(gesture, white, -40, 4, angle: .pi / 2, scale: 1.5)
+                } else {
+                    // A sustained press fills the three ticks as the finger stays down.
+                    gesture.addChild(holdTicks)
+                    for i in 0..<3 {
+                        block(holdTicks, -33 + CGFloat(i * 6), 13, 5, 4, gold)
+                    }
+                }
+            }
+            takeoff.isHidden = true
+            approach.addChild(takeoff)
+            for x in [entry.minX, entry.maxX] { icon(takeoff, white, x, floor - 20, angle: .pi / 2) }
+            icon(approach, up, deck.minX + 38, top + 15)
+            icon(platform, low, deck.minX + 24, floor - 16)
+            icon(platform, up, deck.maxX + 8, top + 5, angle: -.pi / 4)
+            icon(platform, low, deck.maxX + 8, floor - 16)
+            icon(platform, white, deck.maxX + 78, floor - 12)
+            if kind == .wall || kind == .skylight {
+                let angle: CGFloat = kind == .wall ? 0 : -.pi / 2
+                icon(followUp, white, -10, 0, angle: angle, scale: 3)
+                icon(followUp, up, kind == .wall ? 12 : -10, kind == .wall ? 0 : -19, angle: angle)
+                icon(sign, up, panel.minX - 20, top + 16, angle: angle)
+            } else if perks == nil {
+                let token = glyph(["..##..", ".####.", "######", "######", ".####.", "..##.."], color: gold)
+                for i in -1...1 { icon(sign, token, deck.midX + CGFloat(i * 20), top + 14) }
+            }
         }
         switch kind {
         case .stamp:
-            platform.alpha = 0.25
-            sign.alpha = 0
+            platform.alpha = 0.35
             block(approach, roof.midX - 56, floor, 112, 4, red)
-            RooftopIcon.arrow.place(in: approach, x: roof.midX, y: floor + 18, angle: -.pi / 2)
-            RooftopIcon.arrow.place(in: sign, x: deck.minX + 36, y: top + 14, angle: .pi / 2)
+            for x in [roof.midX - 36, roof.midX, roof.midX + 36] {
+                for i in 0..<4 {
+                    let dx = CGFloat(i * 3)
+                    block(approach, x - dx - 2, floor + 8 + dx, 4, 4, red)
+                    block(approach, x + dx - 2, floor + 8 + dx, 4, 4, red)
+                }
+            }
+            StampInkVisualBuilder.addTrails(to: sign, x: deck.minX - 4, upperY: top + 14, lowerY: floor + 13)
         case .skylight:
             block(glass, panel.minX, panel.minY, panel.width, 6, mint)
             for i in 0..<6 { block(glass, panel.minX + CGFloat(i * 16), panel.minY, 2, 6, .white) }
-            RooftopIcon.arrow.place(in: sign, x: panel.midX, y: top + 16, angle: -.pi / 2)
         case .wall:
             for i in 0..<5 {
                 block(glass, panel.minX, top + CGFloat(i * 8), 14, 7, red)
                 block(glass, panel.minX + 2, top + CGFloat(i * 8), 2, 7, .white)
             }
-            for dx: CGFloat in [64, 44] { RooftopIcon.arrow.place(in: sign, x: panel.midX - dx, y: top + 18) }
-        case .vent, .canopy:
-            if kind == .canopy {
-                for i in 0..<2 { block(approach, entry.minX + CGFloat(i * 84), floor, 4, 16, dark) }
-                block(approach, entry.minX, floor + 8, 88, 6, red)
-            }
-            for i in 0..<11 {
-                let x = entry.minX + CGFloat(i * 8)
-                block(approach, x, floor + (kind == .vent ? 3 : 10), 8, 8, i.isMultiple(of: 2) ? (kind == .vent ? mint : red) : .white)
-                if kind == .vent { block(approach, x, floor + 13, 2, CGFloat(12 + i % 3 * 8), mint.withAlphaComponent(0.65)) }
-            }
-            RooftopIcon.arrow.place(in: approach, x: entry.midX, y: floor + 34, angle: kind == .vent ? .pi / 2 : -.pi / 2)
-        case .gallery:
+        case .vent, .canopy, .gallery:
             break
         }
         if perks != nil {

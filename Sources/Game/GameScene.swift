@@ -37,8 +37,9 @@ public final class GameScene: SKScene {
     private var windCycleElapsed: TimeInterval = 0
     private var currentWindDirection: Int = 0
     private var currentWindFactor: CGFloat = 0
-    private var lastDistrictGlobalIndex: Int = 0
-    private var districtBannerTimer: TimeInterval = 0
+    private var scenery = DistrictScenery()
+    private var announcements = DistrictAnnouncements()
+    private var districts: [CityDistrict] = []
 
     private var parallax: ParallaxBackground!
     private var weather: WeatherEffects!
@@ -183,6 +184,8 @@ public final class GameScene: SKScene {
     private var lastMissionUpdateCombo: Int = 0
 
     #if DEBUG
+    var routeRunner: PlayerController { controller }
+    var routeChunks: [SequenceChunk] { levelBuilder.chunks }
     private static let perfLog = Logger(subsystem: "net.hyperpurity.offtheclock", category: "perf")
     private let perfLabel = SKLabelNode(fontNamed: "Menlo-Bold")
     private var perfFrames: Int = 0
@@ -691,8 +694,9 @@ public final class GameScene: SKScene {
         windCycleElapsed = 0
         currentWindDirection = 0
         currentWindFactor = 0
-        lastDistrictGlobalIndex = 0
-        districtBannerTimer = 0
+        scenery = DistrictScenery()
+        announcements = DistrictAnnouncements()
+        districts = CityDistrictCatalog.districts(for: hud.selectedCity)
         hud.districtBanner = nil
         weather?.windFactor = 0
         spotlightOverlay.isHidden = !activeModifiers.isSpotlightNight
@@ -1040,26 +1044,10 @@ public final class GameScene: SKScene {
                 score += due - paidDistanceSalary
                 paidDistanceSalary = due
             }
-            let globalIdx = CityDistrictCatalog.districtIndex(for: lastDistanceMeters)
-            if globalIdx > lastDistrictGlobalIndex {
-                lastDistrictGlobalIndex = globalIdx
-                let district = CityDistrictCatalog.district(for: hud.selectedCity, distanceMeters: lastDistanceMeters)
-                let lap = CityDistrictCatalog.lap(for: lastDistanceMeters)
-                let baseTitle = L10n.districtTitle(key: district.nameKey)
-                hud.showDistrictBanner(lap >= 2 ? "\(baseTitle) · L\(lap)" : baseTitle)
-                districtBannerTimer = 2.8
-                audio.playPerfect()
-                highlights.log(.districtChanged)
-            }
             highlights.logRecordIfPassed(distance: lastDistanceMeters, previousBest: highlightPreviousBestDistance)
         }
-        if districtBannerTimer > 0 {
-            districtBannerTimer -= dt
-            if districtBannerTimer <= 0 {
-                hud.districtBanner = nil
-            }
-        }
         updateMilestones(dt: dt)
+        updateDistrict(dt: dt, left: camLeft, right: camRight)
 
         // Sync runner visuals & VFX.
         playerNode.sync(with: controller, theme: palette, dt: dt, distanceMeters: lastDistanceMeters, forcedOutfitStage: debugForcedOutfitStageValue)
@@ -1067,6 +1055,13 @@ public final class GameScene: SKScene {
         // Update camera target smoothly.
         updateCameraTracking(dt: dt)
         applyCameraTransform()
+        let visible = CGRect(x: currentCameraX - viewportSize.width * currentZoom / 2,
+                             y: currentCameraY - viewportSize.height * currentZoom / 2,
+                             width: viewportSize.width * currentZoom, height: viewportSize.height * currentZoom)
+        for chunk in levelBuilder.chunks {
+            guard let route = chunk.splitRoute, route.kind != .stamp else { continue }
+            route.guide(runner: controller, camera: visible)
+        }
         refreshCameraOverlays()
         #if DEBUG
         let tAfterPlayer = CACurrentMediaTime()
@@ -1765,6 +1760,7 @@ public final class GameScene: SKScene {
         let frontX = controller.hitbox.maxX
         var nearest: ObstacleInstance?
         for chunk in levelBuilder.chunks {
+            if let route = chunk.splitRoute, route.kind != .stamp, route.launched { continue }
             for obstacle in chunk.obstacles where obstacle.kind == .overhead && !obstacle.triggered {
                 guard obstacle.rect.minX > frontX else { continue }
                 if nearest == nil || obstacle.rect.minX < nearest!.rect.minX {
@@ -2072,7 +2068,7 @@ public final class GameScene: SKScene {
 
     private func updateLastTrainEvent(dt: TimeInterval, previous: CGRect) {
         let canStart = levelBuilder.activeBossState == nil && hud.coachCue == nil && !controller.isFlying && !controller.isDashing &&
-            hud.districtBanner == nil && districtBannerTimer <= 0
+            hud.districtBanner == nil && announcements.remaining <= 0
         let action = lastTrainEvent.update(distanceMeters: controller.distanceMeters, dt: dt, canStart: canStart)
         switch action {
         case .started:
@@ -2330,6 +2326,29 @@ public final class GameScene: SKScene {
         let tex = SKTexture(image: image)
         tex.filteringMode = .linear
         return tex
+    }
+
+    private func updateDistrict(dt: TimeInterval, left: CGFloat, right: CGFloat) {
+        guard !districts.isEmpty else { return }
+        let index = CityDistrictCatalog.districtIndex(for: lastDistanceMeters)
+        let district = districts[index % districts.count]
+        let height = viewportSize.height * currentZoom
+        let view = CGRect(x: left, y: currentCameraY - height / 2, width: right - left, height: height)
+        let visible = scenery.update(chunks: levelBuilder.chunks, city: hud.selectedCity, startX: controller.startX,
+                                     index: index, runnerX: controller.position.x, view: view)
+        let busy = controller.isDead || controller.isFlying || controller.isDashing || trainActive ||
+            hud.coachCue != nil || hud.milestoneBanner != nil || hud.missionToast != nil || hud.scorePopup != nil ||
+            rooftopPigeonGuide.hasActiveFlock || bossParry.boss != nil
+        if index > 0, index != announcements.index { highlights.log(.districtChanged) }
+        if let key = announcements.update(dt: dt, meters: lastDistanceMeters, district: district,
+                                          placeVisible: visible.place, trafficVisible: visible.traffic, busy: busy) {
+            let lap = CityDistrictCatalog.lap(for: lastDistanceMeters)
+            let title = L10n.districtTitle(key: key)
+            hud.showDistrictBanner(lap >= 2 ? "\(title) · L\(lap)" : title)
+            if index > 0, key == district.nameKey { audio.playPerfect() }
+        } else if announcements.remaining <= 0, hud.districtBanner != nil {
+            hud.districtBanner = nil
+        }
     }
 
     private func updateMilestones(dt: TimeInterval) {

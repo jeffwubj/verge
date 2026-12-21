@@ -27,6 +27,8 @@ public enum ChunkVisualStyle: String, Equatable, Sendable {
 public struct CityDistrict: Equatable, Sendable {
     public let index: Int              // 0...3 within city
     public let nameKey: String         // matches L10n.districtTitle(key:)
+    var trafficTitleKey: String? { primaryStyle == .trafficOverpass ? nameKey + "_jam" : nil }
+
     // Styles select district details over the city facade. Only traffic changes geometry.
     public let primaryStyle: ChunkVisualStyle
     public let secondaryStyle: ChunkVisualStyle
@@ -510,5 +512,41 @@ public enum CityDistrictCatalog {
 
     public static func lap(for distanceMeters: Int) -> Int {
         1 + max(0, distanceMeters) / (metersPerDistrict * districtsPerLap)
+    }
+}
+
+/// One place and at most one verified traffic report per district, including the opening.
+struct DistrictAnnouncements {
+    private(set) var index = -1
+    private(set) var remaining: TimeInterval = 0
+    private var placeShown = false
+    private var trafficShown = false
+    private var showingTraffic = false
+
+    mutating func update(dt: TimeInterval, meters: Int, district: CityDistrict,
+                         placeVisible: Bool, trafficVisible: Bool, busy: Bool) -> String? {
+        let next = CityDistrictCatalog.districtIndex(for: meters)
+        if index != next {
+            self = DistrictAnnouncements()
+            index = next
+        }
+        remaining = max(0, remaining - dt)
+        if busy || (showingTraffic && !trafficVisible) {
+            remaining = 0
+            return nil
+        }
+        // Give the opening controls a clear beat. Recheck the live view after any delay.
+        guard meters >= 15, placeVisible else { return nil }
+        if trafficVisible, !trafficShown, let key = district.trafficTitleKey {
+            trafficShown = true
+            placeShown = true
+            showingTraffic = true
+            remaining = 2.8
+            return key
+        }
+        guard !placeShown else { return nil }
+        placeShown = true
+        remaining = 2.8
+        return district.nameKey
     }
 }

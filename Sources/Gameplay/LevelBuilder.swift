@@ -63,6 +63,7 @@ public final class LevelBuilder {
     private var lastPassedType: SequenceType = .hallway
     private var currentType: SequenceType = .hallway
     private var playerWasOnCrane: Bool = false
+    private var patternDirector = PatternDirector()
 
     private let setPiecePool: [SequenceType] = [.hallway, .collapse, .bomb, .crane, .billboard, .leg]
     private var gibFramesCache: [SKTexture]?
@@ -82,6 +83,7 @@ public final class LevelBuilder {
         let initialSeed = RunMode.endless.makeSeed()
         self.currentSeed = initialSeed
         self.rng = SeededRNG(seed: initialSeed)
+        self.patternDirector = PatternDirector(seed: initialSeed)
     }
 
     // MARK: - Lifecycle
@@ -102,6 +104,7 @@ public final class LevelBuilder {
         self.theme = theme
         self.currentSeed = seed
         self.rng = SeededRNG(seed: seed)
+        self.patternDirector = PatternDirector(seed: seed)
         for chunk in chunks {
             removeChunkNodes(chunk)
         }
@@ -128,6 +131,11 @@ public final class LevelBuilder {
     /// Clears internal sprite/gib texture caches so city art packs reload cleanly on switch.
     public func reloadCityTextures() {
         gibFramesCache = nil
+    }
+
+    /// Cools future special-piece selection after the player stumbles.
+    public func signalPlayerStumble() {
+        patternDirector.signalStumble()
     }
 
     /// Dynamically re-tints all active buildings, takeoff edge markers, and overhead hazard beams.
@@ -678,7 +686,8 @@ public final class LevelBuilder {
                 (seqType == .crane && (topY < 48 || width < tile * 24)) ||
                 (seqType == .leg && width > tile * 28) {
                 seqType = .roof
-                nextIndex = curIndex + 1
+                // The opportunity is consumed; leave one complete safe chunk before retrying.
+                nextIndex = curIndex + 2
             }
         }
 
@@ -1054,6 +1063,15 @@ public final class LevelBuilder {
     }
 
     private func pickWeightedSetPieceIndex() -> Int {
+        let pattern = patternDirector.nextPattern()
+        switch pattern.family {
+        case .wideRoof, .slideOpen: return setPiecePool.firstIndex(of: .roof) ?? 0
+        case .shortJump, .stepDown, .doubleCross: return setPiecePool.firstIndex(of: .collapse) ?? 0
+        case .singleBeam, .doubleBeam: return setPiecePool.firstIndex(of: .hallway) ?? 0
+        case .jumpSlide, .vehicleRhythm: return setPiecePool.firstIndex(of: .bomb) ?? 0
+        case .billboard: return setPiecePool.firstIndex(of: .billboard) ?? 0
+        }
+        /*
         let weights = setPiecePool.map { setPieceWeight(for: $0) }
         let total = weights.reduce(0, +)
         guard total > 0 else {
@@ -1070,6 +1088,7 @@ public final class LevelBuilder {
             roll -= w
         }
         return setPiecePool.count - 1
+        */
     }
 
     /// Computes a thrilling yet always single-jump-solvable horizontal gap in world points.

@@ -265,7 +265,7 @@ final class CanopyBounceTests: XCTestCase {
             let world = SKNode()
             let foreground = SKNode()
             let builder = LevelBuilder(worldLayer: world, foregroundLayer: foreground, theme: GameTheme.day.palette)
-            builder.reset(theme: GameTheme.day.palette, seed: seed, modifiers: RunModifiers.combine(city: .bangkok, theme: .day))
+            builder.reset(theme: GameTheme.day.palette, seed: seed, modifiers: RunModifiers.combine(city: .bangkok, theme: .day), mode: isDaily ? .legacy : .endless)
             let system = CanopyBounceSystem()
             system.reset(seed: seed, isDaily: isDaily, city: .bangkok, gravityScale: 1, startX: 40)
             var probeX: CGFloat = 0
@@ -279,7 +279,7 @@ final class CanopyBounceTests: XCTestCase {
             }
             if isDaily { return (world, foreground, builder, system, CanopyBounceSystem.ActiveCanopy(placement: try physicsFixture(), padNode: SKNode(), rewardNode: SKNode()), probeX) }
         }
-        throw XCTSkip("no generated Bangkok level placed a canopy")
+        return try XCTUnwrap(nil, "no generated Bangkok level placed a canopy")
     }
 
     func testLiveSystemPlacesCanopyPaysHighRewardOnceAndCleansUp() throws {
@@ -290,6 +290,12 @@ final class CanopyBounceTests: XCTestCase {
         XCTAssertGreaterThan(placement.rewardRect.minY, placement.roofY + CanopyTuning.jumpBodyTop(gravity: GameConfig.gravity))
         XCTAssertGreaterThan(CanopyTuning.rewardValue, 4, "high reward pays more than a featured roof pickup")
 
+        live.system.setSuspended(true)
+        XCTAssertTrue(live.canopy.padNode.isHidden)
+        XCTAssertTrue(live.canopy.rewardNode.isHidden)
+        XCTAssertTrue(live.system.armedPads(speed: 260).isEmpty)
+        XCTAssertNil(live.system.collectReward(playerRect: placement.rewardRect))
+        live.system.setSuspended(false)
         let pads = live.system.armedPads(speed: 260)
         XCTAssertEqual(pads.map(\.id), [placement.chunkIndex])
         XCTAssertTrue(live.system.armedPads(speed: placement.maxSafeSpeed + 40).isEmpty, "a run too fast to land safely disarms the pad")
@@ -432,10 +438,6 @@ final class CanopyBounceTests: XCTestCase {
         cluttered.obstacleRects = [CGRect(x: 5_300, y: roofY, width: 20, height: 20)]
         XCTAssertEqual(plan(cluttered).failureReason, .obstacles)
 
-        var doves = wideRoof()
-        doves.doveCount = 4
-        XCTAssertEqual(plan(doves).failureReason, .doves)
-
         var stepped = wideRoof()
         stepped.solidRects.append(CGRect(x: 5_400, y: roofY, width: 40, height: 16))
         XCTAssertEqual(plan(stepped).failureReason, .notFlat)
@@ -506,7 +508,7 @@ final class CanopyBounceTests: XCTestCase {
                 let foreground = SKNode()
                 let builder = LevelBuilder(worldLayer: world, foregroundLayer: foreground, theme: GameTheme.day.palette)
                 let modifiers = RunModifiers.combine(city: city, theme: .day)
-                builder.reset(theme: GameTheme.day.palette, seed: seed, modifiers: modifiers)
+                builder.reset(theme: GameTheme.day.palette, seed: seed, modifiers: modifiers, mode: .endless)
                 var probeX: CGFloat = 0
                 var seen: Set<Int> = []
                 var lastPlaced: Int?

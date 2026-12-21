@@ -12,7 +12,7 @@ public enum GamePhase: String, Equatable {
     case gameOver
 }
 
-public enum SequenceType: Int, CaseIterable {
+public enum SequenceType: Int, CaseIterable, Sendable {
     case roof = 0
     case hallway
     case collapse

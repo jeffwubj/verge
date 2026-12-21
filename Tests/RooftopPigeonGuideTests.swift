@@ -482,6 +482,37 @@ final class RooftopPigeonGuideRuntimeTests: XCTestCase {
         XCTAssertEqual(guide.awardedTotal, 0)
     }
 
+    func testCanopyReservationLeavesOtherRoofsAvailable() throws {
+        let world = SKNode()
+        let guide = RooftopPigeonGuide()
+        let chunks = strip()
+        let sample = frame(chunks: chunks, x: 2_600)
+        guide.reset(seed: 7, endless: true, worldLayer: world)
+        guide.update(sample)
+        let reserved = try XCTUnwrap(guide.activeChunkIndex)
+        guide.reset(seed: 7, endless: true, worldLayer: world)
+        guide.update(sample, reservedRoofs: [reserved])
+        let alternative = try XCTUnwrap(guide.activeChunkIndex)
+        XCTAssertNotEqual(alternative, reserved)
+        guide.update(sample, reservedRoofs: Set(chunks.map(\.index)))
+        XCTAssertFalse(guide.hasActiveFlock)
+        XCTAssertTrue(guide.activeRewardRects.isEmpty)
+    }
+
+    func testFlockThatOutrunsItsArcLeavesOnce() throws {
+        let world = SKNode()
+        let guide = RooftopPigeonGuide()
+        let chunks = strip()
+        guide.reset(seed: 7, endless: true, worldLayer: world)
+        guide.update(frame(chunks: chunks, x: 2_600))
+        let roof = try XCTUnwrap(chunks.first { $0.index == guide.activeChunkIndex })
+        for _ in 0..<60 {
+            guide.update(frame(chunks: chunks, x: roof.minX - 200, speed: 500))
+        }
+        XCTAssertFalse(guide.hasActiveFlock)
+        XCTAssertEqual(guide.awardedTotal, 0)
+    }
+
     func testDismissRemovesFlockNodes() {
         let world = SKNode()
         let guide = RooftopPigeonGuide()
@@ -578,7 +609,7 @@ final class RooftopPigeonLevelIntegrationTests: XCTestCase {
         let world = SKNode()
         let foreground = SKNode()
         let builder = LevelBuilder(worldLayer: world, foregroundLayer: foreground, theme: theme.palette)
-        builder.reset(theme: theme.palette, seed: seed, modifiers: RunModifiers.combine(city: city, theme: theme))
+        builder.reset(theme: theme.palette, seed: seed, modifiers: RunModifiers.combine(city: city, theme: theme), mode: endless ? .endless : .legacy)
         let guide = RooftopPigeonGuide()
         guide.reset(seed: seed, endless: endless, worldLayer: world)
 
@@ -616,7 +647,7 @@ final class RooftopPigeonLevelIntegrationTests: XCTestCase {
         let world = SKNode()
         let foreground = SKNode()
         let plain = LevelBuilder(worldLayer: world, foregroundLayer: foreground, theme: GameTheme.day.palette)
-        plain.reset(theme: GameTheme.day.palette, seed: 42, modifiers: RunModifiers.combine(city: .beijing, theme: .day))
+        plain.reset(theme: GameTheme.day.palette, seed: 42, modifiers: RunModifiers.combine(city: .beijing, theme: .day), mode: .endless)
         var x: CGFloat = 40
         var speed: CGFloat = 200
         for _ in 0..<3_000 {
@@ -628,7 +659,7 @@ final class RooftopPigeonLevelIntegrationTests: XCTestCase {
         let plainFrames = plain.chunks.map { "\($0.index):\($0.type):\($0.frame):\($0.obstacles.count):\($0.doves.count)" }
 
         let guided = LevelBuilder(worldLayer: world, foregroundLayer: foreground, theme: GameTheme.day.palette)
-        guided.reset(theme: GameTheme.day.palette, seed: 42, modifiers: RunModifiers.combine(city: .beijing, theme: .day))
+        guided.reset(theme: GameTheme.day.palette, seed: 42, modifiers: RunModifiers.combine(city: .beijing, theme: .day), mode: .endless)
         let guide = RooftopPigeonGuide()
         guide.reset(seed: 42, endless: true, worldLayer: world)
         x = 40

@@ -155,7 +155,12 @@ final class BossParryTests: XCTestCase {
         _ = runUntilContact(e)
         XCTAssertEqual(e.chunk.bossState?.phase, .contact)
         XCTAssertTrue(e.builder.resolveBossProjectileContact(.parried))
+        let contact = try XCTUnwrap(e.chunk.bossState?.projectilePosition)
         XCTAssertTrue(encounter.beginReturn())
+        // SpriteKit rounds node positions to single precision at long world distances.
+        let start = try XCTUnwrap(encounter.returnFlight?.start)
+        XCTAssertEqual(start.x, contact.x, accuracy: 0.01)
+        XCTAssertEqual(start.y, contact.y, accuracy: 0.01)
         XCTAssertFalse(encounter.beginReturn())
         XCTAssertTrue(encounter.claimBonus())
         XCTAssertFalse(encounter.claimBonus())

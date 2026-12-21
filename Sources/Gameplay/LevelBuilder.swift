@@ -485,8 +485,8 @@ public final class LevelBuilder {
                 // Endless wet-ink runs lift the crush only once the imprint has actually opened.
                 // A roof too short for the imprint, or a runner already too close when the settle
                 // ends, keeps the original lethal-after-landing stamp.
-                let inkHazardLive = stampInkEnabled && leg.ink?.crushLifted == true
-                if !inkHazardLive, !leg.crushedPlayer, leg.phase != .waiting {
+                let crushLifted = stampInkEnabled && leg.ink?.crushLifted == true
+                if !crushLifted, !leg.crushedPlayer, leg.phase != .waiting {
                     let faceBottomY = leg.legBottomNode.position.y
                     let crushZone = CGRect(
                         x: leg.anchorX - Self.stampCrushHalfWidth,
@@ -1615,9 +1615,7 @@ public final class LevelBuilder {
             guard StampInkBonus.isReachable(
                 plan: plan,
                 playerX: playerX,
-                playerSpeedX: playerVelocityX,
-                anchorX: leg.anchorX,
-                hazardCleared: true
+                playerSpeedX: playerVelocityX
             ) else {
                 ink.phase = .expired
                 return
@@ -1627,6 +1625,9 @@ public final class LevelBuilder {
             ink.imprintNode = imprint
             ink.phase = .open
             ink.crushLifted = true
+            // The safe window and disappearance of the press must agree even during hitstop.
+            leg.legBottomNode.isHidden = true
+            leg.legTopNode.isHidden = true
 
         case .open:
             guard let plan = ink.plan else {

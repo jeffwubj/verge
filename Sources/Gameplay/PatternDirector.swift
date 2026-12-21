@@ -2,7 +2,7 @@ import CoreGraphics
 import Foundation
 
 /// The four pacing states used by the lightweight pattern scheduler.
-public enum RhythmPhase: Int, CaseIterable, Equatable {
+public enum RhythmPhase: Int, CaseIterable, Equatable, Sendable {
     case buildUp
     case peak
     case fade

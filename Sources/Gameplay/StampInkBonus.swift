@@ -51,25 +51,9 @@ enum StampInkBonus {
     /// Uses the runner's live speed rather than a fixed pace: the same 0.10 s settle carries a
     /// late-run or freshly dashed runner several times farther than one leaving the office,
     /// and a fixed distance that is generous at 220pt/s is a single frame at top speed.
-    static func isReachable(
-        plan: Plan,
-        playerX: CGFloat,
-        playerSpeedX: CGFloat,
-        anchorX: CGFloat,
-        hazardCleared: Bool
-    ) -> Bool {
-        guard hazardCleared else { return false }
-        // Never lift the crush for a runner who is under the face or about to be.
-        if runnerThreatened(
-            playerX: playerX,
-            playerHalfWidth: GameConfig.playerWidth * 0.5,
-            playerSpeedX: playerSpeedX,
-            anchorX: anchorX
-        ) { return false }
+    static func isReachable(plan: Plan, playerX: CGFloat, playerSpeedX: CGFloat) -> Bool {
         let lead = plan.rect.minX - playerX
-        // Already past the imprint, or so close the window would open under their feet.
-        guard lead >= minimumReactionDistance else { return false }
-        return lead >= max(0, playerSpeedX) * CGFloat(reactionTime)
+        return lead >= max(minimumReactionDistance, playerSpeedX * CGFloat(reactionTime))
     }
 
     /// The landed face stays lethal past the normal settle when the runner is already under

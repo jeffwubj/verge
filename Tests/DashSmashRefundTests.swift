@@ -232,6 +232,9 @@ final class DashSmashRefundTests: XCTestCase {
         smash(controller)
         XCTAssertEqual(controller.energy - before, 0.20, accuracy: accuracy)
 
+        smash(controller)
+        XCTAssertEqual(controller.energy - before, GameConfig.dashSmashRefundCapPerDash, accuracy: accuracy)
+
         // With the endless refund disabled the legacy refund behaves exactly as before.
         let daily = makeDashingController(refundEnabled: false, modifiers: mods)
         let dailyBefore = daily.energy

@@ -459,23 +459,23 @@ public final class RooftopPigeonGuide {
     // MARK: Update
 
     @discardableResult
-    public func update(_ frame: RooftopPigeonFrame) -> [RooftopPigeonEvent] {
+    public func update(_ frame: RooftopPigeonFrame, reservedRoofs: Set<Int> = []) -> [RooftopPigeonEvent] {
         guard isEnabled else { return [] }
         var events: [RooftopPigeonEvent] = []
         let dt = CGFloat(min(max(frame.dt, 0), 0.05))
 
         // The level recycled the roof: its flock goes with it.
-        if let current = flock, !frame.chunks.contains(where: { $0.index == current.roof.index }) {
+        if let current = flock, reservedRoofs.contains(current.roof.index) || !frame.chunks.contains(where: { $0.index == current.roof.index }) {
             dismiss()
         }
 
-        if flock == nil, offerIfDue(frame) {
+        if flock == nil, offerIfDue(frame, reservedRoofs: reservedRoofs) {
             events.append(.flockAppeared)
         }
         guard var current = flock else { return events }
 
         // Fit the arc to the runner's speed while the roof is still ahead.
-        if current.arc == nil, current.roof.minX - frame.playerX <= RooftopPigeonTuning.planLeadDistance {
+        if current.phase == .perched, current.arc == nil, current.roof.minX - frame.playerX <= RooftopPigeonTuning.planLeadDistance {
             guard let arc = RooftopPigeonPlanner.fitArc(seed: seed, roof: current.roof, speed: frame.playerSpeed) else {
                 // Too fast for this roof now: the birds leave quietly, no arc, no penalty.
                 current.phase = .leaving
@@ -542,7 +542,7 @@ public final class RooftopPigeonGuide {
 
     // MARK: Offering
 
-    private func offerIfDue(_ frame: RooftopPigeonFrame) -> Bool {
+    private func offerIfDue(_ frame: RooftopPigeonFrame, reservedRoofs: Set<Int>) -> Bool {
         guard !frame.attentionBusy else { return false }
         guard frame.distanceMeters >= RooftopPigeonTuning.teachingEndMeters else { return false }
         guard frame.playerSpeed <= RooftopPigeonTuning.maximumOfferSpeed else { return false }
@@ -558,7 +558,8 @@ public final class RooftopPigeonGuide {
             guard frame.chunks.contains(where: { $0.index == roof.index + 1 }) else { continue }
             decidedChunks.insert(roof.index)
 
-            guard RooftopPigeonPlanner.isSafeOpenRoof(roof, neighbours: frame.chunks),
+            guard !reservedRoofs.contains(roof.index),
+                  RooftopPigeonPlanner.isSafeOpenRoof(roof, neighbours: frame.chunks),
                   !RooftopPigeonPlanner.isExcludedStretch(roof) else { continue }
             guard roof.minX - lastOfferRoofMaxX >= RooftopPigeonTuning.cooldownDistance else { continue }
             guard RooftopPigeonPlanner.offerRoll(seed: seed, chunkIndex: roof.index) < RooftopPigeonTuning.offerChance else { continue }

@@ -124,15 +124,17 @@ final class BossParryEncounter {
     func beginReturn() -> Bool {
         guard parryEnabled, !didParry, let boss else { return false }
         didParry = true
+        // The telegraph captured a value copy of BossState. Its node tracks the live throw.
+        let contact = boss.projectileNode.position
         let style = BossParryVisuals.currentStyle(for: boss.bossNode)
         BossParryVisuals.beginReturn(
             bossNode: boss.bossNode,
             projectileNode: boss.projectileNode,
-            from: boss.projectilePosition,
+            from: contact,
             style: style
         )
         returnFlight = BossParryReturnFlight(
-            start: boss.projectilePosition,
+            start: contact,
             end: BossParryVisuals.recoilTarget(bossNode: boss.bossNode)
         )
         return true

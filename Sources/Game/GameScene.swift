@@ -1005,14 +1005,21 @@ public final class GameScene: SKScene {
         let tAfterBuild = CACurrentMediaTime()
         #endif
 
-        updateCanopyBounce()
-
         // Obstacle collisions & clean overhead slide rewards.
         if !controller.isDead {
             evaluateObstacles()
             updateFlightPickups(dt: dt)
+            let wasOnTrain = trainActive
             updateLastTrainEvent(dt: dt)
-            updateRooftopPigeonGuide(dt: dt, cameraLeftX: camLeft)
+            // Decide canopies first. Pigeons can use any remaining safe roof, including
+            // roofs with decorative doves. Keep the ticket payout frame clear too.
+            let ticketsOwnFrame = wasOnTrain || trainActive
+            updateCanopyBounce(suspended: ticketsOwnFrame)
+            if ticketsOwnFrame {
+                rooftopPigeonGuide.dismiss()
+            } else {
+                updateRooftopPigeonGuide(dt: dt, cameraLeftX: camLeft)
+            }
         }
         // Runs after death too, so a slide broken by a fall resolves instead of hanging.
         updateCraneRails()
@@ -1889,7 +1896,6 @@ public final class GameScene: SKScene {
 
     private func updateRooftopPigeonGuide(dt: TimeInterval, cameraLeftX: CGFloat) {
         guard rooftopPigeonGuide.isEnabled else { return }
-        let trainBusy = lastTrainEvent.state == .warning || lastTrainEvent.state == .collecting
         let frame = RooftopPigeonFrame(
             dt: dt,
             playerRect: controller.hitbox,
@@ -1898,10 +1904,10 @@ public final class GameScene: SKScene {
             isPlayerOnFloor: controller.isOnFloor,
             distanceMeters: controller.distanceMeters,
             chunks: levelBuilder.chunks.map { PigeonChunkSnapshot(chunk: $0) },
-            attentionBusy: hud.coachCue != nil || hud.districtBanner != nil || trainBusy || controller.isFlying,
+            attentionBusy: hud.coachCue != nil || hud.districtBanner != nil || controller.isFlying,
             cameraLeftX: cameraLeftX
         )
-        for event in rooftopPigeonGuide.update(frame) {
+        for event in rooftopPigeonGuide.update(frame, reservedRoofs: Set(canopyBounce.active.keys)) {
             switch event {
             case .flockAppeared:
                 break
@@ -1922,7 +1928,7 @@ public final class GameScene: SKScene {
     // MARK: - Canopy bounce (optional, endless only)
 
     /// Plans canopies on newly generated safe roofs and pays the high reward once.
-    private func updateCanopyBounce() {
+    private func updateCanopyBounce(suspended: Bool) {
         guard canopyBounce.isEnabled else { return }
         canopyBounce.sync(
             chunks: levelBuilder.chunks,
@@ -1930,8 +1936,8 @@ public final class GameScene: SKScene {
             speed: controller.velocity.x,
             lastTrainPending: !hud.runMode.isDaily && !lastTrainEvent.hasEnded
         )
-        guard !controller.isDead,
-              let reward = canopyBounce.collectReward(playerRect: controller.hitbox) else { return }
+        canopyBounce.setSuspended(suspended)
+        guard let reward = canopyBounce.collectReward(playerRect: controller.hitbox) else { return }
         let scaled = max(1, Int((Double(reward.value) * activeModifiers.salaryMultiplier).rounded()))
         score += scaled
         hud.addScorePopup(scaled, multiplier: max(1, combo))
@@ -1947,6 +1953,10 @@ public final class GameScene: SKScene {
     }
 
     // MARK: - Last-train event (optional, once per run)
+
+    private var trainActive: Bool {
+        lastTrainEvent.state == .warning || lastTrainEvent.state == .collecting
+    }
 
     private func updateLastTrainEvent(dt: TimeInterval) {
         let canStart = hud.coachCue == nil && !controller.isFlying && !controller.isDashing &&
@@ -2061,7 +2071,6 @@ public final class GameScene: SKScene {
             craneRailNodes[id] = node
         }
 
-        let trainActive = lastTrainEvent.state == .warning || lastTrainEvent.state == .collecting
         let sample = CraneRailRunnerSample(
             feetX: controller.position.x,
             feetY: controller.hitbox.minY,

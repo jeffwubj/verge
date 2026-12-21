@@ -382,14 +382,16 @@ public final class PlayerController {
         if isDashing || isFlying {
             // Flight smashes never refund; the refund is only for a deliberate right-swipe dash.
             if isDashing {
-                if modifiers.smashEnergyRefund > 0 {
-                    // Legacy theme refund, unchanged. The endless refund never stacks on top of it.
-                    addEnergy(modifiers.smashEnergyRefund)
-                } else if dashSmashRefundEnabled && isBreakable, let obstacleID {
-                    addEnergy(awardDashSmashRefund(
-                        obstacleID: obstacleID,
-                        amount: GameConfig.dashSmashRefundPerObstacle
-                    ))
+                let themeRefund = modifiers.smashEnergyRefund
+                if dashSmashRefundEnabled, let obstacleID {
+                    if isBreakable {
+                        addEnergy(awardDashSmashRefund(
+                            obstacleID: obstacleID,
+                            amount: themeRefund > 0 ? themeRefund : GameConfig.dashSmashRefundPerObstacle
+                        ))
+                    }
+                } else if themeRefund > 0 {
+                    addEnergy(themeRefund)
                 }
             }
             return [.smashedObstacle]

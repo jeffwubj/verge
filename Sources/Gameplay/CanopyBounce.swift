@@ -74,7 +74,6 @@ struct CanopyChunkSnapshot: Equatable {
     var solidRects: [CGRect]
     var obstacleRects: [CGRect]
     var collectibleRects: [CGRect]
-    var doveCount: Int
     var hasCeiling: Bool
     var hasSetPiece: Bool
 
@@ -85,7 +84,6 @@ struct CanopyChunkSnapshot: Equatable {
         solidRects: [CGRect],
         obstacleRects: [CGRect] = [],
         collectibleRects: [CGRect] = [],
-        doveCount: Int = 0,
         hasCeiling: Bool = false,
         hasSetPiece: Bool = false
     ) {
@@ -95,7 +93,6 @@ struct CanopyChunkSnapshot: Equatable {
         self.solidRects = solidRects
         self.obstacleRects = obstacleRects
         self.collectibleRects = collectibleRects
-        self.doveCount = doveCount
         self.hasCeiling = hasCeiling
         self.hasSetPiece = hasSetPiece
     }
@@ -109,7 +106,6 @@ struct CanopyChunkSnapshot: Equatable {
             solidRects: chunk.solidRects,
             obstacleRects: chunk.obstacles.map(\.rect),
             collectibleRects: chunk.collectibles.filter { !$0.collected }.map(\.worldRect),
-            doveCount: chunk.doves.count,
             hasCeiling: chunk.hallwayCeilingY != nil,
             hasSetPiece: chunk.collapseState != nil || chunk.bombState != nil
                 || chunk.legState != nil || chunk.bossState != nil
@@ -124,7 +120,6 @@ enum CanopyRefusal: String, Equatable, Error {
     case lastTrain
     case notNormalRoof
     case obstacles
-    case doves
     case notFlat
     case unsafeSpeed
     case tooNarrow
@@ -209,7 +204,6 @@ enum CanopyBouncePlanner {
         }
         guard chunk.type == .roof, !chunk.hasCeiling, !chunk.hasSetPiece else { return .failure(.notNormalRoof) }
         guard chunk.obstacleRects.isEmpty else { return .failure(.obstacles) }
-        guard chunk.doveCount == 0 else { return .failure(.doves) }
 
         // Flat: exactly one solid whose top is the roof, spanning the whole chunk.
         guard chunk.solidRects.count == 1, let floor = chunk.solidRects.first,
@@ -365,11 +359,19 @@ final class CanopyBounceSystem {
         }
     }
 
+    /// Tickets can outlast the generation exclusion zone on a late or fast approach.
+    func setSuspended(_ suspended: Bool) {
+        for canopy in active.values {
+            canopy.padNode.isHidden = suspended
+            canopy.rewardNode.isHidden = suspended
+        }
+    }
+
     /// Pads the runner may bounce from. A canopy arms only once and only while the run
     /// speed keeps the bounce on the roof.
     func armedPads(speed: CGFloat) -> [CanopyBouncePad] {
         active.values.compactMap { canopy in
-            guard !canopy.launched else { return nil }
+            guard !canopy.padNode.isHidden, !canopy.launched else { return nil }
             let placement = canopy.placement
             guard speed <= placement.maxSafeSpeed,
                   CanopyBouncePlanner.landingFits(
@@ -405,7 +407,7 @@ final class CanopyBounceSystem {
 
     /// Pays the high reward once when the runner touches it. Returns the base value and position.
     func collectReward(playerRect: CGRect) -> (value: Int, at: CGPoint)? {
-        for (index, var canopy) in active where !canopy.collected {
+        for (index, var canopy) in active where !canopy.rewardNode.isHidden && !canopy.collected {
             guard canopy.placement.rewardRect.insetBy(dx: -4, dy: -4).intersects(playerRect) else { continue }
             canopy.collected = true
             active[index] = canopy

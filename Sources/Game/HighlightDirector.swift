@@ -2,7 +2,9 @@ import Foundation
 import Photos
 import UIKit
 
-/// Drives highlight recording across a run: starts and stops the recorder, logs gameplay
+/// Drives highlight capture across a run. Capture draws the game's own window and taps its
+/// own audio, so there is no screen-recording permission prompt. The director starts and stops
+/// the recorder, logs gameplay
 /// events on the recording clock, picks the clip with `HighlightSelector`, exports it, and
 /// deletes every temp file unless the player is still looking at the result card.
 ///
@@ -63,7 +65,7 @@ public final class HighlightDirector {
         recorder.start(runID: runID) { [weak self] skip in
             guard let self, gen == self.generation else { return }
             if skip != nil {
-                // Capture refused (permission denied, unavailable): play on without a clip.
+                // Capture unavailable (no window yet): play on without a clip.
                 self.isRecordingRun = false
                 self.hud.isHighlightRecording = false
             } else {

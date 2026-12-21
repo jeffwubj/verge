@@ -1977,6 +1977,10 @@ public final class GameScene: SKScene {
         telemetryRunID = snapshot.id
         _ = telemetry.record(snapshot)
         // Keep recording through the card's spring entrance so the clip can end on the result.
+        // The replay on the card carries the run's own sound, so the live music steps aside.
+        if hud.highlightCard == .preparing {
+            audio.pauseMusic()
+        }
         highlights.resultCardWillAppear()
     }
 

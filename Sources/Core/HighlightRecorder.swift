@@ -1,7 +1,6 @@
 import AVFoundation
 import CoreMedia
 import Foundation
-import ReplayKit
 import UIKit
 
 /// Why a run was not recorded. Recording is always optional; the game plays the same either way.
@@ -21,21 +20,27 @@ public struct HighlightRecording: Sendable {
     public var isPartial: Bool
 }
 
-/// Records the whole screen plus game audio during a run with ReplayKit's in-app capture
-/// and writes H.264 + AAC to a temp mp4.
+/// Records a run by drawing the game's own window into video frames and tapping the game's
+/// own audio mix, then writes H.264 + AAC to a temp mp4.
 ///
-/// Time base: every event and sample is placed on a *recording clock* that starts at zero with
-/// the first video frame and does not advance while the game is paused. Paused samples are
-/// dropped and the paused span is subtracted from later presentation timestamps, so audio and
-/// video stay in sync and the pause menu never appears in the video.
+/// This never uses ReplayKit or any screen-capture API, so iOS shows no recording prompt and
+/// no recording indicator: the app only reads pixels and samples it produced itself. The
+/// trade-off is that each frame costs a `drawHierarchy` pass on the main thread, so frames are
+/// taken at `targetFrameRate` and skipped while the previous one is still being encoded.
 ///
-/// Threading: ReplayKit delivers samples on its own queue; all writer work happens on a private
-/// serial queue, so capture never blocks the main thread. The public API is main-thread only
-/// apart from `recordingTime()`, which any thread may call.
-public final class HighlightRecorder: @unchecked Sendable {
+/// Time base: every frame and audio buffer is placed on a *recording clock* that starts at zero
+/// with the first video frame and does not advance while the game is paused. Paused frames and
+/// buffers are dropped, so audio and video stay in sync and the pause menu never appears.
+///
+/// Threading: the display link and `drawHierarchy` run on the main thread; audio taps arrive on
+/// the audio thread; all writer work happens on a private serial queue. The public API is
+/// main-thread only apart from `recordingTime()`, which any thread may call.
+public final class HighlightRecorder: NSObject, @unchecked Sendable {
     public static let maxRunDuration: TimeInterval = 600
     public static let minimumFreeBytes: Int64 = 500 * 1024 * 1024
     public static let targetFrameRate: Double = 30
+    /// Longest edge of the recorded frame in pixels; bigger screens are scaled down.
+    public static let maxFrameEdge: CGFloat = 960
     public static let videoBitRate = 5_000_000
     public static let audioBitRate = 128_000
 
@@ -67,47 +72,65 @@ public final class HighlightRecorder: @unchecked Sendable {
     // MARK: Time base (shared across threads)
 
     private let clockLock = NSLock()
-    /// `CACurrentMediaTime` of the first captured video frame; nil until capture delivers one.
+    /// `CACurrentMediaTime` of the first captured video frame; nil until one is drawn.
     private var firstFrameHostTime: TimeInterval?
     /// Host time the current pause began, if paused.
     private var pauseBeganHostTime: TimeInterval?
     /// Total paused seconds already finished.
     private var pausedTotal: TimeInterval = 0
-    /// Last recording time a sample was written at, so events never run past the video.
+    /// Last recording time a frame was written at, so events never run past the video.
     private var lastSampleTime: TimeInterval = 0
 
-    /// Current time on the recording clock. Frozen while paused. Any thread.
-    public func recordingTime(now: TimeInterval = CACurrentMediaTime()) -> TimeInterval {
+    /// Maps a host time onto the recording clock. Frozen while paused; paused spans are removed.
+    private func mapToClock(_ host: TimeInterval) -> TimeInterval? {
         clockLock.lock()
         defer { clockLock.unlock() }
-        guard let first = firstFrameHostTime else { return 0 }
-        let reference = pauseBeganHostTime ?? now
+        guard let first = firstFrameHostTime else { return nil }
+        let reference = min(host, pauseBeganHostTime ?? host)
         return max(0, reference - first - pausedTotal)
     }
 
-    // MARK: State
+    /// Current time on the recording clock. Frozen while paused. Any thread.
+    public func recordingTime(now: TimeInterval = CACurrentMediaTime()) -> TimeInterval {
+        mapToClock(now) ?? 0
+    }
+
+    /// True while `host` falls inside the current pause.
+    private func isPaused(at host: TimeInterval) -> Bool {
+        clockLock.lock()
+        defer { clockLock.unlock() }
+        guard let began = pauseBeganHostTime else { return false }
+        return host >= began
+    }
+
+    // MARK: State (main thread)
 
     private let writerQueue = DispatchQueue(label: "net.hyperpurity.offtheclock.highlight-writer", qos: .utility)
     private var isCapturing = false
+    private var isPausedCapture = false
     private var outputURL: URL?
     private var cappedOut = false
+    private var displayLink: CADisplayLink?
+    private weak var captureWindow: UIWindow?
+    /// Pixel size of recorded frames, fixed by the first frame.
+    private var frameSize = CGSize.zero
+    /// Set while a captured frame waits to be encoded, so the next tick skips instead of queueing.
+    private let busyLock = NSLock()
+    private var encoderBusy = false
 
     // Writer state, touched only on `writerQueue`.
     private var writer: AVAssetWriter?
     private var videoInput: AVAssetWriterInput?
+    private var pixelAdaptor: AVAssetWriterInputPixelBufferAdaptor?
     private var audioInput: AVAssetWriterInput?
+    private var audioFormat: AVAudioFormat?
     private var sessionStarted = false
-    private var firstVideoPTS: CMTime?
     private var lastWrittenVideoPTS = CMTime.invalid
-    private var lastWrittenAudioPTS = CMTime.invalid
+    private var lastWrittenAudioEnd = CMTime.invalid
     private var writerFailed = false
     private var reachedCap = false
-    /// Pauses as (begin PTS, end PTS) not yet applied to the sample timeline.
-    private var pendingPauses: [(begin: TimeInterval, end: TimeInterval?)] = []
-    private let pauseLock = NSLock()
-    private var droppingSamples = false
 
-    public init() {}
+    public override init() { super.init() }
 
     // MARK: Capture
 
@@ -117,61 +140,54 @@ public final class HighlightRecorder: @unchecked Sendable {
             DispatchQueue.main.async { completion(nil) }
             return
         }
-        let recorder = RPScreenRecorder.shared()
-        guard recorder.isAvailable else {
+        guard let window = Self.activeWindow(), window.bounds.width > 1, window.bounds.height > 1 else {
             DispatchQueue.main.async { completion(.captureUnavailable) }
             return
         }
+        // Wait for any cleanup still deleting the previous run, or it could remove this file
+        // just as the writer creates it ("Cannot create file").
+        HighlightExporter.waitForPendingCleanup()
         let url = Self.runsDirectory.appendingPathComponent("\(runID).mp4")
         try? FileManager.default.createDirectory(at: Self.runsDirectory, withIntermediateDirectories: true)
         try? FileManager.default.removeItem(at: url)
 
         resetState()
         outputURL = url
-        recorder.isMicrophoneEnabled = false
-        recorder.isCameraEnabled = false
+        captureWindow = window
+        frameSize = Self.frameSize(for: window)
         isCapturing = true
+        isPausedCapture = false
 
-        recorder.startCapture(handler: { [weak self] sample, type, error in
-            guard let self else { return }
-            if error != nil {
-                self.writerQueue.async { self.writerFailed = true }
-                return
+        let link = CADisplayLink(target: self, selector: #selector(displayLinkFired(_:)))
+        link.preferredFrameRateRange = CAFrameRateRange(
+            minimum: Float(Self.targetFrameRate),
+            maximum: Float(Self.targetFrameRate),
+            preferred: Float(Self.targetFrameRate)
+        )
+        link.add(to: .main, forMode: .common)
+        displayLink = link
+
+        MainActor.assumeIsolated {
+            AudioManager.shared.beginHighlightAudioTap { [weak self] buffer, hostSeconds in
+                self?.handleAudio(buffer, hostSeconds: hostSeconds)
             }
-            self.handle(sample: sample, type: type)
-        }, completionHandler: { [weak self] error in
-            DispatchQueue.main.async {
-                guard let self else { return }
-                if error != nil {
-                    self.isCapturing = false
-                    completion(.captureFailed)
-                } else {
-                    completion(nil)
-                }
-            }
-        })
+        }
+        DispatchQueue.main.async { completion(nil) }
     }
 
-    /// Freezes the recording clock and drops samples until `resume()`.
+    /// Freezes the recording clock and drops frames and audio until `resume()`.
     public func pause() {
+        guard isCapturing else { return }
+        isPausedCapture = true
         clockLock.lock()
         if pauseBeganHostTime == nil, firstFrameHostTime != nil {
             pauseBeganHostTime = CACurrentMediaTime()
         }
-        let began = pauseBeganHostTime
         clockLock.unlock()
-        guard began != nil else {
-            // Paused before the first frame: just drop samples until resume.
-            pauseLock.lock(); droppingSamples = true; pauseLock.unlock()
-            return
-        }
-        pauseLock.lock()
-        droppingSamples = true
-        pendingPauses.append((begin: began!, end: nil))
-        pauseLock.unlock()
     }
 
     public func resume() {
+        guard isCapturing else { return }
         let now = CACurrentMediaTime()
         clockLock.lock()
         if let began = pauseBeganHostTime {
@@ -179,12 +195,7 @@ public final class HighlightRecorder: @unchecked Sendable {
             pauseBeganHostTime = nil
         }
         clockLock.unlock()
-        pauseLock.lock()
-        droppingSamples = false
-        if let last = pendingPauses.indices.last, pendingPauses[last].end == nil {
-            pendingPauses[last].end = now
-        }
-        pauseLock.unlock()
+        isPausedCapture = false
     }
 
     /// Stops capture and finishes the file. Calls `completion` on the main queue with the
@@ -195,16 +206,11 @@ public final class HighlightRecorder: @unchecked Sendable {
             return
         }
         isCapturing = false
+        stopCaptureSources()
         let url = outputURL
-        RPScreenRecorder.shared().stopCapture { [weak self] error in
-            guard let self else {
-                DispatchQueue.main.async { completion(nil) }
-                return
-            }
-            self.writerQueue.async {
-                let result = self.finishWriting(url: url, captureError: error)
-                DispatchQueue.main.async { completion(result) }
-            }
+        writerQueue.async { [weak self] in
+            let result = self?.finishWriting(url: url)
+            DispatchQueue.main.async { completion(result ?? nil) }
         }
     }
 
@@ -213,140 +219,210 @@ public final class HighlightRecorder: @unchecked Sendable {
         let url = outputURL
         let wasCapturing = isCapturing
         isCapturing = false
-        let cleanup: () -> Void = { [weak self] in
-            self?.writerQueue.async {
-                self?.writer?.cancelWriting()
-                self?.writer = nil
-                self?.videoInput = nil
-                self?.audioInput = nil
-                if let url { try? FileManager.default.removeItem(at: url) }
-            }
-        }
-        if wasCapturing {
-            RPScreenRecorder.shared().stopCapture { _ in cleanup() }
-        } else {
-            cleanup()
+        if wasCapturing { stopCaptureSources() }
+        writerQueue.async { [weak self] in
+            self?.writer?.cancelWriting()
+            self?.clearWriter()
+            if let url { try? FileManager.default.removeItem(at: url) }
         }
     }
 
-    // MARK: Sample handling (ReplayKit queue)
-
-    private func handle(sample: CMSampleBuffer, type: RPSampleBufferType) {
-        guard type == .video || type == .audioApp else { return }
-        guard CMSampleBufferDataIsReady(sample) else { return }
-        let pts = CMSampleBufferGetPresentationTimeStamp(sample)
-        guard pts.isValid else { return }
-        let ptsSeconds = CMTimeGetSeconds(pts)
-
-        pauseLock.lock()
-        let dropping = droppingSamples
-        pauseLock.unlock()
-
-        if type == .video {
-            clockLock.lock()
-            if firstFrameHostTime == nil && !dropping {
-                // Sample PTS and CACurrentMediaTime share the mach host clock.
-                firstFrameHostTime = ptsSeconds
-            }
-            clockLock.unlock()
+    private func stopCaptureSources() {
+        displayLink?.invalidate()
+        displayLink = nil
+        captureWindow = nil
+        MainActor.assumeIsolated {
+            AudioManager.shared.endHighlightAudioTap()
         }
-        guard !dropping else { return }
+    }
 
+    // MARK: Video frames (main thread)
+
+    @objc private func displayLinkFired(_ link: CADisplayLink) {
+        guard isCapturing, !isPausedCapture, let window = captureWindow else { return }
+        busyLock.lock()
+        let busy = encoderBusy
+        busyLock.unlock()
+        guard !busy else {
+            return
+        }
+
+        // Timestamp at the draw, which is what the frame shows.
+        let host = CACurrentMediaTime()
+        // Copy the pixels now: the renderer's image can share storage that the next draw overwrites,
+        // and the encoder reads this frame later on the writer queue.
+        guard let image = Self.draw(window: window, pixelSize: frameSize)?.copy() else { return }
+
+        clockLock.lock()
+        if firstFrameHostTime == nil { firstFrameHostTime = host }
+        clockLock.unlock()
+        guard let seconds = mapToClock(host) else { return }
+
+        busyLock.lock(); encoderBusy = true; busyLock.unlock()
+        let size = frameSize
         writerQueue.async { [weak self] in
-            self?.write(sample: sample, type: type, pts: pts, ptsSeconds: ptsSeconds)
+            self?.writeVideo(image: image, seconds: seconds, size: size)
+            guard let self else { return }
+            self.busyLock.lock(); self.encoderBusy = false; self.busyLock.unlock()
         }
+    }
+
+    /// Draws the window, SwiftUI overlays included, into a BGRA image of `pixelSize`.
+    private static func draw(window: UIWindow, pixelSize: CGSize) -> CGImage? {
+        let bounds = window.bounds
+        guard bounds.width > 0, bounds.height > 0 else { return nil }
+        let format = UIGraphicsImageRendererFormat()
+        format.scale = pixelSize.width / bounds.width
+        format.opaque = true
+        format.preferredRange = .standard
+        let renderer = UIGraphicsImageRenderer(size: bounds.size, format: format)
+        // `afterScreenUpdates: false` reads the frame already on screen instead of forcing a layout.
+        let image = renderer.image { _ in
+            window.drawHierarchy(in: bounds, afterScreenUpdates: false)
+        }
+        return image.cgImage
+    }
+
+    /// Even pixel dimensions that fit inside `maxFrameEdge`, keeping the window's aspect ratio.
+    private static func frameSize(for window: UIWindow) -> CGSize {
+        let bounds = window.bounds.size
+        let nativeScale = window.screen.scale
+        let longestPoints = max(bounds.width, bounds.height)
+        let scale = min(nativeScale, maxFrameEdge / max(longestPoints, 1))
+        let width = (Int(bounds.width * scale) / 2) * 2
+        let height = (Int(bounds.height * scale) / 2) * 2
+        return CGSize(width: max(width, 2), height: max(height, 2))
+    }
+
+    private static func activeWindow() -> UIWindow? {
+        let windows = UIApplication.shared.connectedScenes
+            .compactMap { $0 as? UIWindowScene }
+            .flatMap(\.windows)
+        return windows.first(where: \.isKeyWindow) ?? windows.first
+    }
+
+    // MARK: Audio (audio thread)
+
+    private func handleAudio(_ buffer: AVAudioPCMBuffer, hostSeconds: TimeInterval) {
+        guard buffer.frameLength > 0 else { return }
+        // A buffer spans `duration` seconds ending at delivery; place it by its start.
+        let duration = Double(buffer.frameLength) / buffer.format.sampleRate
+        let startHost = hostSeconds - duration
+        guard !isPaused(at: hostSeconds), let seconds = mapToClock(startHost) else { return }
+        guard let copy = Self.copy(buffer) else { return }
+        writerQueue.async { [weak self] in
+            self?.writeAudio(buffer: copy, seconds: seconds)
+        }
+    }
+
+    /// Deep copy, because the tap reuses its buffer after the callback returns.
+    private static func copy(_ buffer: AVAudioPCMBuffer) -> AVAudioPCMBuffer? {
+        guard let copy = AVAudioPCMBuffer(pcmFormat: buffer.format, frameCapacity: buffer.frameLength) else { return nil }
+        copy.frameLength = buffer.frameLength
+        let channels = Int(buffer.format.channelCount)
+        let frames = Int(buffer.frameLength)
+        if let source = buffer.floatChannelData, let destination = copy.floatChannelData {
+            let count = buffer.format.isInterleaved ? 1 : channels
+            let samples = buffer.format.isInterleaved ? frames * channels : frames
+            for channel in 0..<count {
+                destination[channel].update(from: source[channel], count: samples)
+            }
+            return copy
+        }
+        if let source = buffer.int16ChannelData, let destination = copy.int16ChannelData {
+            let count = buffer.format.isInterleaved ? 1 : channels
+            let samples = buffer.format.isInterleaved ? frames * channels : frames
+            for channel in 0..<count {
+                destination[channel].update(from: source[channel], count: samples)
+            }
+            return copy
+        }
+        return nil
     }
 
     // MARK: Writing (writer queue)
 
-    private func write(sample: CMSampleBuffer, type: RPSampleBufferType, pts: CMTime, ptsSeconds: TimeInterval) {
+    private func writeVideo(image: CGImage, seconds: TimeInterval, size: CGSize) {
         guard !writerFailed, let url = outputURL else { return }
-
-        if type == .video, writer == nil {
-            setUpWriter(firstVideoSample: sample, url: url)
+        if writer == nil {
+            setUpWriter(url: url, size: size)
         }
-        guard let writer, writer.status == .writing || writer.status == .unknown else {
-            if writer?.status == .failed { writerFailed = true }
+        guard let writer, let videoInput, let pixelAdaptor else { return }
+        guard writer.status == .writing else {
+            if writer.status == .failed { writerFailed = true }
             return
         }
-
-        // Drop samples that fall inside a pause, and shift later ones back by the paused span.
-        pauseLock.lock()
-        let pauses = pendingPauses
-        pauseLock.unlock()
-        var offset: TimeInterval = 0
-        for pause in pauses {
-            if ptsSeconds >= pause.begin {
-                if let end = pause.end {
-                    if ptsSeconds < end { return }
-                    offset += end - pause.begin
-                } else {
-                    return
-                }
+        if seconds > Self.maxRunDuration {
+            if !reachedCap {
+                reachedCap = true
+                DispatchQueue.main.async { [weak self] in self?.cappedOut = true }
             }
+            return
         }
-        let adjusted = CMTimeSubtract(pts, CMTime(seconds: offset, preferredTimescale: 1_000_000))
+        if lastWrittenVideoPTS.isValid,
+           seconds - CMTimeGetSeconds(lastWrittenVideoPTS) < (1.0 / Self.targetFrameRate) * 0.5 {
+            return
+        }
+        guard videoInput.isReadyForMoreMediaData, let pool = pixelAdaptor.pixelBufferPool else { return }
+        var pixelBuffer: CVPixelBuffer?
+        CVPixelBufferPoolCreatePixelBuffer(nil, pool, &pixelBuffer)
+        guard let pixelBuffer else { return }
+        CVPixelBufferLockBaseAddress(pixelBuffer, [])
+        let context = CGContext(
+            data: CVPixelBufferGetBaseAddress(pixelBuffer),
+            width: CVPixelBufferGetWidth(pixelBuffer),
+            height: CVPixelBufferGetHeight(pixelBuffer),
+            bitsPerComponent: 8,
+            bytesPerRow: CVPixelBufferGetBytesPerRow(pixelBuffer),
+            space: CGColorSpaceCreateDeviceRGB(),
+            bitmapInfo: CGImageAlphaInfo.premultipliedFirst.rawValue | CGBitmapInfo.byteOrder32Little.rawValue
+        )
+        context?.draw(image, in: CGRect(x: 0, y: 0, width: size.width, height: size.height))
+        CVPixelBufferUnlockBaseAddress(pixelBuffer, [])
+        guard context != nil else { return }
 
-        if type == .video {
-            guard let videoInput else { return }
-            if firstVideoPTS == nil {
-                firstVideoPTS = adjusted
-                writer.startSession(atSourceTime: .zero)
-                sessionStarted = true
-            }
-            guard let first = firstVideoPTS else { return }
-            let relative = CMTimeSubtract(adjusted, first)
-            let seconds = CMTimeGetSeconds(relative)
-            if seconds > Self.maxRunDuration {
-                if !reachedCap {
-                    reachedCap = true
-                    DispatchQueue.main.async { [weak self] in self?.cappedOut = true }
-                }
-                return
-            }
-            // Keep about 30 fps even when the screen renders at 60/120 Hz.
-            if lastWrittenVideoPTS.isValid,
-               seconds - CMTimeGetSeconds(lastWrittenVideoPTS) < (1.0 / Self.targetFrameRate) * 0.9 {
-                return
-            }
-            guard videoInput.isReadyForMoreMediaData else { return }
-            guard let retimed = Self.retimed(sample, to: relative) else { return }
-            if videoInput.append(retimed) {
-                lastWrittenVideoPTS = relative
-                clockLock.lock()
-                lastSampleTime = max(lastSampleTime, seconds)
-                clockLock.unlock()
-            } else {
-                writerFailed = true
-            }
+        let pts = CMTime(seconds: seconds, preferredTimescale: 600)
+        if pixelAdaptor.append(pixelBuffer, withPresentationTime: pts) {
+            lastWrittenVideoPTS = pts
+            if !sessionStarted { sessionStarted = true }
+            clockLock.lock()
+            lastSampleTime = max(lastSampleTime, seconds)
+            clockLock.unlock()
         } else {
-            guard sessionStarted, let audioInput, let first = firstVideoPTS else { return }
-            let relative = CMTimeSubtract(adjusted, first)
-            guard CMTimeCompare(relative, .zero) >= 0 else { return }
-            if lastWrittenAudioPTS.isValid, CMTimeCompare(relative, lastWrittenAudioPTS) <= 0 { return }
-            guard audioInput.isReadyForMoreMediaData else { return }
-            guard let retimed = Self.retimed(sample, to: relative) else { return }
-            if audioInput.append(retimed) {
-                lastWrittenAudioPTS = relative
-            }
-            // Audio failures do not fail the recording; a silent clip is still useful.
+            writerFailed = true
         }
     }
 
-    private func setUpWriter(firstVideoSample sample: CMSampleBuffer, url: URL) {
-        guard let format = CMSampleBufferGetFormatDescription(sample) else { return }
-        let dimensions = CMVideoFormatDescriptionGetDimensions(format)
-        // H.264 wants even dimensions.
-        let width = Int(dimensions.width) & ~1
-        let height = Int(dimensions.height) & ~1
-        guard width > 0, height > 0 else { return }
+    private func writeAudio(buffer: AVAudioPCMBuffer, seconds: TimeInterval) {
+        guard !writerFailed, sessionStarted, let writer, writer.status == .writing,
+              let audioInput, let audioFormat else { return }
+        guard buffer.format == audioFormat else { return }
+        var start = CMTime(seconds: seconds, preferredTimescale: CMTimeScale(audioFormat.sampleRate))
+        // Keep the audio timeline monotonic; small tap jitter must not overlap the previous buffer.
+        if lastWrittenAudioEnd.isValid, CMTimeCompare(start, lastWrittenAudioEnd) < 0 {
+            let gap = CMTimeGetSeconds(CMTimeSubtract(lastWrittenAudioEnd, start))
+            guard gap < 0.1 else { return }
+            start = lastWrittenAudioEnd
+        }
+        // Audio that starts before the first video frame has no place on the timeline.
+        guard CMTimeCompare(start, .zero) >= 0 else { return }
+        guard let sample = Self.sampleBuffer(from: buffer, at: start) else { return }
+        guard audioInput.isReadyForMoreMediaData else { return }
+        if audioInput.append(sample) {
+            let frames = CMTime(value: CMTimeValue(buffer.frameLength), timescale: CMTimeScale(audioFormat.sampleRate))
+            lastWrittenAudioEnd = CMTimeAdd(start, frames)
+        }
+        // Audio failures do not fail the recording; a silent clip is still useful.
+    }
+
+    private func setUpWriter(url: URL, size: CGSize) {
         do {
             let writer = try AVAssetWriter(outputURL: url, fileType: .mp4)
             writer.shouldOptimizeForNetworkUse = true
             let videoSettings: [String: Any] = [
                 AVVideoCodecKey: AVVideoCodecType.h264,
-                AVVideoWidthKey: width,
-                AVVideoHeightKey: height,
+                AVVideoWidthKey: Int(size.width),
+                AVVideoHeightKey: Int(size.height),
                 AVVideoCompressionPropertiesKey: [
                     AVVideoAverageBitRateKey: Self.videoBitRate,
                     AVVideoExpectedSourceFrameRateKey: Int(Self.targetFrameRate),
@@ -356,14 +432,17 @@ public final class HighlightRecorder: @unchecked Sendable {
             ]
             let video = AVAssetWriterInput(mediaType: .video, outputSettings: videoSettings)
             video.expectsMediaDataInRealTime = true
-            // The game is landscape-only; write the orientation ReplayKit reports so the clip
-            // plays back landscape whichever way the phone was held.
-            video.transform = Self.videoTransform(for: sample)
+            let adaptor = AVAssetWriterInputPixelBufferAdaptor(assetWriterInput: video, sourcePixelBufferAttributes: [
+                kCVPixelBufferPixelFormatTypeKey as String: kCVPixelFormatType_32BGRA,
+                kCVPixelBufferWidthKey as String: Int(size.width),
+                kCVPixelBufferHeightKey as String: Int(size.height)
+            ])
 
+            let format = AudioManager.highlightAudioFormat
             let audioSettings: [String: Any] = [
                 AVFormatIDKey: kAudioFormatMPEG4AAC,
-                AVSampleRateKey: 44_100,
-                AVNumberOfChannelsKey: 2,
+                AVSampleRateKey: format.sampleRate,
+                AVNumberOfChannelsKey: Int(format.channelCount),
                 AVEncoderBitRateKey: Self.audioBitRate
             ]
             let audio = AVAssetWriterInput(mediaType: .audio, outputSettings: audioSettings)
@@ -372,22 +451,24 @@ public final class HighlightRecorder: @unchecked Sendable {
             guard writer.canAdd(video), writer.canAdd(audio) else { writerFailed = true; return }
             writer.add(video)
             writer.add(audio)
-            guard writer.startWriting() else { writerFailed = true; return }
+            guard writer.startWriting() else {
+                writerFailed = true
+                return
+            }
+            writer.startSession(atSourceTime: .zero)
             self.writer = writer
             self.videoInput = video
+            self.pixelAdaptor = adaptor
             self.audioInput = audio
+            self.audioFormat = format
         } catch {
             writerFailed = true
         }
     }
 
     /// Writer queue. Finishes the file and reports it when playable.
-    private func finishWriting(url: URL?, captureError: Error?) -> HighlightRecording? {
-        defer {
-            writer = nil
-            videoInput = nil
-            audioInput = nil
-        }
+    private func finishWriting(url: URL?) -> HighlightRecording? {
+        defer { clearWriter() }
         guard let url, let writer, sessionStarted else {
             if let url { try? FileManager.default.removeItem(at: url) }
             return nil
@@ -406,7 +487,15 @@ public final class HighlightRecorder: @unchecked Sendable {
             try? FileManager.default.removeItem(at: url)
             return nil
         }
-        return HighlightRecording(url: url, duration: duration, isPartial: writerFailed || captureError != nil)
+        return HighlightRecording(url: url, duration: duration, isPartial: writerFailed)
+    }
+
+    private func clearWriter() {
+        writer = nil
+        videoInput = nil
+        pixelAdaptor = nil
+        audioInput = nil
+        audioFormat = nil
     }
 
     private func resetState() {
@@ -416,22 +505,19 @@ public final class HighlightRecorder: @unchecked Sendable {
         pausedTotal = 0
         lastSampleTime = 0
         clockLock.unlock()
-        pauseLock.lock()
-        pendingPauses.removeAll()
-        droppingSamples = false
-        pauseLock.unlock()
+        busyLock.lock(); encoderBusy = false; busyLock.unlock()
         cappedOut = false
         writerQueue.async {
-            self.writer = nil
-            self.videoInput = nil
-            self.audioInput = nil
+            self.clearWriter()
             self.sessionStarted = false
-            self.firstVideoPTS = nil
             self.lastWrittenVideoPTS = .invalid
-            self.lastWrittenAudioPTS = .invalid
+            self.lastWrittenAudioEnd = .invalid
             self.writerFailed = false
             self.reachedCap = false
         }
+        // The first frame can arrive within milliseconds of `start`, before a queued reset would run,
+        // and the stale reset would then throw away the writer that frame just created.
+        writerQueue.sync {}
     }
 
     /// True once the 10 minute cap was reached. Read on the main thread.
@@ -439,44 +525,38 @@ public final class HighlightRecorder: @unchecked Sendable {
 
     // MARK: Helpers
 
-    private static func retimed(_ sample: CMSampleBuffer, to time: CMTime) -> CMSampleBuffer? {
-        var count: CMItemCount = 0
-        CMSampleBufferGetSampleTimingInfoArray(sample, entryCount: 0, arrayToFill: nil, entriesNeededOut: &count)
-        var timings = [CMSampleTimingInfo](repeating: CMSampleTimingInfo(), count: max(count, 1))
-        CMSampleBufferGetSampleTimingInfoArray(sample, entryCount: timings.count, arrayToFill: &timings, entriesNeededOut: &count)
-        let shift = CMTimeSubtract(time, timings[0].presentationTimeStamp)
-        for index in timings.indices {
-            timings[index].presentationTimeStamp = CMTimeAdd(timings[index].presentationTimeStamp, shift)
-            if timings[index].decodeTimeStamp.isValid {
-                timings[index].decodeTimeStamp = CMTimeAdd(timings[index].decodeTimeStamp, shift)
-            }
-        }
-        var copy: CMSampleBuffer?
-        CMSampleBufferCreateCopyWithNewTiming(allocator: kCFAllocatorDefault, sampleBuffer: sample,
-                                             sampleTimingEntryCount: timings.count, sampleTimingArray: &timings,
-                                             sampleBufferOut: &copy)
-        return copy
-    }
-
-    /// Maps ReplayKit's per-sample orientation attachment onto a track transform.
-    /// Buffers usually arrive already upright in the interface orientation; when they arrive in
-    /// the sensor's native orientation the transform rotates them.
-    private static func videoTransform(for sample: CMSampleBuffer) -> CGAffineTransform {
-        guard let attachments = CMSampleBufferGetSampleAttachmentsArray(sample, createIfNecessary: false) as? [[CFString: Any]],
-              let raw = attachments.first?[RPVideoSampleOrientationKey as CFString] as? NSNumber,
-              let orientation = CGImagePropertyOrientation(rawValue: raw.uint32Value) else {
-            return .identity
-        }
-        switch orientation {
-        case .down, .downMirrored:
-            return CGAffineTransform(rotationAngle: .pi)
-        case .left, .leftMirrored:
-            return CGAffineTransform(rotationAngle: -.pi / 2)
-        case .right, .rightMirrored:
-            return CGAffineTransform(rotationAngle: .pi / 2)
-        default:
-            return .identity
-        }
+    /// Wraps a PCM buffer as a sample buffer with its own copy of the audio data.
+    private static func sampleBuffer(from buffer: AVAudioPCMBuffer, at time: CMTime) -> CMSampleBuffer? {
+        var timing = CMSampleTimingInfo(
+            duration: CMTime(value: 1, timescale: CMTimeScale(buffer.format.sampleRate)),
+            presentationTimeStamp: time,
+            decodeTimeStamp: .invalid
+        )
+        var sample: CMSampleBuffer?
+        let createStatus = CMSampleBufferCreate(
+            allocator: kCFAllocatorDefault,
+            dataBuffer: nil,
+            dataReady: false,
+            makeDataReadyCallback: nil,
+            refcon: nil,
+            formatDescription: buffer.format.formatDescription,
+            sampleCount: CMItemCount(buffer.frameLength),
+            sampleTimingEntryCount: 1,
+            sampleTimingArray: &timing,
+            sampleSizeEntryCount: 0,
+            sampleSizeArray: nil,
+            sampleBufferOut: &sample
+        )
+        guard createStatus == noErr, let sample else { return nil }
+        let setStatus = CMSampleBufferSetDataBufferFromAudioBufferList(
+            sample,
+            blockBufferAllocator: kCFAllocatorDefault,
+            blockBufferMemoryAllocator: kCFAllocatorDefault,
+            flags: 0,
+            bufferList: buffer.audioBufferList
+        )
+        guard setStatus == noErr else { return nil }
+        return sample
     }
 }
 
@@ -538,8 +618,22 @@ public enum HighlightExporter {
     /// because they live outside the app's temp directory.
     public static func deleteAllTempFiles() {
         let directory = HighlightRecorder.runsDirectory
-        DispatchQueue.global(qos: .utility).async {
-            try? FileManager.default.removeItem(at: directory)
-        }
+        let work = DispatchWorkItem { try? FileManager.default.removeItem(at: directory) }
+        cleanupLock.lock()
+        pendingCleanup = work
+        cleanupLock.unlock()
+        cleanupQueue.async(execute: work)
     }
+
+    /// Blocks until a queued cleanup has finished, so a new recording never races its deletion.
+    public static func waitForPendingCleanup() {
+        cleanupLock.lock()
+        let work = pendingCleanup
+        cleanupLock.unlock()
+        work?.wait()
+    }
+
+    private static let cleanupQueue = DispatchQueue(label: "net.hyperpurity.offtheclock.highlight-cleanup", qos: .utility)
+    private static let cleanupLock = NSLock()
+    nonisolated(unsafe) private static var pendingCleanup: DispatchWorkItem?
 }

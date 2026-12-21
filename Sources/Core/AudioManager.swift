@@ -1,65 +1,53 @@
 import AVFoundation
 import Foundation
 
-/// Pooled sound-effect and looping music manager for Verge.
+/// Sound-effect and looping music manager for Verge.
 ///
 /// Loads `.caf` sound effects from `Bundle.main/sound/` and `.mp3` tracks from
 /// `Bundle.main/music/` when they are present. Any cue or track whose file is
-/// missing is played from `SynthAudioEngine` instead, so a fresh clone without
-/// `BundleAssets` still has a complete, original soundscape. Modded action cues
-/// (perfect edge jump, slide, surge/dash) pitch-shift the bundled effects via
-/// `AVAudioPlayer.rate`, and use dedicated synth voices when those are absent.
+/// missing is played from buffers rendered by `SynthAudioEngine` instead, so a fresh
+/// clone without `BundleAssets` still has a complete, original soundscape.
+///
+/// Every sound plays through one `AVAudioEngine`: a pool of varispeed voices for effects
+/// (pitch-shifted like the old `AVAudioPlayer.rate`) and one looping node per music source.
+/// One engine means one mix, which highlight recording taps to put game audio in the clip
+/// without any screen-recording permission.
+///
+/// All engine failures are soft: if the engine cannot start, play calls become no-ops.
 @MainActor
 public final class AudioManager {
     public static let shared = AudioManager()
 
     private static let muteStorageKey = "verge.isMuted"
+    private static let voiceCount = 20
+    /// Format every buffer is converted to and the highlight tap delivers.
+    public nonisolated static let highlightAudioFormat = AVAudioFormat(standardFormatWithSampleRate: 44_100, channels: 2)!
 
-    private static let sfxQueue = DispatchQueue(label: "net.hyperpurity.offtheclock.sfx", qos: .userInteractive)
-
-    private final class VoicePool: @unchecked Sendable {
-        let players: [AVAudioPlayer]
-        private var cursor = 0
-
-        init(url: URL, voiceCount: Int) {
-            var created: [AVAudioPlayer] = []
-            created.reserveCapacity(voiceCount)
-            for _ in 0..<voiceCount {
-                if let player = try? AVAudioPlayer(contentsOf: url) {
-                    player.enableRate = true
-                    player.prepareToPlay()
-                    created.append(player)
-                }
-            }
-            self.players = created
-        }
-
-        func play(volume: Float, rate: Float = 1.0) {
-            guard !players.isEmpty else { return }
-            let clampedRate = max(0.5, min(rate, 2.0))
-            // Run AVAudioPlayer IPC/lock calls off the main thread so footsteps,
-            // jumps, glass shatters, and explosions never stall the render loop.
-            AudioManager.sfxQueue.async { [weak self] in
-                guard let self else { return }
-                let player: AVAudioPlayer
-                if let idle = self.players.first(where: { !$0.isPlaying }) {
-                    player = idle
-                } else {
-                    player = self.players[self.cursor % self.players.count]
-                    self.cursor &+= 1
-                    player.stop()
-                }
-                player.currentTime = 0
-                player.volume = volume
-                player.rate = clampedRate
-                player.play()
-            }
-        }
+    /// One effect voice: a player through a varispeed unit, so `rate` changes speed and pitch together.
+    private final class Voice {
+        let player = AVAudioPlayerNode()
+        let speed = AVAudioUnitVarispeed()
+        var busyUntil: CFTimeInterval = 0
     }
 
-    private var sfxPools: [String: VoicePool] = [:]
-    private var musicPlayer: AVAudioPlayer?
+    private let engine = AVAudioEngine()
+    private var voices: [Voice] = []
+    private var isEngineRunning = false
+    private var engineStartFailed = false
+    private var configurationObserver: NSObjectProtocol?
+
+    /// Decoded effects in `highlightAudioFormat`, keyed by file name.
+    private var sfxBuffers: [String: AVAudioPCMBuffer] = [:]
+    private var missingSFX: Set<String> = []
+
+    private let musicNode = AVAudioPlayerNode()
+    /// Decoded music beds, keyed by file base name. Title beds are short; gameplay beds are
+    /// decoded once per track change on a background queue.
+    private var musicBuffers: [String: AVAudioPCMBuffer] = [:]
+    private var musicLoadToken = 0
     private var currentMusicKey: String?
+    /// Track whose file is still being decoded; the beat clock waits until it plays.
+    private var loadingMusicKey: String?
     private var currentMusicTrack: MusicTrack?
     private var currentMusicIsTitle = true
     private var musicStartedAt: TimeInterval = 0
@@ -68,15 +56,19 @@ public final class AudioManager {
     private var didWarmUp = false
     private let musicVolume: Float = 0.58
 
-    /// Procedural fallback used whenever a bundled sound or track is missing.
+    /// Procedural fallback renderer, used whenever a bundled sound or track is missing.
     public let synth = SynthAudioEngine()
-    /// True while the current music is the synthesized bed rather than an `.mp3`.
+    /// True while the current music is a synthesized bed rather than an `.mp3`.
     public private(set) var isPlayingSynthMusic = false
     /// Beat callback for the synth music bed (Milestone 3 hook). Not fired for `.mp3` playback.
     public var onBeat: SynthAudioEngine.BeatHandler? {
         get { synth.onBeat }
         set { synth.onBeat = newValue }
     }
+
+    // Highlight capture tap state, read on the audio thread.
+    private let tapState = HighlightTapState()
+    private var tapInstalled = false
 
     public var isMuted: Bool {
         didSet {
@@ -90,16 +82,17 @@ public final class AudioManager {
         self.isMuted = UserDefaults.standard.bool(forKey: Self.muteStorageKey)
         configureAudioSession()
         synth.setMuted(isMuted)
-        // Sound pools are built in `warmUp()` after the first frame.
+        // Sound buffers are decoded in `warmUp()` after the first frame.
     }
 
-    /// Builds the sound-effect voice pools once, then renders the synth cues and
-    /// starts the synth engine. Missing files fall back to synthesized voices.
+    /// Decodes the sound effects once, then renders the synth cues and starts the engine.
+    /// Missing files fall back to synthesized voices.
     public func warmUp() {
         guard !didWarmUp else { return }
         didWarmUp = true
         preloadAll()
         synth.prepare()
+        startEngineIfNeeded()
     }
 
     // MARK: - Setup & Preloading
@@ -117,50 +110,106 @@ public final class AudioManager {
     }
 
     public func preloadAll() {
-        let specs: [(name: String, voices: Int)] = [
-            ("jump1", 3), ("jump2", 3), ("jump3", 3),
-            ("foot1", 3), ("foot2", 3), ("foot3", 3), ("foot4", 3),
-            ("footc1", 3), ("footc2", 3), ("footc3", 3), ("footc4", 3),
-            ("tumble", 2),
-            ("wall", 2),
-            ("glass1", 3), ("glass2", 3),
-            ("obstacle1", 2), ("obstacle2", 2), ("obstacle3", 2),
-            ("flap1", 3), ("flap2", 3), ("flap3", 3),
-            ("bomb_pre", 2), ("bomb_launch", 2), ("bomb_explode", 2), ("bomb_hit", 2),
-            ("crumble", 2),
-            ("giant_leg", 2), ("giant_leg_release", 2),
-            ("flyby", 2),
+        let names = [
+            "jump1", "jump2", "jump3",
+            "foot1", "foot2", "foot3", "foot4",
+            "footc1", "footc2", "footc3", "footc4",
+            "tumble", "wall", "glass1", "glass2",
+            "obstacle1", "obstacle2", "obstacle3",
+            "flap1", "flap2", "flap3",
+            "bomb_pre", "bomb_launch", "bomb_explode", "bomb_hit",
+            "crumble", "giant_leg", "giant_leg_release", "flyby",
         ]
-
-        for spec in specs {
-            if let url = Bundle.main.url(forResource: spec.name, withExtension: "caf", subdirectory: "sound") {
-                sfxPools[spec.name] = VoicePool(url: url, voiceCount: spec.voices)
-            }
+        for name in names {
+            _ = loadSFX(name)
         }
     }
 
-    /// True when a bundled `.caf` for `name` was loaded into a playable pool.
+    /// Decoded buffer for a bundled effect, loading it on first use. Nil when the file is missing.
+    private func loadSFX(_ name: String) -> AVAudioPCMBuffer? {
+        if let buffer = sfxBuffers[name] { return buffer }
+        if missingSFX.contains(name) { return nil }
+        guard let url = Bundle.main.url(forResource: name, withExtension: "caf", subdirectory: "sound"),
+              let buffer = Self.decode(url: url) else {
+            missingSFX.insert(name)
+            return nil
+        }
+        sfxBuffers[name] = buffer
+        return buffer
+    }
+
+    /// True when a bundled `.caf` for `name` was loaded.
     private func hasFile(_ name: String) -> Bool {
-        guard let pool = sfxPools[name] else { return false }
-        return !pool.players.isEmpty
+        loadSFX(name) != nil
     }
 
     private func hasAnyFile(_ names: [String]) -> Bool {
         names.contains(where: hasFile)
     }
 
+    // MARK: - Engine
+
+    @discardableResult
+    private func startEngineIfNeeded() -> Bool {
+        if isEngineRunning, engine.isRunning { return true }
+        if engineStartFailed { return false }
+
+        if voices.isEmpty {
+            let format = Self.highlightAudioFormat
+            for _ in 0..<Self.voiceCount {
+                let voice = Voice()
+                engine.attach(voice.player)
+                engine.attach(voice.speed)
+                engine.connect(voice.player, to: voice.speed, format: format)
+                engine.connect(voice.speed, to: engine.mainMixerNode, format: format)
+                voices.append(voice)
+            }
+            engine.attach(musicNode)
+            engine.connect(musicNode, to: engine.mainMixerNode, format: format)
+            // The media server can reset (route change, interruption); rebuild on the next play.
+            configurationObserver = NotificationCenter.default.addObserver(
+                forName: .AVAudioEngineConfigurationChange, object: engine, queue: .main
+            ) { [weak self] _ in
+                MainActor.assumeIsolated { self?.handleConfigurationChange() }
+            }
+        }
+
+        engine.mainMixerNode.outputVolume = isMuted ? 0 : 1
+        engine.prepare()
+        do {
+            try engine.start()
+        } catch {
+            engineStartFailed = true
+            isEngineRunning = false
+            return false
+        }
+        isEngineRunning = true
+        return true
+    }
+
+    /// Nodes stop on a configuration change. Restart and resume music from where it was.
+    private func handleConfigurationChange() {
+        isEngineRunning = false
+        for voice in voices { voice.busyUntil = 0 }
+        guard startEngineIfNeeded() else { return }
+        if tapInstalled {
+            installTap()
+        }
+        if currentMusicKey != nil, !musicWasPaused, !isMuted, let key = currentMusicKey, let buffer = musicBuffers[key] {
+            scheduleMusic(buffer, volume: isPlayingSynthMusic ? SynthAudioEngine.bedVolume : musicVolume)
+        }
+    }
+
+    // MARK: - Effect playback
+
     /// Plays the bundled effect when present, otherwise the synthesized `fallback` cue.
     private func playSFX(_ name: String, volume: Float = 0.75, rate: Float = 1.0, fallback: SynthAudioEngine.Cue) {
         guard !isMuted else { return }
         warmUp()
-        if sfxPools[name] == nil,
-           let url = Bundle.main.url(forResource: name, withExtension: "caf", subdirectory: "sound") {
-            sfxPools[name] = VoicePool(url: url, voiceCount: 2)
-        }
-        if hasFile(name) {
-            sfxPools[name]?.play(volume: volume, rate: rate)
-        } else {
-            synth.play(fallback, volume: volume)
+        if let buffer = loadSFX(name) {
+            play(buffer: buffer, volume: volume, rate: rate)
+        } else if let buffer = synth.nextCueBuffer(fallback) {
+            play(buffer: buffer, volume: volume, rate: 1)
         }
     }
 
@@ -174,7 +223,27 @@ public final class AudioManager {
     private func playSynth(_ cue: SynthAudioEngine.Cue, volume: Float) {
         guard !isMuted else { return }
         warmUp()
-        synth.play(cue, volume: volume)
+        if let buffer = synth.nextCueBuffer(cue) {
+            play(buffer: buffer, volume: volume, rate: 1)
+        }
+    }
+
+    /// Schedules `buffer` on a free voice, or steals the one that finishes soonest.
+    private func play(buffer source: AVAudioPCMBuffer, volume: Float, rate: Float) {
+        guard startEngineIfNeeded(),
+              let buffer = Self.convert(source, to: Self.highlightAudioFormat) else { return }
+        let now = CACurrentMediaTime()
+        let voice = voices.first(where: { $0.busyUntil <= now })
+            ?? voices.min(by: { $0.busyUntil < $1.busyUntil })
+        guard let voice else { return }
+        let clampedRate = max(0.5, min(rate, 2.0))
+        voice.player.stop()
+        voice.speed.rate = clampedRate
+        voice.player.volume = max(0, min(volume, 1))
+        voice.player.scheduleBuffer(buffer, at: nil, options: [], completionHandler: nil)
+        voice.player.play()
+        let duration = Double(buffer.frameLength) / buffer.format.sampleRate / Double(clampedRate)
+        voice.busyUntil = now + duration
     }
 
     // MARK: - Core Gameplay SFX
@@ -290,93 +359,115 @@ public final class AudioManager {
         let filename = isTitle ? track.titleFile : track.gameplayFile
         let baseName = filename.hasSuffix(".mp3") ? String(filename.dropLast(4)) : filename
 
-        if currentMusicKey == baseName {
+        if currentMusicKey == baseName || loadingMusicKey == baseName {
             musicWasPaused = false
-            if isPlayingSynthMusic {
-                synth.playMusic(track: track, isTitle: isTitle)
-            } else if let player = musicPlayer {
-                updateMusicVolume()
-                if !player.isPlaying {
-                    player.play()
-                }
+            updateMusicVolume()
+            if !isMuted, isEngineRunning, !musicNode.isPlaying, musicBuffers[baseName] != nil {
+                musicNode.play()
             }
             return
         }
 
-        musicPlayer?.stop()
-        musicPlayer = nil
+        stopMusicNode()
         currentMusicKey = nil
         musicWasPaused = false
-        if isPlayingSynthMusic {
-            synth.stopMusic()
-            isPlayingSynthMusic = false
-        }
-
-        guard let url = Bundle.main.url(forResource: baseName, withExtension: "mp3", subdirectory: "music"),
-              let player = try? AVAudioPlayer(contentsOf: url) else {
-            // No bundled track: fall back to the synthesized bed.
-            warmUp()
-            synth.playMusic(track: track, isTitle: isTitle)
-            isPlayingSynthMusic = synth.isMusicActive
-            currentMusicKey = isPlayingSynthMusic ? baseName : nil
-            return
-        }
-
-        player.numberOfLoops = -1
-        player.volume = isMuted ? 0 : musicVolume
-        player.prepareToPlay()
-        player.play()
-
-        musicPlayer = player
-        currentMusicKey = baseName
         currentMusicTrack = track
         currentMusicIsTitle = isTitle
         musicElapsedBeforePause = 0
         musicStartedAt = CACurrentMediaTime()
+
+        if let cached = musicBuffers[baseName] {
+            beginMusic(key: baseName, buffer: cached, synth: false)
+            return
+        }
+        guard let url = Bundle.main.url(forResource: baseName, withExtension: "mp3", subdirectory: "music") else {
+            // No bundled track: fall back to the synthesized bed.
+            warmUp()
+            if let bed = synth.musicBedBuffer(track: track, isTitle: isTitle),
+               let buffer = Self.convert(bed, to: Self.highlightAudioFormat) {
+                musicBuffers[baseName] = buffer
+                beginMusic(key: baseName, buffer: buffer, synth: true)
+            }
+            return
+        }
+
+        // Decoding a full gameplay track takes a moment; keep it off the main thread.
+        warmUp()
+        musicLoadToken &+= 1
+        let token = musicLoadToken
+        loadingMusicKey = baseName
+        isPlayingSynthMusic = false
+        Task.detached(priority: .userInitiated) {
+            let decoded = AudioManager.decode(url: url)
+            await MainActor.run {
+                let manager = AudioManager.shared
+                guard manager.musicLoadToken == token, manager.loadingMusicKey == baseName else { return }
+                manager.loadingMusicKey = nil
+                guard let decoded else { return }
+                manager.musicBuffers = [baseName: decoded]
+                manager.beginMusic(key: baseName, buffer: decoded, synth: false)
+            }
+        }
+    }
+
+    private func beginMusic(key: String, buffer: AVAudioPCMBuffer, synth isSynth: Bool) {
+        currentMusicKey = key
+        isPlayingSynthMusic = isSynth
+        musicBuffers[key] = buffer
+        musicElapsedBeforePause = 0
+        musicStartedAt = CACurrentMediaTime()
+        guard startEngineIfNeeded() else { return }
+        scheduleMusic(buffer, volume: isSynth ? SynthAudioEngine.bedVolume : musicVolume)
+    }
+
+    private func scheduleMusic(_ buffer: AVAudioPCMBuffer, volume: Float) {
+        musicNode.stop()
+        musicNode.volume = isMuted ? 0 : volume
+        musicNode.scheduleBuffer(buffer, at: nil, options: [.loops], completionHandler: nil)
+        if !musicWasPaused, !isMuted {
+            musicNode.play()
+        }
+    }
+
+    private func stopMusicNode() {
+        musicLoadToken &+= 1
+        loadingMusicKey = nil
+        if isEngineRunning || !voices.isEmpty {
+            musicNode.stop()
+        }
     }
 
     public func pauseMusic() {
         guard !musicWasPaused else { return }
         musicWasPaused = true
         musicElapsedBeforePause += max(0, CACurrentMediaTime() - musicStartedAt)
-        musicPlayer?.pause()
-        if isPlayingSynthMusic { synth.pauseMusic() }
+        if isEngineRunning { musicNode.pause() }
     }
 
     public func resumeMusic() {
         musicWasPaused = false
         musicStartedAt = CACurrentMediaTime()
         updateMusicVolume()
-        musicPlayer?.play()
-        if isPlayingSynthMusic { synth.resumeMusic() }
     }
 
     public func stopMusic() {
         musicWasPaused = false
         musicElapsedBeforePause = 0
         musicStartedAt = 0
-        musicPlayer?.stop()
-        musicPlayer = nil
+        stopMusicNode()
         currentMusicKey = nil
         currentMusicTrack = nil
-        if isPlayingSynthMusic {
-            synth.stopMusic()
-            isPlayingSynthMusic = false
-        }
+        isPlayingSynthMusic = false
     }
 
     public func setMuted(_ muted: Bool) {
         isMuted = muted
     }
 
-    /// Beat clock of the active music track. Uses the sample-accurate synth clock
-    /// when synthesized music is playing, or pure monotonic time (`CACurrentMediaTime`)
-    /// so we never block the main thread on `AVAudioPlayer.currentTime` every frame.
+    /// Beat clock of the active music track from monotonic time (`CACurrentMediaTime`).
+    /// Every bed loops gaplessly from its scheduled start, so wall time stays aligned with it.
     public var beatPhase: SynthAudioEngine.BeatPhase {
-        if isPlayingSynthMusic {
-            return synth.beatPhase
-        }
-        guard musicPlayer != nil,
+        guard currentMusicKey != nil,
               !musicWasPaused,
               !isMuted,
               let track = currentMusicTrack else {
@@ -409,12 +500,145 @@ public final class AudioManager {
 
     private func updateMusicVolume() {
         synth.setMuted(isMuted)
-        guard let player = musicPlayer else { return }
-        player.volume = isMuted ? 0 : musicVolume
-        if isMuted {
-            player.pause()
-        } else if !musicWasPaused && !player.isPlaying {
-            player.play()
+        if isEngineRunning {
+            engine.mainMixerNode.outputVolume = isMuted ? 0 : 1
         }
+        guard currentMusicKey != nil else { return }
+        let volume = isPlayingSynthMusic ? SynthAudioEngine.bedVolume : musicVolume
+        musicNode.volume = isMuted ? 0 : volume
+        if isMuted {
+            if isEngineRunning { musicNode.pause() }
+        } else if !musicWasPaused, isEngineRunning, !musicNode.isPlaying, musicNode.volume > 0 {
+            // Only resume a node that has a bed scheduled.
+            if let key = currentMusicKey, let buffer = musicBuffers[key] {
+                scheduleMusic(buffer, volume: volume)
+            }
+        }
+    }
+
+    // MARK: - Highlight capture
+
+    /// Starts delivering the game's mixed output as `highlightAudioFormat` buffers.
+    /// `handler` runs on the audio thread with the host time (`CACurrentMediaTime` base) at
+    /// which the buffer's last sample was rendered.
+    public func beginHighlightAudioTap(_ handler: @escaping @Sendable (AVAudioPCMBuffer, TimeInterval) -> Void) {
+        warmUp()
+        tapState.handler = handler
+        guard startEngineIfNeeded() else { return }
+        installTap()
+    }
+
+    public func endHighlightAudioTap() {
+        if tapInstalled {
+            engine.mainMixerNode.removeTap(onBus: 0)
+            tapInstalled = false
+        }
+        tapState.handler = nil
+    }
+
+    private func installTap() {
+        let mixer = engine.mainMixerNode
+        if tapInstalled {
+            mixer.removeTap(onBus: 0)
+            tapInstalled = false
+        }
+        let inputFormat = mixer.outputFormat(forBus: 0)
+        guard inputFormat.sampleRate > 0, inputFormat.channelCount > 0 else { return }
+        let state = tapState
+        state.converter = inputFormat == Self.highlightAudioFormat
+            ? nil
+            : AVAudioConverter(from: inputFormat, to: Self.highlightAudioFormat)
+        let frames = AVAudioFrameCount(inputFormat.sampleRate * 0.02)
+        mixer.installTap(onBus: 0, bufferSize: max(frames, 256), format: inputFormat) { buffer, time in
+            state.deliver(buffer, time: time)
+        }
+        tapInstalled = true
+    }
+
+    // MARK: - Decoding
+
+    /// Reads an audio file fully and converts it to `highlightAudioFormat`.
+    nonisolated static func decode(url: URL) -> AVAudioPCMBuffer? {
+        guard let file = try? AVAudioFile(forReading: url) else { return nil }
+        let frames = AVAudioFrameCount(file.length)
+        guard frames > 0,
+              let source = AVAudioPCMBuffer(pcmFormat: file.processingFormat, frameCapacity: frames),
+              (try? file.read(into: source)) != nil else { return nil }
+        return convert(source, to: highlightAudioFormat)
+    }
+
+    /// Converts sample rate and channel count. Returns `source` when it already matches.
+    nonisolated static func convert(_ source: AVAudioPCMBuffer, to format: AVAudioFormat) -> AVAudioPCMBuffer? {
+        if source.format == format { return source }
+        guard let converter = AVAudioConverter(from: source.format, to: format) else { return nil }
+        let ratio = format.sampleRate / source.format.sampleRate
+        let capacity = AVAudioFrameCount((Double(source.frameLength) * ratio).rounded(.up)) + 64
+        guard let output = AVAudioPCMBuffer(pcmFormat: format, frameCapacity: capacity) else { return nil }
+        let feeder = ConverterFeeder(buffer: source)
+        var error: NSError?
+        let status = converter.convert(to: output, error: &error) { _, outStatus in
+            feeder.next(outStatus)
+        }
+        guard status != .error, output.frameLength > 0 else { return nil }
+        return output
+    }
+}
+
+/// Hands one buffer to an `AVAudioConverter` exactly once.
+private final class ConverterFeeder: @unchecked Sendable {
+    private let buffer: AVAudioPCMBuffer
+    private let endStatus: AVAudioConverterInputStatus
+    private var consumed = false
+
+    init(buffer: AVAudioPCMBuffer, endStatus: AVAudioConverterInputStatus = .endOfStream) {
+        self.buffer = buffer
+        self.endStatus = endStatus
+    }
+
+    func next(_ status: UnsafeMutablePointer<AVAudioConverterInputStatus>) -> AVAudioBuffer? {
+        if consumed {
+            status.pointee = endStatus
+            return nil
+        }
+        consumed = true
+        status.pointee = .haveData
+        return buffer
+    }
+}
+
+/// Converts tapped mixer output to the highlight format and forwards it. Audio thread only
+/// for `deliver`; the handler is swapped on the main thread under a lock.
+private final class HighlightTapState: @unchecked Sendable {
+    private let lock = NSLock()
+    private var storedHandler: (@Sendable (AVAudioPCMBuffer, TimeInterval) -> Void)?
+    /// Touched only on the audio thread while the tap runs, and on the main thread while it does not.
+    var converter: AVAudioConverter?
+
+    var handler: (@Sendable (AVAudioPCMBuffer, TimeInterval) -> Void)? {
+        get { lock.lock(); defer { lock.unlock() }; return storedHandler }
+        set { lock.lock(); storedHandler = newValue; lock.unlock() }
+    }
+
+    func deliver(_ buffer: AVAudioPCMBuffer, time: AVAudioTime) {
+        guard let handler else { return }
+        // The tap time marks the first sample; the recorder wants the end of the buffer.
+        let startHost = time.isHostTimeValid ? AVAudioTime.seconds(forHostTime: time.hostTime) : CACurrentMediaTime()
+        let endHost = startHost + Double(buffer.frameLength) / buffer.format.sampleRate
+        guard let converter else {
+            handler(buffer, endHost)
+            return
+        }
+        let ratio = converter.outputFormat.sampleRate / converter.inputFormat.sampleRate
+        let capacity = AVAudioFrameCount((Double(buffer.frameLength) * ratio).rounded(.up)) + 64
+        guard let output = AVAudioPCMBuffer(pcmFormat: converter.outputFormat, frameCapacity: capacity) else { return }
+        // A live stream never ends: report "no data now" after this buffer so the converter
+        // stays open for the next tap callback.
+        let feeder = ConverterFeeder(buffer: buffer, endStatus: .noDataNow)
+        var error: NSError?
+        let status = converter.convert(to: output, error: &error) { _, outStatus in
+            feeder.next(outStatus)
+        }
+        guard status != .error, output.frameLength > 0 else { return }
+        handler(output, endHost)
     }
 }

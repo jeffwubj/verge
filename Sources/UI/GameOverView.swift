@@ -1,3 +1,4 @@
+import AVFoundation
 import SwiftUI
 import UIKit
 
@@ -12,6 +13,7 @@ public struct GameOverView: View {
 
     @State private var appeared = false
     @State private var systemShare: SystemShareItem?
+    @State private var replayController = HighlightReplayController()
 
     public init(
         hud: HUDState,
@@ -55,28 +57,44 @@ public struct GameOverView: View {
         max(hud.runMode.isDaily ? hud.dailyBestScore : hud.bestScore, stats.isNewRecord ? stats.score : 0)
     }
 
+    /// True while this run is producing a clip, so the replay stage takes the centre of the card.
+    private var showsReplayStage: Bool {
+        hud.highlightCard != .none
+    }
+
     public var body: some View {
         ZStack {
             Color.black.opacity(0.52)
                 .ignoresSafeArea()
 
-            VStack(spacing: 9) {
+            VStack(spacing: showsReplayStage ? 6 : 9) {
                 statusRow
-                resultRow
-                if !stats.epitaph.isEmpty {
-                    causeLine
+                if showsReplayStage {
+                    // Centre stage: the highlight replay is the biggest thing on the card.
+                    replayStage
+                        .frame(maxWidth: .infinity, maxHeight: .infinity)
+                    compactResultRow
+                    if !stats.epitaph.isEmpty {
+                        causeLine
+                    }
+                } else {
+                    resultRow
+                    if !stats.epitaph.isEmpty {
+                        causeLine
+                    }
+                    minorStatsStrip
                 }
-                minorStatsStrip
                 if hud.showSlideTipOnGameOver {
                     slideTipLine
                 }
-                footerRow
-                highlightArea
+                if !showsReplayStage {
+                    footerRow
+                }
                 actionRow
             }
             .padding(.horizontal, 20)
-            .padding(.vertical, 12)
-            .frame(maxWidth: 600)
+            .padding(.vertical, showsReplayStage ? 10 : 12)
+            .frame(maxWidth: showsReplayStage ? 760 : 600, maxHeight: showsReplayStage ? .infinity : nil)
             .animation(.spring(response: 0.3, dampingFraction: 0.82), value: hud.highlightCard)
             .background(
                 RoundedRectangle(cornerRadius: 22, style: .continuous)
@@ -104,7 +122,7 @@ public struct GameOverView: View {
             .padding(.horizontal, 20)
             .padding(.vertical, 8)
         }
-        .sheet(item: $systemShare) { item in
+        .sheet(item: $systemShare, onDismiss: { replayController.play() }) { item in
             ActivityShareSheet(items: item.activityItems)
                 .presentationDetents([.medium, .large])
         }
@@ -349,149 +367,168 @@ public struct GameOverView: View {
         .background(RoundedRectangle(cornerRadius: 10, style: .continuous).fill(.white.opacity(0.05)))
     }
 
-    // MARK: - Highlight clip
+    // MARK: - Highlight replay (centre stage)
 
-    /// Progress while the clip is chosen and exported, then a thumbnail with Save and Share.
+    /// The looping replay once the clip is ready; before that, progress or why there is no clip.
     @ViewBuilder
-    private var highlightArea: some View {
-        switch hud.highlightCard {
-        case .none:
-            EmptyView()
-        case .skippedLowStorage:
-            highlightStatusLine(icon: "externaldrive.badge.exclamationmark", text: L10n.highlightSkippedLowStorage)
-        case .preparing:
-            highlightProgressLine(text: L10n.highlightPreparing, progress: nil)
-        case .exporting(let progress):
-            highlightProgressLine(text: L10n.highlightExporting, progress: progress)
-        case .failed:
-            highlightStatusLine(icon: "video.slash", text: L10n.highlightFailed)
-        case .ready:
-            highlightReadyRow
+    private var replayStage: some View {
+        ZStack {
+            RoundedRectangle(cornerRadius: 14, style: .continuous)
+                .fill(.black.opacity(0.55))
+
+            switch hud.highlightCard {
+            case .none:
+                EmptyView()
+            case .skippedLowStorage:
+                replayPlaceholder(icon: "externaldrive.badge.exclamationmark", text: L10n.highlightSkippedLowStorage, spinning: false)
+            case .preparing:
+                replayPlaceholder(icon: nil, text: L10n.highlightPreparing, spinning: true)
+            case .exporting(let progress):
+                replayPlaceholder(icon: nil, text: "\(L10n.highlightExporting) \(Int(min(max(progress, 0), 1) * 100))%", spinning: true)
+            case .failed:
+                replayPlaceholder(icon: "video.slash", text: L10n.highlightFailed, spinning: false)
+            case .ready:
+                if let url = hud.highlightClipURL {
+                    HighlightReplayView(url: url, controller: replayController)
+                        .transition(.opacity)
+                }
+            }
         }
+        .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
+        .overlay(alignment: .topLeading) {
+            HStack(spacing: 4) {
+                Image(systemName: "sparkles.tv")
+                    .font(.system(size: 9, weight: .black))
+                Text(L10n.highlightTitle)
+                    .font(.system(size: 10, weight: .black, design: .rounded))
+                if hud.highlightCard == .ready {
+                    Text(L10n.highlightDuration(hud.highlightClipDuration))
+                        .font(.system(size: 9.5, weight: .bold, design: .rounded))
+                        .monospacedDigit()
+                        .opacity(0.75)
+                }
+            }
+            .foregroundStyle(.white)
+            .padding(.horizontal, 8)
+            .padding(.vertical, 4)
+            .background(Capsule().fill(.black.opacity(0.55)))
+            .padding(8)
+        }
+        .overlay(alignment: .bottom) {
+            if hud.highlightCard == .ready {
+                Text(highlightSaveMessage ?? L10n.highlightDeleteHint)
+                    .font(.system(size: 9.5, weight: .semibold, design: .rounded))
+                    .foregroundStyle(hud.highlightSaveState == .saved ? Color.green : .white.opacity(0.8))
+                    .lineLimit(1)
+                    .padding(.horizontal, 8)
+                    .padding(.vertical, 3)
+                    .background(Capsule().fill(.black.opacity(0.5)))
+                    .padding(.bottom, 6)
+            }
+        }
+        .overlay(
+            RoundedRectangle(cornerRadius: 14, style: .continuous)
+                .stroke(hud.highlightCard == .ready ? palette.accentColor.opacity(0.55) : .white.opacity(0.18), lineWidth: 1)
+        )
+        .frame(minHeight: 120)
     }
 
-    private func highlightStatusLine(icon: String, text: String) -> some View {
-        HStack(spacing: 6) {
-            Image(systemName: icon)
-                .font(.system(size: 10, weight: .bold))
+    private func replayPlaceholder(icon: String?, text: String, spinning: Bool) -> some View {
+        VStack(spacing: 8) {
+            if spinning {
+                ProgressView()
+                    .controlSize(.regular)
+                    .tint(palette.accentColor)
+            } else if let icon {
+                Image(systemName: icon)
+                    .font(.system(size: 22, weight: .bold))
+                    .foregroundStyle(.white.opacity(0.55))
+            }
             Text(text)
-                .font(.system(size: 10.5, weight: .semibold, design: .rounded))
+                .font(.system(size: 11.5, weight: .semibold, design: .rounded))
+                .foregroundStyle(.white.opacity(0.72))
                 .lineLimit(1)
                 .minimumScaleFactor(0.75)
         }
-        .foregroundStyle(.white.opacity(0.62))
-        .frame(maxWidth: .infinity)
-        .padding(.vertical, 4)
+        .padding(.horizontal, 12)
     }
 
-    private func highlightProgressLine(text: String, progress: Double?) -> some View {
-        HStack(spacing: 8) {
-            Image(systemName: "film.stack")
-                .font(.system(size: 10, weight: .bold))
-                .foregroundStyle(palette.accentColor)
-            Text(L10n.highlightTitle)
-                .font(.system(size: 10.5, weight: .black, design: .rounded))
-                .foregroundStyle(.white.opacity(0.9))
-            Text(text)
-                .font(.system(size: 10, weight: .semibold, design: .rounded))
-                .foregroundStyle(.white.opacity(0.62))
+    /// Distance, salary and the small stats on one line under the replay.
+    private var compactResultRow: some View {
+        HStack(alignment: .center, spacing: 12) {
+            VStack(alignment: .leading, spacing: 0) {
+                Text(L10n.escapeHeadline)
+                    .font(.system(size: 10, weight: .heavy, design: .rounded))
+                    .foregroundStyle(.white.opacity(0.72))
+                    .lineLimit(1)
+                HStack(alignment: .firstTextBaseline, spacing: 3) {
+                    Text(L10n.groupedNumber(stats.distanceMeters))
+                        .font(.system(size: 30, weight: .black, design: .rounded))
+                        .monospacedDigit()
+                        .foregroundStyle(.white)
+                    Text(L10n.metersUnit)
+                        .font(.system(size: 13, weight: .black, design: .rounded))
+                        .foregroundStyle(palette.accentColor)
+                }
                 .lineLimit(1)
+                .minimumScaleFactor(0.6)
+            }
+
+            VStack(alignment: .leading, spacing: 0) {
+                Text(L10n.payEarnedLabel)
+                    .font(.system(size: 10, weight: .heavy, design: .rounded))
+                    .foregroundStyle(Self.billGreen.opacity(0.85))
+                    .lineLimit(1)
+                Text(L10n.salaryText(stats.score))
+                    .font(.system(size: 24, weight: .black, design: .rounded))
+                    .monospacedDigit()
+                    .foregroundStyle(Self.billGreen)
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.6)
+                if bestSalary > 0 {
+                    Text(L10n.bestSalaryLine(bestSalary, isRecord: stats.isNewRecord, isDaily: hud.runMode.isDaily))
+                        .font(.system(size: 9, weight: .bold, design: .rounded))
+                        .monospacedDigit()
+                        .foregroundStyle(stats.isNewRecord ? palette.accentColor : .white.opacity(0.55))
+                        .lineLimit(1)
+                }
+            }
+            .padding(.horizontal, 10)
+            .padding(.vertical, 4)
+            .background(RoundedRectangle(cornerRadius: 10, style: .continuous).fill(Self.billGreen.opacity(0.09)))
+            .overlay(
+                RoundedRectangle(cornerRadius: 10, style: .continuous)
+                    .strokeBorder(style: StrokeStyle(lineWidth: 1, dash: [4, 3]))
+                    .foregroundStyle(Self.billGreen.opacity(0.45))
+            )
+
             Spacer(minLength: 4)
-            if let progress {
-                ProgressView(value: min(max(progress, 0), 1))
-                    .progressViewStyle(.linear)
-                    .tint(palette.accentColor)
-                    .frame(width: 90)
-            } else {
-                ProgressView()
-                    .controlSize(.small)
-                    .tint(.white)
+
+            HStack(spacing: 5) {
+                compactStat(icon: "flame.fill", value: "×\(max(1, stats.maxCombo))")
+                compactStat(icon: "scope", value: "\(stats.perfectJumps)")
+                compactStat(icon: "arrow.down", value: "\(stats.slides)")
+                compactStat(icon: "bolt.fill", value: "\(stats.dashes)")
+                if stats.flights > 0 {
+                    compactStat(icon: "paperplane.fill", value: "\(stats.flights)", tint: Color(red: 1.0, green: 0.85, blue: 0.25))
+                }
             }
         }
-        .padding(.horizontal, 10)
-        .padding(.vertical, 6)
-        .background(RoundedRectangle(cornerRadius: 10, style: .continuous).fill(.white.opacity(0.05)))
     }
 
-    private var highlightReadyRow: some View {
-        HStack(spacing: 10) {
-            ZStack(alignment: .bottomTrailing) {
-                Group {
-                    if let image = hud.highlightThumbnail {
-                        Image(uiImage: image)
-                            .resizable()
-                            .aspectRatio(contentMode: .fill)
-                    } else {
-                        Rectangle().fill(.white.opacity(0.08))
-                    }
-                }
-                .frame(width: 84, height: 40)
-                .clipShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
-                .overlay(RoundedRectangle(cornerRadius: 8, style: .continuous).stroke(.white.opacity(0.25), lineWidth: 0.8))
-
-                Text(L10n.highlightDuration(hud.highlightClipDuration))
-                    .font(.system(size: 8.5, weight: .black, design: .rounded))
-                    .monospacedDigit()
-                    .foregroundStyle(.white)
-                    .padding(.horizontal, 4)
-                    .padding(.vertical, 1.5)
-                    .background(Capsule().fill(.black.opacity(0.62)))
-                    .padding(3)
-            }
-
-            VStack(alignment: .leading, spacing: 1) {
-                HStack(spacing: 4) {
-                    Image(systemName: "sparkles.tv")
-                        .font(.system(size: 9, weight: .black))
-                    Text(L10n.highlightTitle)
-                        .font(.system(size: 10.5, weight: .black, design: .rounded))
-                }
-                .foregroundStyle(palette.accentColor)
-                Text(highlightSaveMessage ?? L10n.highlightDeleteHint)
-                    .font(.system(size: 9, weight: .semibold, design: .rounded))
-                    .foregroundStyle(hud.highlightSaveState == .saved ? Color.green : .white.opacity(0.58))
-                    .lineLimit(2)
-                    .minimumScaleFactor(0.8)
-            }
-
-            Spacer(minLength: 4)
-
-            Button(action: { onSaveHighlight?() }) {
-                HStack(spacing: 5) {
-                    Image(systemName: hud.highlightSaveState == .saved ? "checkmark" : "square.and.arrow.down")
-                        .font(.system(size: 11, weight: .black))
-                    Text(hud.highlightSaveState == .saved ? L10n.highlightSaved : L10n.highlightSave)
-                        .font(.system(size: 12, weight: .heavy, design: .rounded))
-                        .lineLimit(1)
-                }
-                .foregroundStyle(.white)
-                .padding(.horizontal, 12)
-                .padding(.vertical, 8)
-                .background(Capsule().fill(.white.opacity(0.12)))
-                .overlay(Capsule().stroke(.white.opacity(0.24), lineWidth: 0.9))
-            }
-            .buttonStyle(GameOverPressStyle())
-            .disabled(hud.highlightSaveState == .saving || hud.highlightSaveState == .saved)
-
-            Button(action: shareHighlightClip) {
-                HStack(spacing: 5) {
-                    Image(systemName: "square.and.arrow.up")
-                        .font(.system(size: 11, weight: .black))
-                    Text(L10n.highlightShareClip)
-                        .font(.system(size: 12, weight: .heavy, design: .rounded))
-                        .lineLimit(1)
-                }
-                .foregroundStyle(accentForeground)
-                .padding(.horizontal, 12)
-                .padding(.vertical, 8)
-                .background(Capsule().fill(palette.accentColor))
-            }
-            .buttonStyle(GameOverPressStyle())
+    private func compactStat(icon: String, value: String, tint: Color = .white) -> some View {
+        HStack(spacing: 3) {
+            Image(systemName: icon)
+                .font(.system(size: 8.5, weight: .black))
+                .foregroundStyle(tint.opacity(0.7))
+            Text(value)
+                .font(.system(size: 11.5, weight: .black, design: .rounded))
+                .monospacedDigit()
+                .foregroundStyle(tint.opacity(0.95))
         }
-        .padding(.horizontal, 10)
-        .padding(.vertical, 6)
-        .background(RoundedRectangle(cornerRadius: 12, style: .continuous).fill(.white.opacity(0.05)))
-        .transition(.opacity.combined(with: .move(edge: .bottom)))
+        .padding(.horizontal, 7)
+        .padding(.vertical, 5)
+        .background(RoundedRectangle(cornerRadius: 8, style: .continuous).fill(.white.opacity(0.06)))
     }
 
     private var highlightSaveMessage: String? {
@@ -507,6 +544,7 @@ public struct GameOverView: View {
     /// unless it was saved.
     private func shareHighlightClip() {
         guard let url = hud.highlightClipURL else { return }
+        replayController.pause()
         systemShare = SystemShareItem(text: shareText, image: nil, videoURL: url)
     }
 
@@ -539,21 +577,52 @@ public struct GameOverView: View {
             }
             .buttonStyle(GameOverPressStyle())
 
-            Button(action: shareToX) {
-                HStack(spacing: 6) {
-                    Text("𝕏")
-                        .font(.system(size: 15, weight: .black))
-                    Text(L10n.shareToX)
-                        .font(.system(size: 14, weight: .heavy, design: .rounded))
-                        .lineLimit(1)
+            if hud.highlightCard == .ready {
+                // The clip is the thing worth sharing once it exists.
+                Button(action: shareHighlightClip) {
+                    HStack(spacing: 6) {
+                        Image(systemName: "square.and.arrow.up")
+                            .font(.system(size: 14, weight: .black))
+                        Text(L10n.highlightShareClip)
+                            .font(.system(size: 14, weight: .heavy, design: .rounded))
+                            .lineLimit(1)
+                    }
+                    .foregroundStyle(.white)
+                    .padding(.horizontal, 16)
+                    .padding(.vertical, 11)
+                    .background(Capsule().fill(Self.xBlack))
+                    .overlay(Capsule().stroke(.white.opacity(0.42), lineWidth: 0.9))
                 }
-                .foregroundStyle(.white)
-                .padding(.horizontal, 16)
-                .padding(.vertical, 11)
-                .background(Capsule().fill(Self.xBlack))
-                .overlay(Capsule().stroke(.white.opacity(0.42), lineWidth: 0.9))
+                .buttonStyle(GameOverPressStyle())
+
+                Button(action: { onSaveHighlight?() }) {
+                    Image(systemName: hud.highlightSaveState == .saved ? "checkmark" : "square.and.arrow.down")
+                        .font(.system(size: 14, weight: .bold))
+                        .foregroundStyle(hud.highlightSaveState == .saved ? Color.green : .white.opacity(0.9))
+                        .frame(width: 42, height: 42)
+                        .background(Circle().fill(.white.opacity(0.12)))
+                        .overlay(Circle().stroke(.white.opacity(0.24), lineWidth: 0.9))
+                }
+                .buttonStyle(GameOverPressStyle())
+                .disabled(hud.highlightSaveState == .saving || hud.highlightSaveState == .saved)
+                .accessibilityLabel(hud.highlightSaveState == .saved ? L10n.highlightSaved : L10n.highlightSave)
+            } else {
+                Button(action: shareToX) {
+                    HStack(spacing: 6) {
+                        Text("𝕏")
+                            .font(.system(size: 15, weight: .black))
+                        Text(L10n.shareToX)
+                            .font(.system(size: 14, weight: .heavy, design: .rounded))
+                            .lineLimit(1)
+                    }
+                    .foregroundStyle(.white)
+                    .padding(.horizontal, 16)
+                    .padding(.vertical, 11)
+                    .background(Capsule().fill(Self.xBlack))
+                    .overlay(Capsule().stroke(.white.opacity(0.42), lineWidth: 0.9))
+                }
+                .buttonStyle(GameOverPressStyle())
             }
-            .buttonStyle(GameOverPressStyle())
 
             Button(action: openSystemShare) {
                 Image(systemName: "square.and.arrow.up")
@@ -586,6 +655,7 @@ public struct GameOverView: View {
     }
 
     private func openSystemShare() {
+        replayController.pause()
         systemShare = SystemShareItem(text: shareText, image: snapshotResultScreen())
     }
 
@@ -601,6 +671,78 @@ public struct GameOverView: View {
         return renderer.image { _ in
             window.drawHierarchy(in: window.bounds, afterScreenUpdates: true)
         }
+    }
+}
+
+/// Lets the result card pause the replay while a share sheet is up and resume it afterwards.
+@MainActor
+final class HighlightReplayController {
+    fileprivate weak var player: AVQueuePlayer?
+
+    func play() { player?.play() }
+    func pause() { player?.pause() }
+}
+
+/// Looping, aspect-fit playback of the highlight clip. The clip carries the run's game audio;
+/// the view pauses on disappear so nothing keeps playing behind the menu.
+private struct HighlightReplayView: UIViewRepresentable {
+    let url: URL
+    let controller: HighlightReplayController
+
+    func makeUIView(context: Context) -> HighlightReplayUIView {
+        let view = HighlightReplayUIView()
+        view.load(url: url)
+        controller.player = view.player
+        return view
+    }
+
+    func updateUIView(_ view: HighlightReplayUIView, context: Context) {
+        if view.loadedURL != url {
+            view.load(url: url)
+            controller.player = view.player
+        }
+    }
+
+    static func dismantleUIView(_ view: HighlightReplayUIView, coordinator: ()) {
+        view.stop()
+    }
+}
+
+final class HighlightReplayUIView: UIView {
+    override class var layerClass: AnyClass { AVPlayerLayer.self }
+    private var playerLayer: AVPlayerLayer { layer as! AVPlayerLayer }
+    private(set) var player: AVQueuePlayer?
+    private var looper: AVPlayerLooper?
+    private(set) var loadedURL: URL?
+
+    override init(frame: CGRect) {
+        super.init(frame: frame)
+        backgroundColor = .black
+        playerLayer.videoGravity = .resizeAspect
+    }
+
+    required init?(coder: NSCoder) {
+        fatalError("init(coder:) is not supported")
+    }
+
+    func load(url: URL) {
+        stop()
+        let queue = AVQueuePlayer()
+        looper = AVPlayerLooper(player: queue, templateItem: AVPlayerItem(url: url))
+        playerLayer.player = queue
+        player = queue
+        loadedURL = url
+        queue.play()
+    }
+
+    func stop() {
+        player?.pause()
+        looper?.disableLooping()
+        player?.removeAllItems()
+        playerLayer.player = nil
+        player = nil
+        looper = nil
+        loadedURL = nil
     }
 }
 

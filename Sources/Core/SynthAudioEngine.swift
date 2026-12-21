@@ -200,6 +200,28 @@ public final class SynthAudioEngine {
         voiceBusyUntil[index] = CACurrentMediaTime() + duration
     }
 
+    /// The next rendered variant of `cue`, cycling through variants like `play(_:)`.
+    /// `AudioManager` plays these on its own engine so every sound shares one mix.
+    public func nextCueBuffer(_ cue: Cue) -> AVAudioPCMBuffer? {
+        guard prepare(), let buffers = cueBuffers[cue], !buffers.isEmpty else { return nil }
+        let cursor = cueCursor[cue, default: 0]
+        cueCursor[cue] = cursor &+ 1
+        return buffers[cursor % buffers.count]
+    }
+
+    /// The rendered looping bed for `track`, rendering it on first use.
+    public func musicBedBuffer(track: MusicTrack, isTitle: Bool) -> AVAudioPCMBuffer? {
+        guard prepare() else { return nil }
+        let key = Self.bedKey(track: track, isTitle: isTitle)
+        if let cached = musicBuffers[key] { return cached }
+        guard let rendered = renderMusicBed(track: track, isTitle: isTitle) else { return nil }
+        musicBuffers[key] = rendered
+        return rendered
+    }
+
+    /// Volume the synth bed plays at, so beds moved to another engine sound the same.
+    public static var bedVolume: Float { musicVolume }
+
     /// Number of rendered buffers for a cue (0 before `prepare()`).
     public func renderedBufferCount(for cue: Cue) -> Int {
         cueBuffers[cue]?.count ?? 0

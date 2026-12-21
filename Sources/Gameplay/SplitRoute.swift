@@ -106,17 +106,6 @@ final class SplitRoute {
             node.position = CGPoint(x: x, y: y)
             parent.addChild(node)
         }
-        func label(_ parent: SKNode, _ text: String, _ x: CGFloat, _ y: CGFloat, _ color: UIColor, maxWidth: CGFloat? = nil) {
-            let node = SKLabelNode(fontNamed: "Menlo-Bold")
-            node.fontSize = 12
-            node.fontColor = color
-            node.text = text
-            if let maxWidth, node.frame.width > maxWidth { node.setScale(maxWidth / node.frame.width) }
-            node.position = CGPoint(x: x, y: y)
-            node.zPosition = 2
-            block(parent, x - node.frame.width / 2 - 5, y - 4, node.frame.width + 10, 18, dark)
-            parent.addChild(node)
-        }
         let floor = roof.maxY
         let top = deck.maxY
         if kind == .gallery {
@@ -137,27 +126,25 @@ final class SplitRoute {
             for x in [deck.minX, deck.maxX - 4] {
                 block(platform, x, floor, 4, top - floor - 6, dark.withAlphaComponent(0.55))
             }
-            if perks == nil { label(platform, "→", deck.minX + 12, floor + 9, mint) }
+            RooftopIcon.arrow.place(in: platform, x: deck.minX - 12, y: top + 12, angle: .pi / 4)
         }
         switch kind {
         case .stamp:
             platform.alpha = 0.25
             sign.alpha = 0
             block(approach, roof.midX - 56, floor, 112, 4, red)
-            label(approach, "!  ↓  !", roof.midX, floor + 14, red)
-            label(sign, "↑ $10", deck.minX + 36, top + 9, gold)
+            RooftopIcon.arrow.place(in: approach, x: roof.midX, y: floor + 18, angle: -.pi / 2)
+            RooftopIcon.arrow.place(in: sign, x: deck.minX + 36, y: top + 14, angle: .pi / 2)
         case .skylight:
             block(glass, panel.minX, panel.minY, panel.width, 6, mint)
             for i in 0..<6 { block(glass, panel.minX + CGFloat(i * 16), panel.minY, 2, 6, .white) }
-            let cue = L10n.pick(zh: "下砸", ja: "急降下", ko: "급강하", en: "DROP", fr: "PLONGE", es: "BAJA")
-            label(sign, "↓ \(cue) $18", panel.midX, top + 13, mint)
+            RooftopIcon.arrow.place(in: sign, x: panel.midX, y: top + 16, angle: -.pi / 2)
         case .wall:
             for i in 0..<5 {
                 block(glass, panel.minX, top + CGFloat(i * 8), 14, 7, red)
                 block(glass, panel.minX + 2, top + CGFloat(i * 8), 2, 7, .white)
             }
-            let cue = L10n.pick(zh: "冲刺", ja: "ダッシュ", ko: "돌진", en: "DASH", fr: "FONCE", es: "CORRE")
-            label(sign, "» \(cue) $18", panel.midX - 66, top + 18, gold)
+            for dx: CGFloat in [64, 44] { RooftopIcon.arrow.place(in: sign, x: panel.midX - dx, y: top + 18) }
         case .vent, .canopy:
             if kind == .canopy {
                 for i in 0..<2 { block(approach, entry.minX + CGFloat(i * 84), floor, 4, 16, dark) }
@@ -168,23 +155,16 @@ final class SplitRoute {
                 block(approach, x, floor + (kind == .vent ? 3 : 10), 8, 8, i.isMultiple(of: 2) ? (kind == .vent ? mint : red) : .white)
                 if kind == .vent { block(approach, x, floor + 13, 2, CGFloat(12 + i % 3 * 8), mint.withAlphaComponent(0.65)) }
             }
-            let cue = kind == .vent
-                ? L10n.pick(zh: "借风跳", ja: "風で跳ぶ", ko: "바람 점프", en: "JUMP ↑", fr: "SAUTE ↑", es: "SALTA ↑")
-                : L10n.pick(zh: "下砸弹跳", ja: "急降下で跳ぶ", ko: "급강하 반동", en: "DIVE ↓", fr: "PLONGE ↓", es: "BAJA ↓")
-            label(approach, cue, entry.midX, floor + 32, mint)
-            label(sign, "$14", perks == nil ? deck.midX : deck.minX + 68, top + 10, gold)
+            RooftopIcon.arrow.place(in: approach, x: entry.midX, y: floor + 34, angle: kind == .vent ? .pi / 2 : -.pi / 2)
         case .gallery:
-            let cue = L10n.pick(zh: "长按跳上层", ja: "長押しで上へ", ko: "길게 눌러 점프", en: "HOLD ↑", fr: "MAINTIENS ↑", es: "MANTÉN ↑")
-            label(sign, "\(cue) $10", deck.minX + 68, top + 10, gold)
+            break
         }
-        if let perks {
-            label(sign, RoutePerks.coffee(perks.coffeePercent), deck.midX + 40, top + 10, mint)
-            // Keep the lower offer ahead of the first box or hanging bar inside the gallery.
+        if perks != nil {
+            RooftopIcon.coffee.place(in: sign, x: deck.midX, y: top + 14)
             let obstacleX = obstacles.filter { $0.maxX > deck.minX }.map(\.minX).min() ?? deck.maxX
-            let right = min(deck.midX + 80, obstacleX - 12)
-            let width = min(180, max(120, right - deck.minX - 8))
-            label(sign, perks.slideOffer, right - width / 2, floor + 8, gold, maxWidth: width)
+            let x = min(deck.midX, obstacleX - 20)
+            RooftopIcon.leave.place(in: sign, x: x, y: floor + 12)
+            RooftopIcon.arrow.place(in: sign, x: x - 22, y: floor + 12, angle: -.pi / 2)
         }
-        if kind != .stamp { label(platform, "↗", deck.minX - 10, top + 4, gold) }
     }
 }

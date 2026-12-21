@@ -18,7 +18,7 @@ final class OfficeMeeting {
     private(set) var envelope: Mark?
     private(set) var declined = false
     private(set) var finished = false
-    var reservedRoofs: Set<Int> { Set([invitation?.index, envelope?.index].compactMap { $0 }) }
+    var reservedRoofs: Set<Int> { Set([declined ? nil : invitation?.index, envelope?.index].compactMap { $0 }) }
 
     func reset() {
         finish()
@@ -120,22 +120,8 @@ final class OfficeMeeting {
         if offer {
             block(0, 2, 96, 4, ink)
             block(0, 3, 96, 2, gold)
-            block(0, 52, 152, 34, gold)
-            block(0, 52, 148, 30, ink)
-            for (line, y) in [("17:59  " + OfficeMeetingCopy.title, 59), (OfficeMeetingCopy.action, 45)] {
-                let label = SKLabelNode(fontNamed: "Menlo-Bold")
-                label.text = line
-                label.fontSize = 12
-                label.verticalAlignmentMode = .center
-                label.fontColor = y == 59 ? .white : gold
-                label.position.y = CGFloat(y)
-                label.zPosition = 1
-                label.setScale(min(1, 140 / max(1, label.frame.width)))
-                root.addChild(label)
-            }
-            for i in 0...3 {
-                block(0, 32 - i * 2, 16 - i * 4, 2, gold)
-            }
+            RooftopIcon.meeting.place(in: root, x: 0, y: 47)
+            RooftopIcon.arrow.place(in: root, x: 0, y: 26, angle: -.pi / 2)
         } else {
             block(0, 10, 24, 18, ink)
             block(0, 10, 20, 14, gold)
@@ -146,23 +132,5 @@ final class OfficeMeeting {
             block(0, 26, 2, 10, gold)
         }
         return root
-    }
-}
-
-enum OfficeMeetingCopy {
-    static var title: String {
-        L10n.pick(zh: "紧急拉会", ja: "緊急会議", ko: "긴급 회의", en: "URGENT MEETING", fr: "RÉUNION URGENTE", es: "REUNIÓN URGENTE")
-    }
-    static var action: String {
-        L10n.pick(zh: "下滑拒会领红包", ja: "下スライドで断って賞金", ko: "아래로 밀어 거절하고 보너스", en: "SLIDE TO DECLINE +$", fr: "GLISSE POUR REFUSER +$", es: "DESLIZA PARA PASAR +$")
-    }
-    static var declined: String {
-        L10n.pick(zh: "拒会成功 · 前方找红包", ja: "辞退！封筒を探せ", ko: "거절 성공 · 봉투를 찾아라", en: "DECLINED · FIND THE ENVELOPE", fr: "REFUSÉ · CHERCHE L’ENVELOPPE", es: "RECHAZADA · BUSCA EL SOBRE")
-    }
-    static var expired: String {
-        L10n.pick(zh: "红包已过期", ja: "封筒は期限切れ", ko: "봉투 만료", en: "BONUS EXPIRED", fr: "PRIME EXPIRÉE", es: "BONO CADUCADO")
-    }
-    static var skipped: String {
-        L10n.pick(zh: "会议已错过", ja: "会議をスルー", ko: "회의 건너뜀", en: "MEETING MISSED", fr: "RÉUNION MANQUÉE", es: "REUNIÓN PERDIDA")
     }
 }

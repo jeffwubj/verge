@@ -19,17 +19,6 @@ final class CityEncounter {
             if recent == self { return max(1, weight / 4) }
             return weight
         }
-
-        var cue: LocalizedText {
-            switch self {
-            case .tunnel:
-                return LocalizedText(zh: "↓ 滑铲穿隧道", ja: "↓ トンネルでスライド", ko: "↓ 터널 슬라이드",
-                                     en: "↓ SLIDE · TUNNEL", fr: "↓ GLISSE · TUNNEL", es: "↓ DESLIZA · TÚNEL")
-            case .courier:
-                return LocalizedText(zh: "→ 冲刺送件", ja: "→ ダッシュで配達", ko: "→ 대시 배달",
-                                     en: "→ DASH · DELIVER", fr: "→ FONCE · LIVRE", es: "→ IMPULSO · ENTREGA")
-            }
-        }
     }
 
     static let historyKey = "verge.endless.lastCityEncounter"
@@ -102,7 +91,6 @@ final class CityEncounter {
             }
             paid = true
             root.childNode(withName: "prize")?.removeFromParent()
-            (root.childNode(withName: "cue") as? SKLabelNode)?.text = "✓"
             return kind == .tunnel ? 45 : 75
         }
 
@@ -178,23 +166,14 @@ final class CityEncounter {
             }
         }
         bar(0, 2, 96, 4, accent)
-        bar(0, 63, 164, 21, ink)
-        let cue = SKLabelNode(fontNamed: "HelveticaNeue-Bold")
-        cue.name = "cue"
-        cue.text = kind.cue.text(for: L10n.language)
-        cue.fontSize = 13
-        cue.verticalAlignmentMode = .center
-        cue.position.y = 63
-        cue.setScale(min(1, 154 / max(1, cue.frame.width)))
-        root.addChild(cue)
-        let prize = SKLabelNode(fontNamed: "HelveticaNeue-Bold")
+        let prize = SKNode()
         prize.name = "prize"
-        prize.text = kind == .tunnel ? "↓ $ ↓" : "✉ »"
-        prize.fontSize = 18
-        prize.position.y = 16
-        bar(0, 23, 48, 23, ink)
-        prize.zPosition = 1
-        cue.zPosition = 1
+        if kind == .tunnel {
+            RooftopIcon.arrow.place(in: prize, x: 0, y: 32, angle: -.pi / 2)
+        } else {
+            RooftopIcon.parcel.place(in: prize, x: 0, y: 44)
+            for x: CGFloat in [-10, 10] { RooftopIcon.arrow.place(in: prize, x: x, y: 24) }
+        }
         root.addChild(prize)
         return root
     }

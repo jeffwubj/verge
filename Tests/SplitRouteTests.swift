@@ -20,9 +20,8 @@ final class SplitRouteTests: XCTestCase {
                 let routes = builder.chunks.compactMap(\.splitRoute).filter { $0.deck.minX < 12_000 }
                 totals.append(routes.count)
                 for chunk in builder.chunks {
-                    guard let route = chunk.splitRoute, let perks = route.perks else { continue }
-                    let offer = try XCTUnwrap(route.sign.children.compactMap { $0 as? SKLabelNode }
-                        .first { $0.text == perks.slideOffer })
+                    guard let route = chunk.splitRoute, route.perks != nil else { continue }
+                    let offer = try XCTUnwrap(route.sign.childNode(withName: "leave"))
                     XCTAssertFalse(chunk.obstacles.contains { $0.rect.intersects(offer.frame.insetBy(dx: -5, dy: -4)) })
                 }
                 for route in routes {
@@ -46,9 +45,11 @@ final class SplitRouteTests: XCTestCase {
         for upper in [true, false] {
             builder.reset(theme: GameTheme.day.palette, seed: 1, modifiers: mods, mode: .endless)
             let route = try XCTUnwrap(builder.chunks[1].splitRoute)
-            let labels = route.sign.children.compactMap { ($0 as? SKLabelNode)?.text }
-            XCTAssertTrue(labels.contains(RoutePerks.coffee(13)))
-            XCTAssertTrue(labels.contains(try XCTUnwrap(route.perks).slideOffer))
+            XCTAssertEqual(route.perks?.coffeePercent, 13)
+            XCTAssertEqual(route.perks?.leavePay, 5)
+            XCTAssertNotNil(route.sign.childNode(withName: "coffee"))
+            XCTAssertNotNil(route.sign.childNode(withName: "leave"))
+            XCTAssertFalse(route.sign.children.contains { $0 is SKLabelNode })
             XCTAssertFalse(route.sign.isHidden)
             func step(_ high: Bool, slide: Bool = false, flying: Bool = false) -> [LevelBuilder.LevelEvent] {
                 let feet = high ? route.deck.maxY : route.roof.maxY

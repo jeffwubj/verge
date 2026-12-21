@@ -1388,7 +1388,7 @@ public final class LevelBuilder {
 
         if let kind = splitKind, !isTrafficChunk {
             let route = SplitRoute(kind: kind, roof: chunkFrame, id: curIndex, root: rootNode,
-                                          modifiers: modifiers, obstacles: obstacles.map(\.rect))
+                                   modifiers: modifiers, obstacles: obstacles.map(\.rect))
             chunk.splitRoute = route
             CityInterior.install(on: route, city: modifiers.city, district: currentDistrict, theme: theme)
             lastSplitIndex = curIndex

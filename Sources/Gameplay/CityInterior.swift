@@ -36,7 +36,7 @@ enum CityInterior: String, CaseIterable {
         room.size = size
         room.anchorPoint = .zero
         room.position = CGPoint(x: route.deck.minX + 26, y: route.roof.maxY + 1)
-        // Above the gallery backing, below the label text. Leave the arrow and sill clear.
+        // Above the gallery backing, below the route icons. Leave the arrow and sill clear.
         room.zPosition = 0.25
         room.color = theme.midTint
         room.colorBlendFactor = 0.55

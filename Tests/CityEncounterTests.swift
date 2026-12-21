@@ -13,7 +13,7 @@ final class CityEncounterTests: XCTestCase {
         return runner
     }
 
-    func testWeightsAndCues() {
+    func testWeights() {
         let tunnel = CityEncounter.Kind.tunnel, courier = CityEncounter.Kind.courier
         XCTAssertGreaterThan(tunnel.weight(city: .london, theme: .rain, recent: nil),
                              tunnel.weight(city: .london, theme: .sunny, recent: nil))
@@ -25,9 +25,6 @@ final class CityEncounterTests: XCTestCase {
                     XCTAssertLessThan(kind.weight(city: city, theme: theme, recent: kind),
                                       kind.weight(city: city, theme: theme, recent: nil))
                 }
-            }
-            for language in AppLanguage.allCases {
-                XCTAssertTrue(kind.cue.text(for: language).hasPrefix(kind == .tunnel ? "↓" : "→"))
             }
         }
     }

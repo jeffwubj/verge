@@ -620,7 +620,7 @@ public final class GameScene: SKScene {
 
     // MARK: - Run Reset Helpers
 
-    private func beginFreshRun() {
+    private func beginFreshRun(seed: UInt64? = nil) {
         if let runID = telemetryRunID, let deathDate = telemetryDeathDate {
             _ = telemetry.markRestarted(runID: runID, at: Date(), after: deathDate)
         }
@@ -674,7 +674,7 @@ public final class GameScene: SKScene {
         stumbleCount = 0
         telemetryDeathDate = nil
         telemetryRunID = UUID()
-        telemetryRunSeed = hud.runMode.makeSeed()
+        telemetryRunSeed = seed ?? hud.runMode.makeSeed()
         milestones.reset()
         pendingScoreMilestone = nil
         pendingScoreMilestoneDelay = 0
@@ -1013,7 +1013,7 @@ public final class GameScene: SKScene {
             groundedFeetY: controller.isOnFloor ? controller.hitbox.minY : nil,
             isPlayerFlying: controller.isFlying
         )
-        if !controller.isDead { handleLevelEvents(levelEvents) }
+        handleLevelEvents(levelEvents)
         updateBossParryReturn(dt: dt)
         #if DEBUG
         let tAfterBuild = CACurrentMediaTime()
@@ -1383,6 +1383,7 @@ public final class GameScene: SKScene {
 
     private func handleLevelEvents(_ events: [LevelBuilder.LevelEvent]) {
         for event in events {
+            guard !controller.isDead else { return }
             switch event {
             case .windowShattered:
                 audio.playWindowShatter()
@@ -1461,12 +1462,7 @@ public final class GameScene: SKScene {
             case .icedCoffeeCollected(let percent):
                 guard !hud.runMode.isDaily else { break }
                 // The preceding collectible already supplied the salary popup, sound and haptic.
-                let before = controller.energy
                 controller.addEnergy(Double(percent) / 100)
-                if !MotionEffectsPolicy.prefersReducedMotion {
-                    let gained = Int(((controller.energy - before) * 100).rounded())
-                    hud.triggerCallout(RoutePerks.coffee(gained), kind: .surge)
-                }
                 pushHUDStats(force: true)
 
             case .paidLeaveCollected(let pay):
@@ -1474,7 +1470,6 @@ public final class GameScene: SKScene {
                 score += pay
                 if !MotionEffectsPolicy.prefersReducedMotion {
                     hud.addScorePopup(pay, multiplier: 1)
-                    hud.triggerCallout(RoutePerks.leave(pay), kind: .slide)
                 }
                 audio.playPerfect()
                 lightHaptic.impactOccurred()
@@ -1957,6 +1952,9 @@ public final class GameScene: SKScene {
 
     private func updateRooftopEvents(dt: TimeInterval, cameraLeft: CGFloat, previous: CGRect) {
         guard !controller.isDead, !hud.runMode.isDaily else { return }
+        if let ticketRoof, !levelBuilder.chunks.contains(where: { $0.index == ticketRoof }) {
+            removeLastTrainTickets()
+        }
         let wasOnTrain = trainActive
         updateLastTrainEvent(dt: dt, previous: previous)
         // Include the ticket payout frame. Synchronize new rails only after encounters
@@ -1979,7 +1977,7 @@ public final class GameScene: SKScene {
             audio.playPerfect()
             lightHaptic.impactOccurred()
         }
-        updateCraneRails()
+        updateCraneRails(suspended: busy)
     }
 
     private func updateOfficeMeeting(previous: CGRect, suspended: Bool) {
@@ -1994,15 +1992,10 @@ public final class GameScene: SKScene {
                                startX: controller.startX, nextBossX: levelBuilder.nextBossWorldX,
                                reserved: reserved)
         }
-        switch officeMeeting.advance(previous: previous, player: controller.hitbox,
-                                     grounded: controller.isOnFloor, sliding: controller.isSliding) {
-        case .declined: hud.triggerCallout(OfficeMeetingCopy.declined, kind: .perfect)
-        case .skipped: hud.triggerCallout(OfficeMeetingCopy.skipped, kind: .warning)
-        case .paid:
+        if officeMeeting.advance(previous: previous, player: controller.hitbox,
+                                 grounded: controller.isOnFloor, sliding: controller.isSliding) == .paid {
             awardBonus(OfficeMeeting.bonus)
             audio.playPerfect()
-        case .expired: hud.triggerCallout(OfficeMeetingCopy.expired, kind: .warning)
-        case nil: break
         }
     }
 
@@ -2078,7 +2071,7 @@ public final class GameScene: SKScene {
     }
 
     private func updateLastTrainEvent(dt: TimeInterval, previous: CGRect) {
-        let canStart = hud.coachCue == nil && !controller.isFlying && !controller.isDashing &&
+        let canStart = levelBuilder.activeBossState == nil && hud.coachCue == nil && !controller.isFlying && !controller.isDashing &&
             hud.districtBanner == nil && districtBannerTimer <= 0
         let action = lastTrainEvent.update(distanceMeters: controller.distanceMeters, dt: dt, canStart: canStart)
         switch action {
@@ -2161,7 +2154,7 @@ public final class GameScene: SKScene {
         CraneChargeRailRules.isEnabled(for: hud.runMode)
     }
 
-    private func updateCraneRails() {
+    private func updateCraneRails(suspended: Bool = false) {
         let reserved = reservedRoofs(for: .rail)
         let decks = levelBuilder.chunks.compactMap { chunk -> CraneRailDeck? in
             guard chunk.isCrane, chunk.splitRoute == nil, !reserved.contains(chunk.index), let slab = chunk.solidRects.first else { return nil }
@@ -2196,7 +2189,7 @@ public final class GameScene: SKScene {
             isDashing: controller.isDashing,
             isFlying: controller.isFlying,
             isDead: controller.isDead,
-            attentionBusy: trainActive
+            attentionBusy: suspended
         )
         let events = craneRails.update(
             sample: sample,
@@ -2677,3 +2670,46 @@ public final class GameScene: SKScene {
         }
     }
 }
+
+#if DEBUG
+// Drive the scene's normal reward pass on a controlled runway in integration tests.
+extension GameScene {
+    func startRoofSample(seed: UInt64) -> (PlayerController, LevelBuilder) {
+        beginFreshRun(seed: seed)
+        hud.hideCoachCue()
+        return (controller, levelBuilder)
+    }
+
+    var sampleRightEdge: CGFloat { rewardRightEdge }
+
+    var sampleRoofOwners: [Int] {
+        var ids = Array(canopyBounce.active.keys)
+        ids.append(contentsOf: craneRailNodes.keys)
+        ids.append(contentsOf: officeMeeting.reservedRoofs)
+        ids.append(contentsOf: [ticketRoof, rooftopPigeonGuide.activeChunkIndex, cityEncounter.index].compactMap { $0 })
+        if let crane = cityEncounter.reservedCrane, crane != cityEncounter.index { ids.append(crane) }
+        return ids
+    }
+
+    func stepRoofSample(previous: CGRect, left: CGFloat) {
+        updateRooftopEvents(dt: 0.05, cameraLeft: left, previous: previous)
+    }
+
+    // Model a successful slide at the real trigger while the pacing runway stays flat.
+    func slideAtSampleInvitation() {
+        guard let mark = officeMeeting.invitation, !officeMeeting.declined,
+              abs(controller.position.x - mark.point.x) <= 32 else { return }
+        let slide = CGRect(x: controller.position.x, y: mark.point.y, width: 10, height: 10)
+        _ = officeMeeting.advance(previous: slide, player: slide, grounded: true, sliding: true)
+    }
+
+    func settleRoofSample(_ events: [LevelBuilder.LevelEvent]) -> Int {
+        handleLevelEvents(events)
+        return score
+    }
+
+    func endRoofSample() {
+        handlePlayerEvents(controller.kill(reason: .fall))
+    }
+}
+#endif

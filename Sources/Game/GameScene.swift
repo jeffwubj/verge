@@ -154,6 +154,8 @@ public final class GameScene: SKScene {
     /// Endless-mode boss return-to-sender parry for the encounter in flight.
     private let bossParry = BossParryEncounter()
     private var lastTrainTicketNodes: [SKSpriteNode] = []
+    private var ticketRoof: Int?
+    private let officeMeeting = OfficeMeeting()
     /// Optional rooftop pigeon reward arcs; endless runs only.
     private let rooftopPigeonGuide = RooftopPigeonGuide()
     private let cityEncounter = CityEncounter()
@@ -427,6 +429,7 @@ public final class GameScene: SKScene {
         removeLastTrainTickets()
         bossParry.reset()
         clearCraneRails()
+        officeMeeting.reset()
         rooftopPigeonGuide.clear()
         cityEncounter.clear()
         canopyBounce.removeAll()
@@ -653,6 +656,7 @@ public final class GameScene: SKScene {
         lastTrainEvent.reset()
         bossParry.reset()
         clearCraneRails()
+        officeMeeting.reset()
         rooftopPigeonGuide.clear()
         // The previous level's canopy nodes leave with the level reset below;
         // drop the bookkeeping now so nothing stale stays armed.
@@ -1009,7 +1013,7 @@ public final class GameScene: SKScene {
             groundedFeetY: controller.isOnFloor ? controller.hitbox.minY : nil,
             isPlayerFlying: controller.isFlying
         )
-        handleLevelEvents(levelEvents)
+        if !controller.isDead { handleLevelEvents(levelEvents) }
         updateBossParryReturn(dt: dt)
         #if DEBUG
         let tAfterBuild = CACurrentMediaTime()
@@ -1019,30 +1023,8 @@ public final class GameScene: SKScene {
         if !controller.isDead {
             evaluateObstacles()
             updateFlightPickups(dt: dt, previous: previousHitbox)
-            let wasOnTrain = trainActive
-            updateLastTrainEvent(dt: dt, previous: previousHitbox)
-            // Decide canopies first. Pigeons can use any remaining safe roof, including
-            // roofs with decorative doves. Keep the ticket payout frame clear too.
-            let ticketsOwnFrame = wasOnTrain || trainActive
-            updateCanopyBounce(suspended: ticketsOwnFrame, previous: previousHitbox)
-            if ticketsOwnFrame {
-                rooftopPigeonGuide.dismiss()
-            } else {
-                updateRooftopPigeonGuide(dt: dt, cameraLeftX: camLeft, previous: previousHitbox)
-            }
-            if !hud.runMode.isDaily, let bonus = cityEncounter.update(
-                chunks: levelBuilder.chunks, runner: controller, previous: previousHitbox,
-                city: hud.selectedCity, theme: hud.selectedTheme, camera: camLeft...rewardRightEdge,
-                nextBossX: levelBuilder.nextBossWorldX, suspended: ticketsOwnFrame,
-                reserved: { canopyBounce.active[$0] != nil || rooftopPigeonGuide.activeChunkIndex == $0 || craneRails.span(of: $0) != nil }
-            ) {
-                awardBonus(bonus)
-                audio.playPerfect()
-                lightHaptic.impactOccurred()
-            }
+            updateRooftopEvents(dt: dt, cameraLeft: camLeft, previous: previousHitbox)
         }
-        // Runs after death too, so a slide broken by a fall resolves instead of hanging.
-        updateCraneRails()
         #if DEBUG
         let tAfterObs = CACurrentMediaTime()
         #endif
@@ -1375,8 +1357,10 @@ public final class GameScene: SKScene {
                 lastTrainEvent.cancel()
                 removeLastTrainTickets()
                 updateCraneRails()
+                clearCraneRails()
+                officeMeeting.finish()
                 rooftopPigeonGuide.dismiss()
-                cityEncounter.dismiss()
+                cityEncounter.clear()
                 canopyBounce.removeAll()
                 controller.setCanopyPads([])
                 highlights.noteDeath(cause: HighlightDeathCause(rawValue: reason.rawValue) ?? .wall)
@@ -1954,6 +1938,74 @@ public final class GameScene: SKScene {
         flightPickupNodes = remaining
     }
 
+    private enum RoofUse { case tickets, canopy, meeting, flock, encounter, rail }
+
+    // Re-read live owners after each planner. Existing offers keep priority across frames.
+    private func reservedRoofs(for use: RoofUse) -> Set<Int> {
+        var ids = Set<Int>()
+        if use != .tickets, let ticketRoof { ids.insert(ticketRoof) }
+        if use != .canopy { ids.formUnion(canopyBounce.active.keys) }
+        if use != .meeting { ids.formUnion(officeMeeting.reservedRoofs) }
+        if use != .flock, let flock = rooftopPigeonGuide.activeChunkIndex { ids.insert(flock) }
+        if use != .encounter {
+            if let index = cityEncounter.index { ids.insert(index) }
+            if let crane = cityEncounter.reservedCrane { ids.insert(crane) }
+        }
+        if use != .rail { ids.formUnion(craneRailNodes.keys) }
+        return ids
+    }
+
+    private func updateRooftopEvents(dt: TimeInterval, cameraLeft: CGFloat, previous: CGRect) {
+        guard !controller.isDead, !hud.runMode.isDaily else { return }
+        let wasOnTrain = trainActive
+        updateLastTrainEvent(dt: dt, previous: previous)
+        // Include the ticket payout frame. Synchronize new rails only after encounters
+        // have had a chance to claim a newly generated crane.
+        let busy = wasOnTrain || trainActive || levelBuilder.activeBossState != nil
+        updateCanopyBounce(suspended: busy, previous: previous)
+        updateOfficeMeeting(previous: previous, suspended: busy)
+        if busy {
+            rooftopPigeonGuide.dismiss()
+        } else {
+            updateRooftopPigeonGuide(dt: dt, cameraLeftX: cameraLeft, previous: previous)
+        }
+        let reserved = reservedRoofs(for: .encounter)
+        if let bonus = cityEncounter.update(
+            chunks: levelBuilder.chunks, runner: controller, previous: previous,
+            city: hud.selectedCity, theme: hud.selectedTheme, camera: cameraLeft...rewardRightEdge,
+            nextBossX: levelBuilder.nextBossWorldX, suspended: busy, reserved: reserved.contains
+        ) {
+            awardBonus(bonus)
+            audio.playPerfect()
+            lightHaptic.impactOccurred()
+        }
+        updateCraneRails()
+    }
+
+    private func updateOfficeMeeting(previous: CGRect, suspended: Bool) {
+        guard !hud.runMode.isDaily, !controller.isDead, !officeMeeting.finished else { return }
+        if suspended || controller.isFlying {
+            if officeMeeting.invitation != nil { officeMeeting.finish() }
+            return
+        }
+        if hud.coachCue == nil && hud.districtBanner == nil {
+            let reserved = reservedRoofs(for: .meeting)
+            officeMeeting.plan(chunks: levelBuilder.chunks, edge: rewardRightEdge,
+                               startX: controller.startX, nextBossX: levelBuilder.nextBossWorldX,
+                               reserved: reserved)
+        }
+        switch officeMeeting.advance(previous: previous, player: controller.hitbox,
+                                     grounded: controller.isOnFloor, sliding: controller.isSliding) {
+        case .declined: hud.triggerCallout(OfficeMeetingCopy.declined, kind: .perfect)
+        case .skipped: hud.triggerCallout(OfficeMeetingCopy.skipped, kind: .warning)
+        case .paid:
+            awardBonus(OfficeMeeting.bonus)
+            audio.playPerfect()
+        case .expired: hud.triggerCallout(OfficeMeetingCopy.expired, kind: .warning)
+        case nil: break
+        }
+    }
+
     // MARK: - Rooftop pigeon reward arcs (optional, endless only)
 
     private func updateRooftopPigeonGuide(dt: TimeInterval, cameraLeftX: CGFloat, previous: CGRect) {
@@ -1972,8 +2024,7 @@ public final class GameScene: SKScene {
         )
         frame.cameraRightX = rewardRightEdge
         frame.previousPlayerRect = previous
-        var reserved = Set(canopyBounce.active.keys)
-        if let index = cityEncounter.index { reserved.insert(index) }
+        let reserved = reservedRoofs(for: .flock)
         for event in rooftopPigeonGuide.update(frame, reservedRoofs: reserved) {
             switch event {
             case .flockAppeared:
@@ -2002,7 +2053,7 @@ public final class GameScene: SKScene {
             solids: levelBuilder.allSolidRects,
             speed: controller.velocity.x,
             lastTrainPending: !hud.runMode.isDaily && !lastTrainEvent.hasEnded,
-            cameraRightX: rewardRightEdge
+            cameraRightX: rewardRightEdge, reservedRoofs: reservedRoofs(for: .canopy)
         )
         canopyBounce.setSuspended(suspended, cameraRightX: rewardRightEdge)
         guard let reward = canopyBounce.collectReward(playerRect: controller.hitbox, previous: previous) else { return }
@@ -2075,12 +2126,13 @@ public final class GameScene: SKScene {
         guard !flightPickupFrames.isEmpty else { return }
         let edge = rewardRightEdge
         var origin: CGPoint?
-        for chunk in levelBuilder.chunks where chunk.splitRoute == nil && chunk.frame.maxX > edge &&
+        let reserved = reservedRoofs(for: .tickets)
+        for chunk in levelBuilder.chunks where !reserved.contains(chunk.index) && chunk.splitRoute == nil && chunk.frame.maxX > edge &&
             ((chunk.type == .roof && chunk.solidRects.count == 1) || chunk.type == .hallway) {
             let exclusions = chunk.obstacles.map(\.rect) + chunk.collectibles.map(\.worldRect)
             origin = lastTrainEvent.reserveRow(roof: chunk.frame, exclusions: exclusions, rightEdge: edge,
                                                playerX: controller.position.x, speed: controller.velocity.x)
-            if origin != nil { break }
+            if origin != nil { ticketRoof = chunk.index; break }
         }
         guard let origin else { return }
         for index in 0..<LastTrainEvent.ticketCount {
@@ -2099,6 +2151,7 @@ public final class GameScene: SKScene {
     private func removeLastTrainTickets() {
         lastTrainTicketNodes.forEach { $0.removeFromParent() }
         lastTrainTicketNodes.removeAll()
+        ticketRoof = nil
     }
 
     // MARK: - Crane charge rails
@@ -2109,8 +2162,9 @@ public final class GameScene: SKScene {
     }
 
     private func updateCraneRails() {
+        let reserved = reservedRoofs(for: .rail)
         let decks = levelBuilder.chunks.compactMap { chunk -> CraneRailDeck? in
-            guard chunk.isCrane, chunk.index != cityEncounter.reservedCrane, let slab = chunk.solidRects.first else { return nil }
+            guard chunk.isCrane, chunk.splitRoute == nil, !reserved.contains(chunk.index), let slab = chunk.solidRects.first else { return nil }
             // The slab top is the walkable deck; the chunk frame can extend a few points past it.
             return CraneRailDeck(
                 id: chunk.index,

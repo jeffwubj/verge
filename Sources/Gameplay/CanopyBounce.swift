@@ -317,7 +317,8 @@ final class CanopyBounceSystem {
 
     /// Plans canopies for newly generated roofs and drops canopies whose chunk was recycled.
     /// A roof waits until the chunk after it exists so neighbouring geometry is known.
-    func sync(chunks: [SequenceChunk], solids: [CGRect], speed: CGFloat, lastTrainPending: Bool, cameraRightX: CGFloat = -.infinity) {
+    func sync(chunks: [SequenceChunk], solids: [CGRect], speed: CGFloat, lastTrainPending: Bool, cameraRightX: CGFloat = -.infinity,
+              reservedRoofs: Set<Int> = []) {
         let liveIndices = Set(chunks.map(\.index))
         for (index, canopy) in active where !liveIndices.contains(index) {
             canopy.padNode.removeFromParent()
@@ -332,6 +333,7 @@ final class CanopyBounceSystem {
             guard offset + 1 < chunks.count else { break }
             decidedChunks.insert(chunk.index)
 
+            guard !reservedRoofs.contains(chunk.index) else { continue }
             let snapshot = CanopyChunkSnapshot(chunk: chunk)
             let nearby = solids.filter {
                 $0.maxX > chunk.frame.minX - CanopyTuning.adjacentMargin * 2 && $0.minX < chunk.frame.maxX + CanopyTuning.adjacentMargin * 2

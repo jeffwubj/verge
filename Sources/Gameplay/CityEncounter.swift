@@ -78,6 +78,9 @@ final class CityEncounter {
                 city: GameCity, theme: GameTheme, camera: ClosedRange<CGFloat>, nextBossX: CGFloat,
                 suspended: Bool, reserved: (Int) -> Bool) -> Int? {
         guard nextX.isFinite else { return nil }
+        if let reservedCrane, !chunks.contains(where: { $0.index == reservedCrane }) {
+            self.reservedCrane = nil
+        }
         if suspended || runner.isDead || runner.isFlying {
             dismiss()
             return nil

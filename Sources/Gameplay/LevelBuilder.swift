@@ -1012,6 +1012,30 @@ public final class LevelBuilder {
             return CitySceneBuilders.buildNewYorkBrownstone(frame: frame, theme: theme, seed: seed)
         case .timesSquare:
             return CitySceneBuilders.buildTimesSquareDeck(frame: frame, theme: theme, seed: seed)
+        case .tokyoShibuya:
+            return CitySceneBuilders.buildTokyoShibuya(frame: frame, theme: theme, seed: seed)
+        case .tokyoSuburban:
+            return CitySceneBuilders.buildTokyoSuburban(frame: frame, theme: theme, seed: seed)
+        case .shanghaiShikumen:
+            return CitySceneBuilders.buildShanghaiShikumen(frame: frame, theme: theme, seed: seed)
+        case .shanghaiLujiazui:
+            return CitySceneBuilders.buildShanghaiLujiazui(frame: frame, theme: theme, seed: seed)
+        case .londonVictorian:
+            return CitySceneBuilders.buildLondonVictorian(frame: frame, theme: theme, seed: seed)
+        case .londonUnderground:
+            return CitySceneBuilders.buildLondonUnderground(frame: frame, theme: theme, seed: seed)
+        case .sfVictorian:
+            return CitySceneBuilders.buildSanFranciscoVictorian(frame: frame, theme: theme, seed: seed)
+        case .sfGoldenGate:
+            return CitySceneBuilders.buildSanFranciscoGoldenGate(frame: frame, theme: theme, seed: seed)
+        case .laStudio:
+            return CitySceneBuilders.buildLosAngelesStudio(frame: frame, theme: theme, seed: seed)
+        case .laBoulevard:
+            return CitySceneBuilders.buildLosAngelesBoulevard(frame: frame, theme: theme, seed: seed)
+        case .barcelonaTerracotta:
+            return CitySceneBuilders.buildBarcelonaTerracotta(frame: frame, theme: theme, seed: seed)
+        case .barcelonaPromenade:
+            return CitySceneBuilders.buildBarcelonaPromenade(frame: frame, theme: theme, seed: seed)
         case .cityAccent, .classicOffice:
             return CitySceneBuilders.buildDistrictTintAccent(frame: frame, city: city, theme: theme, seed: seed)
         }

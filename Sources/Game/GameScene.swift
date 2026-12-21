@@ -127,6 +127,9 @@ public final class GameScene: SKScene {
     /// `--flight-demo` fills energy to 100% and auto-triggers flight after launch for screenshots.
     private var debugFlightDemo = false
     private var debugFlightDemoTriggered = false
+    /// `--pause-demo` pauses shortly after launch so pause freeze can be screenshotted.
+    private var debugPauseDemo = false
+    private var debugPauseDemoTriggered = false
     #endif
 
     // MARK: - Run Scoring
@@ -232,10 +235,10 @@ public final class GameScene: SKScene {
 
         spotlightOverlay.zPosition = 95
         spotlightOverlay.texture = Self.makeSpotlightTexture(size: CGSize(width: 512, height: 256))
-        spotlightOverlay.size = CGSize(width: viewportSize.width * 1.15, height: viewportSize.height * 1.15)
         spotlightOverlay.alpha = activeModifiers.isSpotlightNight ? Self.nightSpotlightAlpha : 0.0
         spotlightOverlay.isHidden = !activeModifiers.isSpotlightNight
         cameraNode.addChild(spotlightOverlay)
+        refreshCameraOverlays()
 
         weather = WeatherEffects(viewportSize: viewportSize, theme: palette)
         weather.zPosition = GameConfig.weatherZ
@@ -244,7 +247,7 @@ public final class GameScene: SKScene {
         flashOverlay.zPosition = 120
         flashOverlay.alpha = 0
         flashOverlay.blendMode = .add
-        flashOverlay.size = CGSize(width: viewportSize.width * 1.4, height: viewportSize.height * 1.4)
+        flashOverlay.size = ViewportCamera.fullScreenOverlaySize(viewportSize: viewportSize, baseScale: 1.4)
         cameraNode.addChild(flashOverlay)
 
         #if DEBUG
@@ -287,6 +290,9 @@ public final class GameScene: SKScene {
         if args.contains("--flight-demo") {
             debugFlightDemo = true
             debugForcedSurgeEnergy = 1.0
+        }
+        if args.contains("--pause-demo") {
+            debugPauseDemo = true
         }
         // `--show-milestone=1000` pins the distance banner, `--show-milestone=score:10000` the score banner.
         if let flag = args.first(where: { $0.hasPrefix("--show-milestone=") }) {
@@ -338,27 +344,38 @@ public final class GameScene: SKScene {
     public func resize(to viewSize: CGSize, safeAreaInsets: UIEdgeInsets = .zero) {
         guard viewSize.width > 1, viewSize.height > 1 else { return }
 
-        let aspect = viewSize.width / viewSize.height
-        let logicalHeight = GameConfig.worldHeight
-        let logicalWidth = max(GameConfig.baseWorldWidth, (logicalHeight * aspect).rounded())
-        let newSize = CGSize(width: logicalWidth, height: logicalHeight)
+        let newSize = ViewportCamera.logicalSize(forViewSize: viewSize)
+        let newInset = ViewportCamera.leadingSafeInset(
+            viewSize: viewSize,
+            safeAreaInsets: safeAreaInsets,
+            logicalWidth: newSize.width
+        )
 
-        let insetPoints = safeAreaInsets.left / viewSize.width * logicalWidth
-        safeLeftWorldInset = min(max(insetPoints, 0), 54)
+        let sizeChanged = abs(newSize.width - viewportSize.width) > 0.01 ||
+            abs(newSize.height - viewportSize.height) > 0.01
+        let insetChanged = abs(newInset - safeLeftWorldInset) > 0.01
 
-        let sizeChanged = abs(newSize.width - viewportSize.width) > 0.5 ||
-            abs(newSize.height - viewportSize.height) > 0.5
-
+        safeLeftWorldInset = newInset
         viewportSize = newSize
         if sizeChanged {
             self.size = newSize
             parallax?.resize(to: newSize)
             weather?.resize(to: newSize)
-            spotlightOverlay.size = CGSize(width: newSize.width * 1.15, height: newSize.height * 1.15)
-            flashOverlay.size = CGSize(width: newSize.width * 1.4, height: newSize.height * 1.4)
             #if DEBUG
             perfLabel.position = CGPoint(x: 0, y: -newSize.height * 0.5 + 8)
             #endif
+        }
+
+        if (sizeChanged || insetChanged), hud.phase == .playing || hud.phase == .paused {
+            currentCameraX = ViewportCamera.targetCameraX(
+                playerX: controller.position.x,
+                viewportWidth: viewportSize.width,
+                safeLeftInset: safeLeftWorldInset
+            )
+            cameraNode.position = CGPoint(x: currentCameraX, y: currentCameraY)
+        }
+        if sizeChanged || insetChanged {
+            refreshCameraOverlays()
         }
     }
 
@@ -428,10 +445,14 @@ public final class GameScene: SKScene {
         hud.phase = .paused
         highlights.pause()
         audio.pauseMusic()
+        // Freeze SpriteKit actions (weather-independent VFX, pulses, debris) together
+        // with the simulation. `update` already no-ops while `hud.phase == .paused`.
+        isPaused = true
     }
 
     public func resumeGame() {
         guard hud.phase == .paused else { return }
+        isPaused = false
         hud.phase = .playing
         lastUpdateTime = 0
         highlights.resume()
@@ -475,6 +496,7 @@ public final class GameScene: SKScene {
         controller.modifiers = activeModifiers
         spotlightOverlay.isHidden = !activeModifiers.isSpotlightNight
         spotlightOverlay.alpha = activeModifiers.isSpotlightNight ? Self.nightSpotlightAlpha : 0.0
+        refreshCameraOverlays()
         if !activeModifiers.hasWindCycles {
             windCycleElapsed = 0
             currentWindDirection = 0
@@ -586,6 +608,7 @@ public final class GameScene: SKScene {
         hud.resetForNewRun()
         hud.phase = .playing
 
+        isPaused = false
         foregroundLayer.removeAllChildren()
         hitstopTimer = 0
         deathDelayTimer = -1
@@ -612,6 +635,7 @@ public final class GameScene: SKScene {
         flightPickupIndex = 0
         #if DEBUG
         debugFlightDemoTriggered = false
+        debugPauseDemoTriggered = false
         #endif
         lastDistanceMeters = 0
         paidDistanceSalary = 0
@@ -666,6 +690,7 @@ public final class GameScene: SKScene {
         currentCameraX = computeTargetCameraX(for: controller.position.x)
         currentCameraY = computeTargetCameraY(for: controller.position.y, isOnFloor: true)
         cameraNode.position = CGPoint(x: currentCameraX, y: currentCameraY)
+        refreshCameraOverlays()
         parallax.update(dt: 0, cameraX: currentCameraX, cameraY: currentCameraY, worldSpeedX: controller.velocity.x)
 
         isFirstPhysicsTickAfterReset = true
@@ -704,6 +729,7 @@ public final class GameScene: SKScene {
         currentCameraX = menuScrollX
         currentCameraY = menuSmoothedY
         cameraNode.position = CGPoint(x: currentCameraX, y: currentCameraY)
+        refreshCameraOverlays()
 
         _ = levelBuilder.update(
             dt: 0,
@@ -799,6 +825,7 @@ public final class GameScene: SKScene {
         currentCameraY = menuSmoothedY
         cameraNode.position = CGPoint(x: currentCameraX, y: currentCameraY)
         cameraNode.setScale(1.0)
+        refreshCameraOverlays()
 
         // Advance background chunks & flush doves softly far ahead so the city feels alive.
         _ = levelBuilder.update(
@@ -840,6 +867,7 @@ public final class GameScene: SKScene {
             applyDebugSurgePinIfNeeded()
             #endif
             applyCameraTransform()
+            refreshCameraOverlays()
             #if DEBUG
             perfLastCause = "hitstop"
             #endif
@@ -847,6 +875,14 @@ public final class GameScene: SKScene {
         }
 
         runElapsed += dt
+
+        #if DEBUG
+        if debugPauseDemo && !debugPauseDemoTriggered && runElapsed >= 1.2 {
+            debugPauseDemoTriggered = true
+            pauseIfPlaying()
+            return
+        }
+        #endif
 
         // Advance swipe-slide impulse timer.
         if swipeSlideTimer > 0 {
@@ -972,6 +1008,7 @@ public final class GameScene: SKScene {
         // Update camera target smoothly.
         updateCameraTracking(dt: dt)
         applyCameraTransform()
+        refreshCameraOverlays()
         #if DEBUG
         let tAfterPlayer = CACurrentMediaTime()
         #endif
@@ -1060,6 +1097,7 @@ public final class GameScene: SKScene {
             playerNode.sync(with: controller, theme: hud.selectedTheme.palette, dt: dt, distanceMeters: lastDistanceMeters, forcedOutfitStage: debugForcedOutfitStageValue)
         }
         applyCameraTransform()
+        refreshCameraOverlays()
         parallax.update(dt: dt, cameraX: currentCameraX, cameraY: currentCameraY, worldSpeedX: 18)
         weather.update(dt: dt, worldSpeedX: 40, isDashing: false)
     }
@@ -2074,15 +2112,19 @@ public final class GameScene: SKScene {
     // MARK: - Camera & Effects
 
     private func computeTargetCameraX(for playerX: CGFloat) -> CGFloat {
-        let leftMargin = safeLeftWorldInset + 64
-        let runnerOffsetFromCenter = -viewportSize.width * 0.5 + leftMargin
-        return playerX - runnerOffsetFromCenter
+        ViewportCamera.targetCameraX(
+            playerX: playerX,
+            viewportWidth: viewportSize.width,
+            safeLeftInset: safeLeftWorldInset
+        )
     }
 
     private func computeTargetCameraY(for playerY: CGFloat, isOnFloor: Bool) -> CGFloat {
-        let speedLook = min(14, max(0, (controller.velocity.x - 160) * 0.02))
-        let desired = playerY + (isOnFloor ? 12 : 6) - speedLook
-        return min(262, max(56, desired))
+        ViewportCamera.targetCameraY(
+            playerY: playerY,
+            isOnFloor: isOnFloor,
+            velocityX: controller.velocity.x
+        )
     }
 
     private func updateCameraTracking(dt: TimeInterval) {
@@ -2100,9 +2142,11 @@ public final class GameScene: SKScene {
         currentCameraY += (targetY - currentCameraY) * yBlend
 
         // Subtle speed-based zoom out (1.00 -> 1.06), wider aerial framing while flying, + crisp dash zoom punch.
-        let speedNorm = max(0, min(1, (controller.velocity.x - 160) / (GameConfig.maxVelocityX - 160)))
-        let flightZoom: CGFloat = controller.isFlying ? 0.09 : 0.0
-        let targetZoom: CGFloat = 1.0 + speedNorm * 0.06 + flightZoom + dashZoomPunch
+        let targetZoom = ViewportCamera.targetZoom(
+            velocityX: controller.velocity.x,
+            isFlying: controller.isFlying,
+            dashZoomPunch: dashZoomPunch
+        )
         let zoomBlend = min(1.0, CGFloat(dt) * (controller.isFlying ? 4.5 : 6.5))
         currentZoom += (targetZoom - currentZoom) * zoomBlend
     }
@@ -2130,6 +2174,24 @@ public final class GameScene: SKScene {
         }
         cameraNode.position = CGPoint(x: currentCameraX + shakeX, y: currentCameraY + shakeY)
         cameraNode.setScale(currentZoom)
+    }
+
+    /// Keeps night spotlight and hit-flash covering the live camera, with the
+    /// authored spotlight hole tracking the runner in camera space.
+    private func refreshCameraOverlays() {
+        flashOverlay.size = ViewportCamera.fullScreenOverlaySize(viewportSize: viewportSize, baseScale: 1.4)
+
+        let focusWorld: CGPoint
+        if playerNode.isHidden {
+            let menuFocusX = currentCameraX - viewportSize.width * 0.5 + safeLeftWorldInset + ViewportCamera.runnerLeadingMargin
+            focusWorld = CGPoint(x: menuFocusX, y: currentCameraY - 12)
+        } else {
+            focusWorld = playerNode.position
+        }
+        let focus = ViewportCamera.pointInCameraSpace(world: focusWorld, cameraPosition: cameraNode.position)
+        let layout = ViewportCamera.spotlightLayout(viewportSize: viewportSize, focusInCamera: focus)
+        spotlightOverlay.size = layout.size
+        spotlightOverlay.position = layout.position
     }
 
     private func quake(_ intensity: CGFloat) {

@@ -154,6 +154,7 @@ public final class GameScene: SKScene {
     /// Endless-mode boss return-to-sender parry for the encounter in flight.
     private let bossParry = BossParryEncounter()
     private var lastTrainTicketNodes: [SKSpriteNode] = []
+    private let officeMeeting = OfficeMeeting()
     /// Optional rooftop pigeon reward arcs; endless runs only.
     private let rooftopPigeonGuide = RooftopPigeonGuide()
     private var lastDistanceMeters = 0
@@ -426,6 +427,7 @@ public final class GameScene: SKScene {
         removeLastTrainTickets()
         bossParry.reset()
         clearCraneRails()
+        officeMeeting.reset()
         rooftopPigeonGuide.clear()
         canopyBounce.removeAll()
         controller.setCanopyPads([])
@@ -651,6 +653,7 @@ public final class GameScene: SKScene {
         lastTrainEvent.reset()
         bossParry.reset()
         clearCraneRails()
+        officeMeeting.reset()
         rooftopPigeonGuide.clear()
         // The previous level's canopy nodes leave with the level reset below;
         // drop the bookkeeping now so nothing stale stays armed.
@@ -1018,10 +1021,10 @@ public final class GameScene: SKScene {
             updateFlightPickups(dt: dt, previous: previousHitbox)
             let wasOnTrain = trainActive
             updateLastTrainEvent(dt: dt, previous: previousHitbox)
-            // Decide canopies first. Pigeons can use any remaining safe roof, including
-            // roofs with decorative doves. Keep the ticket payout frame clear too.
+            // Canopies reserve roofs first, then the meeting and finally pigeon arcs.
             let ticketsOwnFrame = wasOnTrain || trainActive
             updateCanopyBounce(suspended: ticketsOwnFrame, previous: previousHitbox)
+            updateOfficeMeeting(previous: previousHitbox, trainBusy: ticketsOwnFrame)
             if ticketsOwnFrame {
                 rooftopPigeonGuide.dismiss()
             } else {
@@ -1362,6 +1365,7 @@ public final class GameScene: SKScene {
                 lastTrainEvent.cancel()
                 removeLastTrainTickets()
                 updateCraneRails()
+                officeMeeting.finish()
                 rooftopPigeonGuide.dismiss()
                 canopyBounce.removeAll()
                 controller.setCanopyPads([])
@@ -1918,6 +1922,31 @@ public final class GameScene: SKScene {
         flightPickupNodes = remaining
     }
 
+    private func updateOfficeMeeting(previous: CGRect, trainBusy: Bool) {
+        guard !hud.runMode.isDaily, !controller.isDead, !officeMeeting.finished else { return }
+        if trainBusy || controller.isFlying || levelBuilder.activeBossState != nil {
+            if officeMeeting.invitation != nil { officeMeeting.finish() }
+            return
+        }
+        if hud.coachCue == nil && hud.districtBanner == nil {
+            var reserved = Set(canopyBounce.active.keys)
+            if let flock = rooftopPigeonGuide.activeChunkIndex { reserved.insert(flock) }
+            officeMeeting.plan(chunks: levelBuilder.chunks, edge: rewardRightEdge,
+                               startX: controller.startX, nextBossX: levelBuilder.nextBossWorldX,
+                               reserved: reserved)
+        }
+        switch officeMeeting.advance(previous: previous, player: controller.hitbox,
+                                     grounded: controller.isOnFloor, sliding: controller.isSliding) {
+        case .declined: hud.triggerCallout(OfficeMeetingCopy.declined, kind: .perfect)
+        case .skipped: hud.triggerCallout(OfficeMeetingCopy.skipped, kind: .warning)
+        case .paid:
+            awardBonus(OfficeMeeting.bonus)
+            audio.playPerfect()
+        case .expired: hud.triggerCallout(OfficeMeetingCopy.expired, kind: .warning)
+        case nil: break
+        }
+    }
+
     // MARK: - Rooftop pigeon reward arcs (optional, endless only)
 
     private func updateRooftopPigeonGuide(dt: TimeInterval, cameraLeftX: CGFloat, previous: CGRect) {
@@ -1936,7 +1965,8 @@ public final class GameScene: SKScene {
         )
         frame.cameraRightX = rewardRightEdge
         frame.previousPlayerRect = previous
-        for event in rooftopPigeonGuide.update(frame, reservedRoofs: Set(canopyBounce.active.keys)) {
+        let reserved = Set(canopyBounce.active.keys).union(officeMeeting.reservedRoofs)
+        for event in rooftopPigeonGuide.update(frame, reservedRoofs: reserved) {
             switch event {
             case .flockAppeared:
                 break

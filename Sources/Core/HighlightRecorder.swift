@@ -135,6 +135,8 @@ public final class HighlightRecorder: NSObject, @unchecked Sendable {
     // MARK: State (main thread)
 
     private let writerQueue = DispatchQueue(label: "net.hyperpurity.offtheclock.highlight-writer", qos: .utility)
+    /// Pixel readback happens here so a capture never waits on the main thread.
+    private let captureQueue = DispatchQueue(label: "net.hyperpurity.offtheclock.highlight-capture", qos: .userInitiated)
     private var isCapturing = false
     private var isPausedCapture = false
     private var outputURL: URL?
@@ -299,18 +301,57 @@ public final class HighlightRecorder: NSObject, @unchecked Sendable {
             return
         }
 
-        // Timestamp at the draw, which is what the frame shows.
+        // Timestamp when the frame is grabbed, which is what the clip shows.
         let host = CACurrentMediaTime()
-        // Copy the pixels now: the renderer's image can share storage that the next draw overwrites,
-        // and the encoder reads this frame later on the writer queue.
-        let drawStart = CACurrentMediaTime()
-        guard let image = Self.draw(window: window, spriteView: captureView, pixelSize: frameSize, includeOverlays: capturesResultCard)?.copy() else { return }
+        let drawStart = host
+        let size = frameSize
+
+        // The result card is SwiftUI, so that short tail still has to read the window
+        // on the main thread. Gameplay only asks SpriteKit for a snapshot texture here;
+        // turning that texture into pixels happens off the main thread.
+        if capturesResultCard || captureView?.scene == nil {
+            guard let image = Self.draw(window: window, spriteView: captureView, pixelSize: size, includeOverlays: capturesResultCard)?.copy() else { return }
+            let drawMs = (CACurrentMediaTime() - drawStart) * 1000
+            noteCaptureCost(drawMs, link: link)
+            finishCapture(image: image, host: host, size: size)
+            return
+        }
+
+        guard let scene = captureView?.scene,
+              let texture = captureView?.texture(from: scene) else { return }
         let drawMs = (CACurrentMediaTime() - drawStart) * 1000
         #if DEBUG
         if drawMs > 6 {
-            Self.perfLog.notice("[CAPTURE] draw=\(drawMs, format: .fixed(precision: 1))ms tex=\(Self.lastTextureMs, format: .fixed(precision: 1)) overlay=\(Self.lastOverlayMs, format: .fixed(precision: 1))")
+            Self.perfLog.notice("[CAPTURE] main=\(drawMs, format: .fixed(precision: 1))ms snapshot")
         }
         #endif
+        noteCaptureCost(drawMs, link: link)
+
+        clockLock.lock()
+        if firstFrameHostTime == nil { firstFrameHostTime = host }
+        clockLock.unlock()
+        guard let seconds = mapToClock(host) else { return }
+
+        busyLock.lock(); encoderBusy = true; busyLock.unlock()
+        captureQueue.async { [weak self] in
+            // cgImage() waits for the GPU. Doing that here keeps the wait off gameplay.
+            let readStart = CACurrentMediaTime()
+            let image = texture.cgImage()
+            #if DEBUG
+            let readMs = (CACurrentMediaTime() - readStart) * 1000
+            if readMs > 6 {
+                Self.perfLog.notice("[CAPTURE] readback=\(readMs, format: .fixed(precision: 1))ms size=\(image.width)x\(image.height)")
+            }
+            #endif
+            self?.writerQueue.async {
+                self?.writeVideo(image: image, seconds: seconds, size: size)
+                guard let self else { return }
+                self.busyLock.lock(); self.encoderBusy = false; self.busyLock.unlock()
+            }
+        }
+    }
+
+    private func noteCaptureCost(_ drawMs: Double, link: CADisplayLink) {
         consecutiveSlowCaptures = drawMs > Self.captureBudgetMs ? consecutiveSlowCaptures + 1 : 0
         if consecutiveSlowCaptures >= 3, captureFrameRate > Self.reducedFrameRate {
             // Keep the clip. Capturing less often costs the game less than throwing the run away.
@@ -322,14 +363,15 @@ public final class HighlightRecorder: NSObject, @unchecked Sendable {
                 preferred: Float(Self.reducedFrameRate)
             )
         }
+    }
 
+    private func finishCapture(image: CGImage, host: TimeInterval, size: CGSize) {
         clockLock.lock()
         if firstFrameHostTime == nil { firstFrameHostTime = host }
         clockLock.unlock()
         guard let seconds = mapToClock(host) else { return }
 
         busyLock.lock(); encoderBusy = true; busyLock.unlock()
-        let size = frameSize
         writerQueue.async { [weak self] in
             self?.writeVideo(image: image, seconds: seconds, size: size)
             guard let self else { return }

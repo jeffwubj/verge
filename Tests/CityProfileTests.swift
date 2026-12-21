@@ -42,7 +42,7 @@ final class CityProfileTests: XCTestCase {
     }
 
     func testCityMetadataAndRecommendedThemes() {
-        let expectedArtPacks: Set<GameCity> = [.beijing, .newYork, .bangkok]
+        let expectedFreeSamples: Set<GameCity> = [.beijing, .newYork, .bangkok]
         let expectedLevels: [GameCity: Int] = [
             .beijing: 1, .newYork: 1, .bangkok: 1,
             .shanghai: 2, .london: 2,
@@ -67,11 +67,11 @@ final class CityProfileTests: XCTestCase {
         ]
 
         for city in GameCity.allCases {
-            XCTAssertEqual(city.hasCustomArtPack, expectedArtPacks.contains(city), "\(city)")
+            XCTAssertTrue(city.hasCustomArtPack, "\(city) should have a custom art pack")
             XCTAssertEqual(city.requiredLevel, expectedLevels[city], "\(city)")
             XCTAssertEqual(city.recommendedTheme, expectedThemes[city], "\(city)")
             XCTAssertEqual(city.profile.shortCode, expectedCodes[city], "\(city)")
-            if expectedArtPacks.contains(city) {
+            if expectedFreeSamples.contains(city) {
                 XCTAssertNil(city.iapProductID, "\(city) should be free sample")
             } else {
                 XCTAssertEqual(city.iapProductID, "net.hyperpurity.offtheclock.city.\(city.rawValue)")

@@ -94,14 +94,7 @@ public enum GameCity: String, CaseIterable, Identifiable, Sendable {
         }
     }
 
-    public var hasCustomArtPack: Bool {
-        switch self {
-        case .beijing, .newYork, .bangkok:
-            return true
-        case .shanghai, .losAngeles, .sanFrancisco, .london, .barcelona, .newDelhi:
-            return false
-        }
-    }
+    public var hasCustomArtPack: Bool { true }
 
     /// Progression metadata only; not enforced while all cities are unlocked for preview.
     public var requiredLevel: Int {

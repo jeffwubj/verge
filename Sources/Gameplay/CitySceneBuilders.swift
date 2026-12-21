@@ -1112,10 +1112,11 @@ public enum CitySceneBuilders {
         )
     }
 
-    // MARK: - 7. District Tint Accent (Fallback for Other Cities)
+    // MARK: - 7. District Tint Accent (City Architectural Facades)
 
-    /// Distinct architectural facade strips, city-colored cornice trim from
-    /// `city.profile.skyAccentHex`, and warm lit window grids so no city ever looks identical.
+    /// Distinct architectural facades, city-colored cornice trim from
+    /// `city.profile.skyAccentHex`, and tailored window/rooftop details so all
+    /// 6 district cities read immediately differently across every theme.
     public static func buildDistrictTintAccent(
         frame: CGRect,
         city: GameCity,
@@ -1130,9 +1131,10 @@ public enum CitySceneBuilders {
         let topY = frame.maxY
         let accentColor = hex(city.profile.skyAccentHex)
 
-        // Neutral textured architectural panel (harmonizes with theme tint).
+        // Base tiled architectural texture (harmonizes with theme tint).
+        let baseTexture: SKTexture = (city == .london) ? CityTextures.londonBrick : CityTextures.districtConcrete
         addTiledTexture(
-            CityTextures.districtConcrete,
+            baseTexture,
             in: frame,
             z: 0.0,
             theme: theme,
@@ -1140,58 +1142,395 @@ public enum CitySceneBuilders {
             tintable: &tintable
         )
 
-        // Vertical architectural accent strip pattern varied by city identity.
+        var customWindowsBuilt = false
+
+        // City-specific architectural facade, roofline props, and window treatment.
         switch city {
         case .shanghai:
-            // Sleek vertical glass curtain-wall fins.
-            var x = frame.minX + 18
-            while x < frame.maxX - 10 {
-                addColorRect(CGRect(x: x, y: frame.minY, width: 2.5, height: frame.height - 10), color: accentColor.withAlphaComponent(0.32), z: 0.4, to: root)
-                x += 28
+            // Sleek cyan/teal glass curtain wall with warm neon accent bands & rooftop spire fins.
+            addColorRect(
+                frame,
+                color: hex(0x0F2B3D, alpha: 0.72),
+                z: 0.2,
+                theme: theme,
+                tintFactor: 0.18,
+                to: root
+            )
+            // Subtle glossy diagonal-stepped glass sheen bands.
+            var sheenX = frame.minX + 14
+            while sheenX < frame.maxX - 18 {
+                addColorRect(
+                    CGRect(x: sheenX, y: frame.minY, width: 10, height: frame.height - 10),
+                    color: hex(0x66EEFF, alpha: 0.09),
+                    z: 0.25,
+                    to: root
+                )
+                sheenX += 56
             }
+            // Crisp cyan/teal vertical curtain-wall mullions.
+            var mx = frame.minX + 14
+            while mx < frame.maxX - 8 {
+                addColorRect(
+                    CGRect(x: mx, y: frame.minY, width: 2, height: frame.height - 10),
+                    color: hex(0x16D4EE, alpha: 0.42),
+                    z: 0.4,
+                    to: root
+                )
+                mx += 26
+            }
+            // Horizontal warm neon accent bands across spandrels.
+            let neonBands: [(CGFloat, UInt32)] = [(30, 0xFF8A3D), (76, 0xFF5FA2), (122, 0xFFD060)]
+            for (offset, neonHex) in neonBands {
+                let by = topY - offset
+                guard by > frame.minY + 10 else { continue }
+                let halo = addColorRect(
+                    CGRect(x: frame.minX, y: by - 2, width: frame.width, height: 6),
+                    color: hex(neonHex, alpha: 0.22),
+                    z: 0.45,
+                    to: root
+                )
+                let band = addColorRect(
+                    CGRect(x: frame.minX, y: by, width: frame.width, height: 2),
+                    color: hex(neonHex, alpha: 0.90),
+                    z: 0.5,
+                    to: root
+                )
+                let pulse = SKAction.sequence([
+                    SKAction.wait(forDuration: rng.double(in: 0.0...1.2)),
+                    SKAction.repeatForever(SKAction.sequence([
+                        SKAction.fadeAlpha(to: 0.55, duration: 0.85),
+                        SKAction.fadeAlpha(to: 1.0, duration: 0.85)
+                    ]))
+                ])
+                halo.run(pulse)
+                band.run(pulse)
+                decor.append(band)
+            }
+            // Rooftop metallic spire fins peeking behind topY.
+            let spires = buildShanghaiSpireFins(frame: frame, theme: theme, rng: &rng)
+            spires.zPosition = -0.6
+            root.addChild(spires)
+            decor.append(spires)
+
         case .london:
-            // Classic Portland stone vertical pilasters & dark mansard cap band.
-            addColorRect(CGRect(x: frame.minX, y: topY - 14, width: frame.width, height: 10), color: hex(0x2F3B4A, alpha: 0.65), z: 0.35, to: root)
-            var x = frame.minX + 12
-            while x < frame.maxX - 10 {
-                addColorRect(CGRect(x: x, y: frame.minY, width: 5, height: frame.height - 14), color: hex(0x9BA6B5, alpha: 0.25), z: 0.35, to: root)
-                x += 48
+            // Classic muted red brick facade (CityTextures.londonBrick) with slate mansard band,
+            // black wrought-iron window trim, Juliet balconies, and terracotta chimney pots.
+            customWindowsBuilt = true
+            let mansardColor = blendTint(hex(0x28303B), theme: theme, factor: 0.22)
+            let stoneColor = blendTint(hex(0xC9C1B2), theme: theme, factor: 0.20)
+            addColorRect(
+                CGRect(x: frame.minX, y: topY - 16, width: frame.width, height: 12),
+                color: mansardColor.withAlphaComponent(0.90),
+                z: 0.35,
+                to: root
+            )
+            // Pale Portland stone string courses between stories.
+            for courseOffset in [CGFloat(18), CGFloat(66), CGFloat(114)] {
+                let cy = topY - courseOffset
+                if cy > frame.minY + 6 {
+                    addColorRect(
+                        CGRect(x: frame.minX, y: cy, width: frame.width, height: 3),
+                        color: stoneColor.withAlphaComponent(0.75),
+                        z: 0.42,
+                        to: root
+                    )
+                }
             }
+            // Classic Georgian sash windows with black wrought-iron trim & Juliet balcony rails.
+            let winW: CGFloat = 18
+            let winH: CGFloat = 24
+            var wy = topY - 56
+            var rowIdx = 0
+            while wy > max(frame.minY + 12, topY - 150) {
+                var wx = frame.minX + 18
+                while wx + winW < frame.maxX - 14 {
+                    buildLondonIronWindow(
+                        rect: CGRect(x: wx, y: wy, width: winW, height: winH),
+                        lit: rng.bool(chance: 0.62),
+                        addBalcony: rowIdx == 0,
+                        stoneColor: stoneColor,
+                        to: root
+                    )
+                    wx += 38
+                }
+                wy -= 48
+                rowIdx += 1
+            }
+            // Brick chimney stacks with terracotta pots peeking behind topY.
+            let chimneys = buildLondonChimneys(frame: frame, theme: theme, rng: &rng)
+            chimneys.zPosition = -0.6
+            root.addChild(chimneys)
+            decor.append(chimneys)
+
         case .sanFrancisco:
-            // Pastel bay-window vertical projections.
-            var x = frame.minX + 16
-            while x + 28 < frame.maxX - 8 {
-                addColorRect(CGRect(x: x, y: frame.minY, width: 28, height: frame.height - 10), color: accentColor.withAlphaComponent(0.18), z: 0.3, to: root)
-                addColorRect(CGRect(x: x, y: topY - 16, width: 28, height: 3), color: hex(0xE8EEF2, alpha: 0.55), z: 0.5, to: root)
-                x += 44
+            // Pastel Victorian painted-ladies vertical siding strips (sage/slate/cream/dusty-rose)
+            // with ornate bay window trims.
+            customWindowsBuilt = true
+            let pastelPalette: [UInt32] = [0x8FB19D, 0x7A97B2, 0xEFE4CC, 0xC99094]
+            let trimWhite = blendTint(hex(0xF6F2E8), theme: theme, factor: 0.16)
+            let bayW: CGFloat = 46
+            var bx = frame.minX
+            var bayIdx = rng.int(in: 0..<pastelPalette.count)
+            while bx < frame.maxX - 1 {
+                let w = min(bayW, frame.maxX - bx)
+                let baseHex = pastelPalette[bayIdx % pastelPalette.count]
+                let sidingColor = blendTint(hex(baseHex), theme: theme, factor: 0.22)
+                addColorRect(
+                    CGRect(x: bx, y: frame.minY, width: w, height: frame.height - 9),
+                    color: sidingColor.withAlphaComponent(0.92),
+                    z: 0.25,
+                    to: root
+                )
+                // Crisp vertical corner pilaster separating adjoining townhouses.
+                addColorRect(
+                    CGRect(x: bx, y: frame.minY, width: 2.5, height: frame.height - 9),
+                    color: trimWhite,
+                    z: 0.4,
+                    to: root
+                )
+                // Subtle horizontal clapboard siding shadow lines.
+                var sy = topY - 22
+                while sy > max(frame.minY + 4, topY - 140) {
+                    addColorRect(
+                        CGRect(x: bx + 2.5, y: sy, width: max(0, w - 2.5), height: 1),
+                        color: hex(0x28323B, alpha: 0.14),
+                        z: 0.3,
+                        to: root
+                    )
+                    sy -= 7
+                }
+                // Cream dentil cornice strip under roofline.
+                addColorRect(
+                    CGRect(x: bx, y: topY - 14, width: w, height: 5),
+                    color: trimWhite,
+                    z: 0.5,
+                    to: root
+                )
+                var dx = bx + 4
+                while dx < bx + w - 4 {
+                    addColorRect(
+                        CGRect(x: dx, y: topY - 17, width: 2.5, height: 3),
+                        color: trimWhite,
+                        z: 0.52,
+                        to: root
+                    )
+                    dx += 7
+                }
+                // Ornate projecting bay window stack if bay is wide enough.
+                if w >= 30 {
+                    let bayWinW = min(28, w - 12)
+                    let bayWinX = bx + (w - bayWinW) * 0.5
+                    var wy = topY - 54
+                    while wy > max(frame.minY + 14, topY - 142) {
+                        buildSFBayWindow(
+                            rect: CGRect(x: bayWinX, y: wy, width: bayWinW, height: 24),
+                            lit: rng.bool(chance: 0.65),
+                            trimColor: trimWhite,
+                            to: root
+                        )
+                        wy -= 44
+                    }
+                    // Tiny Victorian decorative crest peeking above roofline.
+                    let crest = addColorRect(
+                        CGRect(x: bayWinX + 2, y: topY, width: bayWinW - 4, height: 5),
+                        color: trimWhite.withAlphaComponent(0.92),
+                        z: -0.55,
+                        to: root
+                    )
+                    decor.append(crest)
+                }
+                bx += w
+                bayIdx += 1
             }
+
         case .losAngeles:
-            // Horizontal Art Deco sunset ribs.
-            var y = topY - 22
-            while y > max(frame.minY, topY - 130) {
-                addColorRect(CGRect(x: frame.minX, y: y, width: frame.width, height: 3), color: accentColor.withAlphaComponent(0.28), z: 0.4, to: root)
-                y -= 28
+            // Sunlit stucco low-rise walls with retro strip signage & tiny swaying palm silhouettes.
+            addColorRect(
+                frame,
+                color: hex(0xE8D2B5, alpha: 0.80),
+                z: 0.2,
+                theme: theme,
+                tintFactor: 0.24,
+                to: root
+            )
+            // Mid-century horizontal sunset stripes along upper facade.
+            let stripes: [(CGFloat, CGFloat, UInt32)] = [
+                (14, 3.5, 0xFF7849),
+                (19, 2.5, 0xF7B84B),
+                (23, 2.0, 0x2EC4B6)
+            ]
+            for (offset, sh, sHex) in stripes {
+                let sy = topY - offset
+                if sy > frame.minY + 4 {
+                    addColorRect(
+                        CGRect(x: frame.minX, y: sy, width: frame.width, height: sh),
+                        color: hex(sHex),
+                        z: 0.42,
+                        theme: theme,
+                        tintFactor: 0.14,
+                        to: root
+                    )
+                }
             }
+            // Retro strip signage boards mounted along the low-rise storefront band.
+            let signPalette: [(UInt32, UInt32)] = [
+                (0x2EC4B6, 0xFFF2D6),
+                (0xFF5A5F, 0xFFE68A),
+                (0xF7B84B, 0x1E2A3A)
+            ]
+            var sx = frame.minX + 16
+            var signIdx = rng.int(in: 0..<signPalette.count)
+            let signY = topY - 46
+            if signY > frame.minY + 12 {
+                while sx + 48 < frame.maxX - 12 {
+                    let sw = min(rng.cgFloat(in: 54...76), frame.maxX - sx - 12)
+                    let (bgHex, fgHex) = signPalette[signIdx % signPalette.count]
+                    let sign = buildLARetroSign(
+                        rect: CGRect(x: sx, y: signY, width: sw, height: 15),
+                        bg: hex(bgHex),
+                        fg: hex(fgHex)
+                    )
+                    sign.zPosition = 0.9
+                    root.addChild(sign)
+                    decor.append(sign)
+                    sx += sw + rng.cgFloat(in: 24...42)
+                    signIdx += 1
+                }
+            }
+            // Tiny swaying palm silhouettes peeking behind the roofline.
+            var palmX = frame.minX + 32
+            while palmX < frame.maxX - 24 {
+                let palm = makeSwayingPalmSilhouette(
+                    base: CGPoint(x: palmX, y: topY - 2),
+                    height: rng.cgFloat(in: 30...42),
+                    lean: rng.cgFloat(in: -7...7),
+                    theme: theme,
+                    phase: rng.double(in: 0.0...1.6)
+                )
+                palm.zPosition = -0.65
+                root.addChild(palm)
+                decor.append(palm)
+                palmX += rng.cgFloat(in: 82...118)
+            }
+
         case .barcelona:
-            // Warm stepped ceramic-tile spandrel bands.
-            var x = frame.minX + 10
-            var idx = 0
-            while x + 16 < frame.maxX - 6 {
-                let bandColor = (idx % 2 == 0) ? accentColor.withAlphaComponent(0.32) : hex(0xE8C88A, alpha: 0.26)
-                addColorRect(CGRect(x: x, y: topY - 18, width: 14, height: 6), color: bandColor, z: 0.5, to: root)
-                x += 18
-                idx += 1
+            // Warm terracotta stucco walls with colorful mosaic tile cornice band & arched windows.
+            customWindowsBuilt = true
+            addColorRect(
+                frame,
+                color: hex(0xCC7B58, alpha: 0.78),
+                z: 0.2,
+                theme: theme,
+                tintFactor: 0.22,
+                to: root
+            )
+            // Warm sandstone floor divider course.
+            if topY - 68 > frame.minY + 6 {
+                addColorRect(
+                    CGRect(x: frame.minX, y: topY - 68, width: frame.width, height: 4),
+                    color: hex(0xE8D2B0, alpha: 0.72),
+                    z: 0.35,
+                    theme: theme,
+                    tintFactor: 0.18,
+                    to: root
+                )
             }
+            // Colorful trencadis mosaic tile cornice band.
+            let mosaicColors: [UInt32] = [0x2FD3B2, 0x2D6CC0, 0xF6BE35, 0xE85F47, 0xF5EFE0]
+            let bandY = topY - 19
+            addColorRect(
+                CGRect(x: frame.minX, y: bandY - 1, width: frame.width, height: 10),
+                color: hex(0x3D261C, alpha: 0.65),
+                z: 0.45,
+                to: root
+            )
+            var tx = frame.minX + 2
+            var tileIdx = rng.int(in: 0..<mosaicColors.count)
+            while tx + 6 < frame.maxX - 1 {
+                let topTile = hex(mosaicColors[tileIdx % mosaicColors.count])
+                let botTile = hex(mosaicColors[(tileIdx + 2) % mosaicColors.count])
+                addColorRect(CGRect(x: tx, y: bandY + 4, width: 6, height: 4), color: topTile, z: 0.5, theme: theme, tintFactor: 0.10, to: root)
+                addColorRect(CGRect(x: tx + 1, y: bandY, width: 5, height: 3.5), color: botTile, z: 0.5, theme: theme, tintFactor: 0.10, to: root)
+                tx += 8
+                tileIdx += 1
+            }
+            // Arched Mediterranean windows with cream voussoir trim & wrought-iron balconies.
+            let archW: CGFloat = 18
+            let archH: CGFloat = 24
+            var wy = topY - 56
+            while wy > max(frame.minY + 12, topY - 148) {
+                var wx = frame.minX + 18
+                while wx + archW < frame.maxX - 14 {
+                    buildBarcelonaArchedWindow(
+                        rect: CGRect(x: wx, y: wy, width: archW, height: archH),
+                        lit: rng.bool(chance: 0.66),
+                        theme: theme,
+                        to: root
+                    )
+                    wx += 38
+                }
+                wy -= 46
+            }
+
         case .newDelhi:
-            // Ochre parapet crenelation & warm recessed bands.
-            var x = frame.minX + 8
-            while x + 12 < frame.maxX - 8 {
-                addColorRect(CGRect(x: x, y: topY - 16, width: 10, height: 6), color: accentColor.withAlphaComponent(0.45), z: 0.5, to: root)
-                x += 22
+            // Warm sandstone walls with decorative scalloped cornice bands & festive triangular bunting flags!
+            customWindowsBuilt = true
+            addColorRect(
+                frame,
+                color: hex(0xD4905B, alpha: 0.80),
+                z: 0.2,
+                theme: theme,
+                tintFactor: 0.22,
+                to: root
+            )
+            // Carved red-sandstone belt courses.
+            let redSandstone = blendTint(hex(0xA34936), theme: theme, factor: 0.20)
+            let creamSandstone = blendTint(hex(0xF0CFA0), theme: theme, factor: 0.18)
+            for offset in [CGFloat(22), CGFloat(72), CGFloat(122)] {
+                let cy = topY - offset
+                if cy > frame.minY + 6 {
+                    addColorRect(CGRect(x: frame.minX, y: cy, width: frame.width, height: 4), color: redSandstone, z: 0.38, to: root)
+                    addColorRect(CGRect(x: frame.minX, y: cy + 4, width: frame.width, height: 1.5), color: creamSandstone, z: 0.4, to: root)
+                }
             }
-            if topY - 70 > frame.minY + 6 {
-                addColorRect(CGRect(x: frame.minX, y: topY - 70, width: frame.width, height: 5), color: accentColor.withAlphaComponent(0.28), z: 0.4, to: root)
+            // Decorative scalloped cornice band along topY - 18.
+            let scallopY = topY - 18
+            var scx = frame.minX + 2
+            while scx + 10 < frame.maxX - 1 {
+                addColorRect(CGRect(x: scx, y: scallopY + 4, width: 10, height: 5), color: creamSandstone, z: 0.48, to: root)
+                addColorRect(CGRect(x: scx + 1.5, y: scallopY + 1.5, width: 7, height: 3), color: redSandstone, z: 0.49, to: root)
+                addColorRect(CGRect(x: scx + 3.5, y: scallopY, width: 3, height: 2), color: hex(0xFFD060), z: 0.5, to: root)
+                scx += 12
             }
+            // Arched jharokha-style sandstone window frames.
+            let jw: CGFloat = 20
+            let jh: CGFloat = 24
+            var wy = topY - 58
+            while wy > max(frame.minY + 12, topY - 150) {
+                var wx = frame.minX + 18
+                while wx + jw < frame.maxX - 14 {
+                    buildDelhiJharokhaWindow(
+                        rect: CGRect(x: wx, y: wy, width: jw, height: jh),
+                        lit: rng.bool(chance: 0.70),
+                        trim: creamSandstone,
+                        archAccent: redSandstone,
+                        to: root
+                    )
+                    wx += 40
+                }
+                wy -= 48
+            }
+            // Festive triangular bunting flags strung along the roofline!
+            let bunting = buildFestiveBuntingFlags(
+                minX: frame.minX + 4,
+                maxX: frame.maxX - 4,
+                topY: topY - 4,
+                rng: &rng
+            )
+            bunting.zPosition = 1.45
+            root.addChild(bunting)
+            decor.append(bunting)
+
         case .beijing, .newYork, .bangkok:
             break
         }
@@ -1224,27 +1563,30 @@ public enum CitySceneBuilders {
             ex += 36
         }
 
-        // Crisp warm/cool lit window grid.
-        let winW: CGFloat = (city == .shanghai) ? 14 : 18
-        let winH: CGFloat = (city == .shanghai) ? 24 : 20
-        let stepX: CGFloat = (city == .shanghai) ? 26 : 36
-        let stepY: CGFloat = 38
-        var wy = topY - 26 - winH
-        while wy > max(frame.minY + 12, topY - 148) {
-            var wx = frame.minX + 18
-            while wx + winW < frame.maxX - 14 {
-                let lit = rng.bool(chance: 0.65)
-                addColorRect(CGRect(x: wx - 1, y: wy - 1, width: winW + 2, height: winH + 2), color: hex(0x161922, alpha: 0.78), z: 0.6, to: root)
-                let fill: UIColor = lit
-                    ? (city == .shanghai && rng.bool(chance: 0.35) ? accentColor.withAlphaComponent(0.82) : hex(0xFFD685, alpha: 0.88))
-                    : hex(0x232B3A, alpha: 0.9)
-                addColorRect(CGRect(x: wx, y: wy, width: winW, height: winH), color: fill, z: 0.7, to: root)
-                if lit {
-                    addColorRect(CGRect(x: wx, y: wy + winH * 0.5, width: winW, height: 1.5), color: hex(0x26201A, alpha: 0.55), z: 0.8, to: root)
+        // Default lit window grid for cities without custom window builders (.shanghai, .losAngeles).
+        if !customWindowsBuilt {
+            let winW: CGFloat = (city == .shanghai) ? 14 : 18
+            let winH: CGFloat = (city == .shanghai) ? 24 : 18
+            let stepX: CGFloat = (city == .shanghai) ? 26 : 36
+            let stepY: CGFloat = 38
+            let startOffset: CGFloat = (city == .losAngeles) ? 58 : 26
+            var wy = topY - startOffset - winH
+            while wy > max(frame.minY + 12, topY - 148) {
+                var wx = frame.minX + 18
+                while wx + winW < frame.maxX - 14 {
+                    let lit = rng.bool(chance: 0.65)
+                    addColorRect(CGRect(x: wx - 1, y: wy - 1, width: winW + 2, height: winH + 2), color: hex(0x161922, alpha: 0.78), z: 0.6, to: root)
+                    let fill: UIColor = lit
+                        ? (city == .shanghai && rng.bool(chance: 0.42) ? accentColor.withAlphaComponent(0.84) : hex(0xFFD685, alpha: 0.88))
+                        : (city == .shanghai ? hex(0x13384D, alpha: 0.92) : hex(0x232B3A, alpha: 0.9))
+                    addColorRect(CGRect(x: wx, y: wy, width: winW, height: winH), color: fill, z: 0.7, to: root)
+                    if lit {
+                        addColorRect(CGRect(x: wx, y: wy + winH * 0.5, width: winW, height: 1.5), color: hex(0x26201A, alpha: 0.55), z: 0.8, to: root)
+                    }
+                    wx += stepX
                 }
-                wx += stepX
+                wy -= stepY
             }
-            wy -= stepY
         }
 
         return BuiltChunkVisuals(
@@ -1254,6 +1596,268 @@ public enum CitySceneBuilders {
             decorNodes: decor,
             overheadBeamNodes: []
         )
+    }
+
+    // MARK: - District Facade Sub-Builders
+
+    private static func buildShanghaiSpireFins(
+        frame: CGRect,
+        theme: ThemePalette,
+        rng: inout LocalRNG
+    ) -> SKNode {
+        let node = SKNode()
+        let metal = blendTint(hex(0x3B586E), theme: theme, factor: 0.22)
+        let cyan = hex(0x00E5FF)
+        var fx = frame.minX + 36
+        while fx < frame.maxX - 28 {
+            let finH = rng.cgFloat(in: 18...32)
+            addColorRect(CGRect(x: fx - 6, y: frame.maxY, width: 12, height: finH * 0.45), color: metal, z: 0, to: node)
+            addColorRect(CGRect(x: fx - 3, y: frame.maxY + finH * 0.42, width: 6, height: finH * 0.36), color: metal, z: 0.02, to: node)
+            addColorRect(CGRect(x: fx - 1, y: frame.maxY + finH * 0.72, width: 2, height: finH * 0.34), color: cyan.withAlphaComponent(0.9), z: 0.05, to: node)
+            addColorRect(CGRect(x: fx - 2.5, y: frame.maxY + finH, width: 5, height: 3), color: cyan.withAlphaComponent(0.35), z: 0.04, to: node)
+            fx += rng.cgFloat(in: 84...120)
+        }
+        return node
+    }
+
+    private static func buildLondonIronWindow(
+        rect: CGRect,
+        lit: Bool,
+        addBalcony: Bool,
+        stoneColor: UIColor,
+        to parent: SKNode
+    ) {
+        let iron = hex(0x16181D)
+        let glass = lit ? hex(0xF8CC78, alpha: 0.90) : hex(0x232B38)
+        // Pale stone lintel & sill.
+        addColorRect(CGRect(x: rect.minX - 2, y: rect.maxY, width: rect.width + 4, height: 3.5), color: stoneColor, z: 0.65, to: parent)
+        addColorRect(CGRect(x: rect.minX - 2, y: rect.minY - 2.5, width: rect.width + 4, height: 2.5), color: stoneColor, z: 0.65, to: parent)
+        // Black wrought-iron outer frame & glazing bars.
+        addColorRect(rect.insetBy(dx: -1.5, dy: -1.5), color: iron, z: 0.58, to: parent)
+        addColorRect(rect, color: glass, z: 0.62, to: parent)
+        addColorRect(CGRect(x: rect.midX - 0.6, y: rect.minY, width: 1.2, height: rect.height), color: iron, z: 0.7, to: parent)
+        addColorRect(CGRect(x: rect.minX, y: rect.midY - 0.6, width: rect.width, height: 1.2), color: iron, z: 0.7, to: parent)
+        if addBalcony {
+            let railY = rect.minY
+            addColorRect(CGRect(x: rect.minX - 2.5, y: railY + 5.5, width: rect.width + 5, height: 1.2), color: iron, z: 0.8, to: parent)
+            var px = rect.minX - 2
+            while px <= rect.maxX + 2 {
+                addColorRect(CGRect(x: px, y: railY - 1, width: 1.0, height: 6.5), color: iron, z: 0.78, to: parent)
+                px += 4
+            }
+        }
+    }
+
+    private static func buildLondonChimneys(
+        frame: CGRect,
+        theme: ThemePalette,
+        rng: inout LocalRNG
+    ) -> SKNode {
+        let node = SKNode()
+        let brick = blendTint(hex(0x6E322C), theme: theme, factor: 0.24)
+        let cap = blendTint(hex(0x9E9588), theme: theme, factor: 0.20)
+        let pot = blendTint(hex(0xB8563E), theme: theme, factor: 0.18)
+        var cx = frame.minX + 34
+        while cx < frame.maxX - 30 {
+            let stackW: CGFloat = 20
+            let stackH: CGFloat = rng.cgFloat(in: 14...20)
+            addColorRect(CGRect(x: cx - stackW * 0.5, y: frame.maxY, width: stackW, height: stackH), color: brick, z: 0, to: node)
+            addColorRect(CGRect(x: cx - stackW * 0.5 - 1.5, y: frame.maxY + stackH - 2.5, width: stackW + 3, height: 2.5), color: cap, z: 0.05, to: node)
+            // Trio of terracotta chimney pots.
+            for offset in [CGFloat(-6), CGFloat(0), CGFloat(6)] {
+                addColorRect(CGRect(x: cx + offset - 2, y: frame.maxY + stackH, width: 4, height: 7), color: pot, z: 0.04, to: node)
+                addColorRect(CGRect(x: cx + offset - 2.5, y: frame.maxY + stackH + 5.5, width: 5, height: 1.5), color: hex(0x8C3D2B), z: 0.06, to: node)
+            }
+            cx += rng.cgFloat(in: 92...132)
+        }
+        return node
+    }
+
+    private static func buildSFBayWindow(
+        rect: CGRect,
+        lit: Bool,
+        trimColor: UIColor,
+        to parent: SKNode
+    ) {
+        let glass = lit ? hex(0xFBE09B, alpha: 0.90) : hex(0x273545)
+        // Projecting white wooden bay box & pediment cap.
+        addColorRect(rect.insetBy(dx: -3, dy: -2), color: trimColor, z: 0.55, to: parent)
+        addColorRect(CGRect(x: rect.minX - 4, y: rect.maxY + 1, width: rect.width + 8, height: 3), color: trimColor, z: 0.65, to: parent)
+        addColorRect(CGRect(x: rect.minX - 4, y: rect.minY - 3, width: rect.width + 8, height: 2.5), color: hex(0x363D45, alpha: 0.25), z: 0.52, to: parent)
+        // Three narrow angled Victorian window panes.
+        let gap: CGFloat = 2
+        let paneW = max(3, (rect.width - gap * 2) / 3)
+        for i in 0..<3 {
+            let px = rect.minX + CGFloat(i) * (paneW + gap)
+            addColorRect(CGRect(x: px, y: rect.minY, width: paneW, height: rect.height), color: glass, z: 0.68, to: parent)
+            addColorRect(CGRect(x: px, y: rect.midY, width: paneW, height: 1.2), color: trimColor, z: 0.72, to: parent)
+        }
+    }
+
+    private static func buildLARetroSign(
+        rect: CGRect,
+        bg: UIColor,
+        fg: UIColor
+    ) -> SKNode {
+        let node = SKNode()
+        addColorRect(rect.insetBy(dx: -1.5, dy: -1.5), color: hex(0x1E222A, alpha: 0.85), z: 0, to: node)
+        addColorRect(rect, color: bg, z: 0.05, to: node)
+        // Retro cream/neon starburst dot & stylized horizontal bar lettering.
+        addColorRect(CGRect(x: rect.minX + 3, y: rect.midY - 3, width: 5, height: 6), color: fg, z: 0.1, to: node)
+        var gx = rect.minX + 12
+        while gx + 4 < rect.maxX - 4 {
+            addColorRect(CGRect(x: gx, y: rect.midY - 2, width: 4, height: 4), color: fg, z: 0.1, to: node)
+            gx += 7
+        }
+        return node
+    }
+
+    private static func makeSwayingPalmSilhouette(
+        base: CGPoint,
+        height: CGFloat,
+        lean: CGFloat,
+        theme: ThemePalette,
+        phase: Double
+    ) -> SKNode {
+        let pivot = SKNode()
+        pivot.position = base
+        let palmColor = blendTint(hex(0x2B3942), theme: theme, factor: 0.25)
+
+        // Slender curved trunk built with CGMutablePath.
+        let trunkPath = CGMutablePath()
+        trunkPath.move(to: .zero)
+        trunkPath.addQuadCurve(to: CGPoint(x: lean, y: height), control: CGPoint(x: lean * 0.2, y: height * 0.55))
+        let trunk = SKShapeNode(path: trunkPath)
+        trunk.strokeColor = palmColor
+        trunk.lineWidth = 3.0
+        trunk.lineCap = .round
+        pivot.addChild(trunk)
+
+        // Drooping silhouette palm frond arcs.
+        let crown = CGPoint(x: lean, y: height)
+        let frondTargets: [CGPoint] = [
+            CGPoint(x: -14, y: -4), CGPoint(x: -11, y: 6), CGPoint(x: -4, y: 10),
+            CGPoint(x: 5, y: 10), CGPoint(x: 12, y: 5), CGPoint(x: 15, y: -3)
+        ]
+        for offset in frondTargets {
+            let fPath = CGMutablePath()
+            fPath.move(to: crown)
+            fPath.addQuadCurve(
+                to: CGPoint(x: crown.x + offset.x, y: crown.y + offset.y),
+                control: CGPoint(x: crown.x + offset.x * 0.55, y: crown.y + max(5, offset.y + 7))
+            )
+            let frond = SKShapeNode(path: fPath)
+            frond.strokeColor = palmColor
+            frond.lineWidth = 2.6
+            frond.lineCap = .round
+            pivot.addChild(frond)
+        }
+
+        let sway = SKAction.sequence([
+            SKAction.wait(forDuration: phase),
+            SKAction.repeatForever(SKAction.sequence([
+                SKAction.rotate(toAngle: 0.04, duration: 2.0),
+                SKAction.rotate(toAngle: -0.04, duration: 2.0)
+            ]))
+        ])
+        pivot.run(sway)
+        return pivot
+    }
+
+    private static func buildBarcelonaArchedWindow(
+        rect: CGRect,
+        lit: Bool,
+        theme: ThemePalette,
+        to parent: SKNode
+    ) {
+        let trim = blendTint(hex(0xF5E7CE), theme: theme, factor: 0.16)
+        let glass = lit ? hex(0xFFE08C, alpha: 0.90) : hex(0x28364A)
+        let iron = hex(0x1E1A18)
+        let bodyH = rect.height - 5
+        // Cream stone outer arch frame (stepped pixel crown).
+        addColorRect(CGRect(x: rect.minX - 2, y: rect.minY - 1, width: rect.width + 4, height: bodyH + 3), color: trim, z: 0.58, to: parent)
+        addColorRect(CGRect(x: rect.minX, y: rect.minY + bodyH + 2, width: rect.width, height: 3), color: trim, z: 0.58, to: parent)
+        addColorRect(CGRect(x: rect.minX + 3, y: rect.minY + bodyH + 5, width: rect.width - 6, height: 2), color: trim, z: 0.58, to: parent)
+        // Recessed arched glass.
+        addColorRect(CGRect(x: rect.minX, y: rect.minY, width: rect.width, height: bodyH), color: glass, z: 0.64, to: parent)
+        addColorRect(CGRect(x: rect.minX + 2, y: rect.minY + bodyH, width: rect.width - 4, height: 3), color: glass, z: 0.64, to: parent)
+        addColorRect(CGRect(x: rect.minX + 5, y: rect.minY + bodyH + 3, width: rect.width - 10, height: 1.5), color: glass, z: 0.64, to: parent)
+        // Delicate iron balcony sill bar.
+        addColorRect(CGRect(x: rect.minX - 2, y: rect.minY + 4, width: rect.width + 4, height: 1.2), color: iron, z: 0.72, to: parent)
+        addColorRect(CGRect(x: rect.minX - 2, y: rect.minY - 1, width: rect.width + 4, height: 1.5), color: iron, z: 0.72, to: parent)
+    }
+
+    private static func buildDelhiJharokhaWindow(
+        rect: CGRect,
+        lit: Bool,
+        trim: UIColor,
+        archAccent: UIColor,
+        to parent: SKNode
+    ) {
+        let glass = lit ? hex(0xFFCA66, alpha: 0.90) : hex(0x3B2320)
+        let bodyH = rect.height - 6
+        // Carved sandstone canopy & stepped scalloped arch surround.
+        addColorRect(CGRect(x: rect.minX - 2.5, y: rect.minY - 2, width: rect.width + 5, height: bodyH + 4), color: trim, z: 0.56, to: parent)
+        addColorRect(CGRect(x: rect.minX - 3, y: rect.maxY, width: rect.width + 6, height: 3), color: archAccent, z: 0.62, to: parent)
+        addColorRect(CGRect(x: rect.minX - 1, y: rect.maxY + 3, width: rect.width + 2, height: 2), color: trim, z: 0.62, to: parent)
+        // Recessed arched opening.
+        addColorRect(CGRect(x: rect.minX, y: rect.minY, width: rect.width, height: bodyH), color: glass, z: 0.66, to: parent)
+        addColorRect(CGRect(x: rect.minX + 3, y: rect.minY + bodyH, width: rect.width - 6, height: 3), color: glass, z: 0.66, to: parent)
+        addColorRect(CGRect(x: rect.minX + 6, y: rect.minY + bodyH + 3, width: rect.width - 12, height: 2), color: glass, z: 0.66, to: parent)
+        // Subtle lattice mullion cross.
+        addColorRect(CGRect(x: rect.midX - 0.6, y: rect.minY, width: 1.2, height: bodyH), color: archAccent.withAlphaComponent(0.65), z: 0.72, to: parent)
+        addColorRect(CGRect(x: rect.minX, y: rect.minY + bodyH * 0.45, width: rect.width, height: 1.2), color: archAccent.withAlphaComponent(0.65), z: 0.72, to: parent)
+    }
+
+    private static func buildFestiveBuntingFlags(
+        minX: CGFloat,
+        maxX: CGFloat,
+        topY: CGFloat,
+        rng: inout LocalRNG
+    ) -> SKNode {
+        let node = SKNode()
+        let flagColors: [UInt32] = [0xFFA822, 0xFF6B2B, 0xE83E8C, 0x1FB66F, 0x1CA9B8]
+        let span: CGFloat = 56
+        var sx = minX
+        var colorIdx = rng.int(in: 0..<flagColors.count)
+        while sx < maxX - 8 {
+            let ex = min(maxX, sx + span)
+            let midX = (sx + ex) * 0.5
+            let sag: CGFloat = 10
+            let cordPath = CGMutablePath()
+            cordPath.move(to: CGPoint(x: sx, y: topY))
+            cordPath.addQuadCurve(to: CGPoint(x: ex, y: topY), control: CGPoint(x: midX, y: topY - sag))
+            let cord = SKShapeNode(path: cordPath)
+            cord.strokeColor = hex(0x3B2318, alpha: 0.85)
+            cord.lineWidth = 1.0
+            node.addChild(cord)
+
+            let steps = 5
+            for i in 0..<steps {
+                let t0 = CGFloat(i) / CGFloat(steps)
+                let t1 = CGFloat(i + 1) / CGFloat(steps)
+                let x0 = (1 - t0) * (1 - t0) * sx + 2 * (1 - t0) * t0 * midX + t0 * t0 * ex
+                let y0 = (1 - t0) * (1 - t0) * topY + 2 * (1 - t0) * t0 * (topY - sag) + t0 * t0 * topY
+                let x1 = (1 - t1) * (1 - t1) * sx + 2 * (1 - t1) * t1 * midX + t1 * t1 * ex
+                let y1 = (1 - t1) * (1 - t1) * topY + 2 * (1 - t1) * t1 * (topY - sag) + t1 * t1 * topY
+                let tipX = (x0 + x1) * 0.5
+                let tipY = (y0 + y1) * 0.5 - 9
+
+                let tri = CGMutablePath()
+                tri.move(to: CGPoint(x: x0 + 0.5, y: y0))
+                tri.addLine(to: CGPoint(x: x1 - 0.5, y: y1))
+                tri.addLine(to: CGPoint(x: tipX, y: tipY))
+                tri.closeSubpath()
+                let flag = SKShapeNode(path: tri)
+                flag.fillColor = hex(flagColors[colorIdx % flagColors.count])
+                flag.strokeColor = .clear
+                flag.zPosition = 0.05
+                node.addChild(flag)
+                colorIdx += 1
+            }
+            sx = ex
+        }
+        return node
     }
 
     // MARK: - Hutong Sub-Builders
@@ -1373,6 +1977,18 @@ public enum CitySceneBuilders {
         case beijingBus
         case beijingTaxi
         case deliveryVan
+        case londonDoubleDecker
+        case londonBlackCab
+        case shanghaiTaxi
+        case shanghaiBus
+        case sfCableCar
+        case sfSilverBlueEV
+        case laConvertible
+        case laStudioVan
+        case barcelonaCab
+        case barcelonaTram
+        case delhiAutoRickshaw
+        case delhiCityBus
     }
 
     private struct VehicleSpec {
@@ -1410,7 +2026,7 @@ public enum CitySceneBuilders {
             default:
                 return VehicleSpec(kind: kind, width: min(remaining, rng.cgFloat(in: 46...54)), topOffsetFromMaxY: -2)
             }
-        default:
+        case .beijing:
             let pool: [VehicleKind] = [.beijingBus, .beijingTaxi, .deliveryVan, .beijingTaxi]
             let kind = pool[(index + rng.int(in: 0..<2)) % pool.count]
             switch kind {
@@ -1420,6 +2036,60 @@ public enum CitySceneBuilders {
                 return VehicleSpec(kind: kind, width: min(remaining, rng.cgFloat(in: 54...64)), topOffsetFromMaxY: 0)
             default:
                 return VehicleSpec(kind: kind, width: min(remaining, rng.cgFloat(in: 44...52)), topOffsetFromMaxY: -2)
+            }
+        case .london:
+            let pool: [VehicleKind] = [.londonDoubleDecker, .londonBlackCab, .londonBlackCab, .londonDoubleDecker]
+            let kind = pool[(index + rng.int(in: 0..<2)) % pool.count]
+            switch kind {
+            case .londonDoubleDecker:
+                return VehicleSpec(kind: kind, width: min(remaining, rng.cgFloat(in: 72...88)), topOffsetFromMaxY: 2)
+            default:
+                return VehicleSpec(kind: kind, width: min(remaining, rng.cgFloat(in: 44...52)), topOffsetFromMaxY: -2)
+            }
+        case .shanghai:
+            let pool: [VehicleKind] = [.shanghaiTaxi, .shanghaiBus, .shanghaiTaxi, .shanghaiTaxi]
+            let kind = pool[(index + rng.int(in: 0..<2)) % pool.count]
+            switch kind {
+            case .shanghaiBus:
+                return VehicleSpec(kind: kind, width: min(remaining, rng.cgFloat(in: 70...86)), topOffsetFromMaxY: 0)
+            default:
+                return VehicleSpec(kind: kind, width: min(remaining, rng.cgFloat(in: 44...52)), topOffsetFromMaxY: -2)
+            }
+        case .sanFrancisco:
+            let pool: [VehicleKind] = [.sfCableCar, .sfSilverBlueEV, .sfSilverBlueEV, .sfCableCar]
+            let kind = pool[(index + rng.int(in: 0..<2)) % pool.count]
+            switch kind {
+            case .sfCableCar:
+                return VehicleSpec(kind: kind, width: min(remaining, rng.cgFloat(in: 62...76)), topOffsetFromMaxY: 1)
+            default:
+                return VehicleSpec(kind: kind, width: min(remaining, rng.cgFloat(in: 46...54)), topOffsetFromMaxY: -2)
+            }
+        case .losAngeles:
+            let pool: [VehicleKind] = [.laConvertible, .laStudioVan, .laConvertible, .laConvertible]
+            let kind = pool[(index + rng.int(in: 0..<2)) % pool.count]
+            switch kind {
+            case .laStudioVan:
+                return VehicleSpec(kind: kind, width: min(remaining, rng.cgFloat(in: 60...72)), topOffsetFromMaxY: 0)
+            default:
+                return VehicleSpec(kind: kind, width: min(remaining, rng.cgFloat(in: 48...56)), topOffsetFromMaxY: -2)
+            }
+        case .barcelona:
+            let pool: [VehicleKind] = [.barcelonaCab, .barcelonaTram, .barcelonaCab, .barcelonaCab]
+            let kind = pool[(index + rng.int(in: 0..<2)) % pool.count]
+            switch kind {
+            case .barcelonaTram:
+                return VehicleSpec(kind: kind, width: min(remaining, rng.cgFloat(in: 72...88)), topOffsetFromMaxY: 0)
+            default:
+                return VehicleSpec(kind: kind, width: min(remaining, rng.cgFloat(in: 44...52)), topOffsetFromMaxY: -2)
+            }
+        case .newDelhi:
+            let pool: [VehicleKind] = [.delhiAutoRickshaw, .delhiCityBus, .delhiAutoRickshaw, .delhiAutoRickshaw]
+            let kind = pool[(index + rng.int(in: 0..<2)) % pool.count]
+            switch kind {
+            case .delhiCityBus:
+                return VehicleSpec(kind: kind, width: min(remaining, rng.cgFloat(in: 70...86)), topOffsetFromMaxY: 0)
+            default:
+                return VehicleSpec(kind: kind, width: min(remaining, rng.cgFloat(in: 34...42)), topOffsetFromMaxY: -1)
             }
         }
     }
@@ -1558,6 +2228,190 @@ public enum CitySceneBuilders {
             addColorRect(bodyRect, color: white, z: 0.1, to: node)
             addColorRect(CGRect(x: x, y: bottomY + 7, width: w, height: 3), color: stripe, z: 0.14, to: node)
             addColorRect(CGRect(x: x + w - 13, y: bottomY + 12, width: 10, height: 6), color: darkGlass, z: 0.18, to: node)
+            addWheelPair(x: x, width: w, bottomY: bottomY, tire: tire, hub: hub, to: node)
+
+        case .londonDoubleDecker:
+            // Tall flat-roofed iconic crimson London double-decker bus with upper & lower window strips.
+            let red = blendTint(hex(0xC91C22), theme: theme, factor: 0.08)
+            let deepRed = blendTint(hex(0x981318), theme: theme, factor: 0.10)
+            let creamBelt = blendTint(hex(0xF5EFE2), theme: theme, factor: 0.10)
+            bodyRect = CGRect(x: x, y: bottomY + 3, width: w, height: h - 3)
+            addColorRect(bodyRect, color: red, z: 0.1, to: node)
+            // Lower skirt shadow + cream route-divider belt.
+            addColorRect(CGRect(x: x, y: bottomY + 3, width: w, height: 3), color: deepRed, z: 0.13, to: node)
+            addColorRect(CGRect(x: x, y: bottomY + 13, width: w, height: 1.5), color: creamBelt, z: 0.15, to: node)
+            // Flat roof cap highlight.
+            addColorRect(CGRect(x: x, y: topY - 1.5, width: w, height: 1.5), color: hex(0xE84449), z: 0.16, to: node)
+            // Lower & upper window strips.
+            addBusWindows(x: x, width: w, y: bottomY + 6.5, height: 5.5, color: darkGlass, to: node)
+            addBusWindows(x: x, width: w, y: bottomY + 16, height: 6.5, color: darkGlass, to: node)
+            // Glowing amber front route-number sign board.
+            addColorRect(CGRect(x: x + w - 10, y: bottomY + 12.5, width: 8, height: 2.5), color: hex(0xFFD966), z: 0.22, to: node)
+            addWheelPair(x: x, width: w, bottomY: bottomY, tire: tire, hub: hub, to: node)
+
+        case .londonBlackCab:
+            // Classic upright black London hackney carriage with chrome grille & glowing amber "TAXI" sign.
+            let black = blendTint(hex(0x1B1E24), theme: theme, factor: 0.12)
+            let roofEdge = hex(0x363C47)
+            bodyRect = CGRect(x: x, y: bottomY + 3, width: w, height: h - 11)
+            addColorRect(bodyRect, color: black, z: 0.1, to: node)
+            addColorRect(CGRect(x: x + w * 0.10, y: bodyRect.maxY, width: w * 0.66, height: 8), color: black, z: 0.15, to: node)
+            addColorRect(CGRect(x: x + w * 0.10, y: topY - 1.5, width: w * 0.66, height: 1.5), color: roofEdge, z: 0.17, to: node)
+            addColorRect(CGRect(x: x + w * 0.15, y: bodyRect.maxY + 1.5, width: w * 0.26, height: 5.5), color: hex(0x364152), z: 0.2, to: node)
+            addColorRect(CGRect(x: x + w * 0.45, y: bodyRect.maxY + 1.5, width: w * 0.26, height: 5.5), color: hex(0x364152), z: 0.2, to: node)
+            // Chrome bumper / sill strip.
+            addColorRect(CGRect(x: x + 2, y: bottomY + 4, width: w - 4, height: 1.2), color: hex(0xB8C0CC), z: 0.18, to: node)
+            // Warm glowing amber roof TAXI light near windshield.
+            addColorRect(CGRect(x: x + w * 0.62, y: topY - 1, width: 7, height: 2.5), color: hex(0xFFB338), z: 0.25, to: node)
+            addWheelPair(x: x, width: w, bottomY: bottomY, tire: tire, hub: hub, to: node)
+
+        case .shanghaiTaxi:
+            // Classic teal/blue & crisp white Shanghai taxi.
+            let teal = blendTint(hex(0x0FA6B8), theme: theme, factor: 0.10)
+            let white = blendTint(hex(0xF0F5F8), theme: theme, factor: 0.10)
+            bodyRect = CGRect(x: x, y: bottomY + 3, width: w, height: h - 10)
+            addColorRect(CGRect(x: x, y: bottomY + 3, width: w, height: (h - 10) * 0.56), color: teal, z: 0.1, to: node)
+            addColorRect(CGRect(x: x, y: bottomY + 3 + (h - 10) * 0.56, width: w, height: (h - 10) * 0.44), color: white, z: 0.12, to: node)
+            addColorRect(CGRect(x: x + w * 0.16, y: bodyRect.maxY, width: w * 0.62, height: 7), color: white, z: 0.15, to: node)
+            addColorRect(CGRect(x: x + w * 0.21, y: bodyRect.maxY + 1, width: w * 0.24, height: 5), color: darkGlass, z: 0.2, to: node)
+            addColorRect(CGRect(x: x + w * 0.49, y: bodyRect.maxY + 1, width: w * 0.24, height: 5), color: darkGlass, z: 0.2, to: node)
+            // Cyan illuminated roof light.
+            addColorRect(CGRect(x: x + w * 0.40, y: topY - 1, width: 8, height: 2.5), color: hex(0x4DF3FF), z: 0.25, to: node)
+            addWheelPair(x: x, width: w, bottomY: bottomY, tire: tire, hub: hub, to: node)
+
+        case .shanghaiBus:
+            // Sleek white modern Shanghai city bus with cyan/teal lower band & panoramic windows.
+            let white = blendTint(hex(0xF2F6FA), theme: theme, factor: 0.10)
+            let teal = blendTint(hex(0x168EB0), theme: theme, factor: 0.12)
+            bodyRect = CGRect(x: x, y: bottomY + 3, width: w, height: h - 3)
+            addColorRect(bodyRect, color: white, z: 0.1, to: node)
+            addColorRect(CGRect(x: x, y: bottomY + 3, width: w, height: 6), color: teal, z: 0.14, to: node)
+            addColorRect(CGRect(x: x, y: bottomY + 9, width: w, height: 1.5), color: hex(0x00D4FF), z: 0.15, to: node)
+            // Flush panoramic tinted window band.
+            addColorRect(CGRect(x: x + 3, y: bottomY + 12, width: w - 6, height: 7), color: darkGlass, z: 0.18, to: node)
+            addColorRect(CGRect(x: x + 5, y: bottomY + 17, width: w - 10, height: 1), color: hex(0x52B8D8, alpha: 0.45), z: 0.19, to: node)
+            // Rooftop electric battery / AC pod.
+            addColorRect(CGRect(x: x + w * 0.26, y: topY, width: w * 0.36, height: 2), color: hex(0xCFD8E2), z: 0.16, to: node)
+            addWheelPair(x: x, width: w, bottomY: bottomY, tire: tire, hub: hub, to: node)
+
+        case .sfCableCar:
+            // Iconic San Francisco red & cream cable-car silhouette.
+            let crimson = blendTint(hex(0xB82E2A), theme: theme, factor: 0.08)
+            let cream = blendTint(hex(0xF4EAD2), theme: theme, factor: 0.10)
+            let gold = blendTint(hex(0xD8A844), theme: theme, factor: 0.10)
+            let forest = blendTint(hex(0x234D38), theme: theme, factor: 0.12)
+            bodyRect = CGRect(x: x, y: bottomY + 3, width: w, height: h - 3)
+            // Wooden footboard + forest skirt + crimson body + cream upper deck.
+            addColorRect(CGRect(x: x + 2, y: bottomY + 3, width: w - 4, height: 3), color: forest, z: 0.11, to: node)
+            addColorRect(CGRect(x: x + 1, y: bottomY + 6, width: w - 2, height: 6), color: crimson, z: 0.12, to: node)
+            addColorRect(CGRect(x: x + 1, y: bottomY + 11.5, width: w - 2, height: 1.5), color: gold, z: 0.15, to: node)
+            addColorRect(CGRect(x: x + 2, y: bottomY + 13, width: w - 4, height: 7), color: cream, z: 0.13, to: node)
+            // Open-air window bays + warm interior cabin glow.
+            addBusWindows(x: x + 3, width: w - 6, y: bottomY + 13.5, height: 5.5, color: hex(0xF5CE7A, alpha: 0.72), to: node)
+            // Stepped clerestory roof cap.
+            addColorRect(CGRect(x: x - 1, y: topY - 4, width: w + 2, height: 2.5), color: cream, z: 0.18, to: node)
+            addColorRect(CGRect(x: x + 6, y: topY - 2, width: w - 12, height: 2.5), color: crimson, z: 0.19, to: node)
+            addWheelPair(x: x + 4, width: w - 8, bottomY: bottomY, tire: tire, hub: hex(0x6D7480), to: node)
+
+        case .sfSilverBlueEV:
+            // Clean silver & ice-blue modern Bay Area EV sedan/hatchback.
+            let silver = blendTint(hex(0xCFD8E3), theme: theme, factor: 0.10)
+            let blueTrim = blendTint(hex(0x4E94C4), theme: theme, factor: 0.10)
+            bodyRect = CGRect(x: x, y: bottomY + 3, width: w, height: h - 10)
+            addColorRect(bodyRect, color: silver, z: 0.1, to: node)
+            addColorRect(CGRect(x: x, y: bottomY + 3, width: w, height: 3), color: blueTrim, z: 0.14, to: node)
+            // Sleek panoramic dark-glass canopy roof.
+            addColorRect(CGRect(x: x + w * 0.18, y: bodyRect.maxY, width: w * 0.56, height: 6.5), color: darkGlass, z: 0.15, to: node)
+            addColorRect(CGRect(x: x + w * 0.22, y: topY - 1.5, width: w * 0.48, height: 1.5), color: silver, z: 0.17, to: node)
+            // Subtle LED cyan front accent bar.
+            addColorRect(CGRect(x: x + w - 8, y: bottomY + 8, width: 7, height: 1.5), color: hex(0x7FE8FF), z: 0.22, to: node)
+            addWheelPair(x: x, width: w, bottomY: bottomY, tire: tire, hub: hex(0xD8E0EA), to: node)
+
+        case .laConvertible:
+            // Sunburst coral/gold vintage open-top convertible with angled windshield & tailfin glint.
+            let isCoral = rng.bool(chance: 0.55)
+            let body = blendTint(isCoral ? hex(0xFF6B57) : hex(0xF5B638), theme: theme, factor: 0.08)
+            let trim = hex(0xF5EFE6)
+            bodyRect = CGRect(x: x, y: bottomY + 3, width: w, height: h - 12)
+            addColorRect(bodyRect, color: body, z: 0.1, to: node)
+            // Chrome beltline stripe & tiny rear tailfin.
+            addColorRect(CGRect(x: x, y: bodyRect.maxY - 2, width: w, height: 1.5), color: trim, z: 0.15, to: node)
+            addColorRect(CGRect(x: x, y: bodyRect.maxY, width: 6, height: 2.5), color: body, z: 0.14, to: node)
+            // Open cockpit seats & tiny passenger silhouette.
+            addColorRect(CGRect(x: x + w * 0.26, y: bodyRect.maxY, width: 4, height: 4), color: hex(0x3D2B24), z: 0.12, to: node)
+            addColorRect(CGRect(x: x + w * 0.44, y: bodyRect.maxY, width: 4, height: 5), color: hex(0x2D303A), z: 0.13, to: node)
+            // Swept low windshield.
+            addColorRect(CGRect(x: x + w * 0.58, y: bodyRect.maxY, width: 6, height: 6), color: hex(0x88D4F5, alpha: 0.85), z: 0.16, to: node)
+            addColorRect(CGRect(x: x + w * 0.62, y: bodyRect.maxY, width: 1.8, height: 6.5), color: trim, z: 0.18, to: node)
+            addWheelPair(x: x, width: w, bottomY: bottomY, tire: tire, hub: hex(0xF2F5F8), to: node)
+
+        case .laStudioVan:
+            // Dark charcoal/obsidian LA studio grip & production van with brushed silver trim & roof rack.
+            let darkBody = blendTint(hex(0x232730), theme: theme, factor: 0.12)
+            let stripe = blendTint(hex(0xFF7849), theme: theme, factor: 0.10)
+            bodyRect = CGRect(x: x, y: bottomY + 3, width: w, height: h - 3)
+            addColorRect(bodyRect, color: darkBody, z: 0.1, to: node)
+            addColorRect(CGRect(x: x + 4, y: bottomY + 9, width: w - 20, height: 3), color: stripe, z: 0.14, to: node)
+            addColorRect(CGRect(x: x + 4, y: bottomY + 13, width: w - 24, height: 1.5), color: hex(0xC8D0DC), z: 0.14, to: node)
+            addColorRect(CGRect(x: x + w - 13, y: bottomY + 12, width: 10, height: 6), color: hex(0x3E4C63), z: 0.18, to: node)
+            // Rooftop studio equipment rack rail.
+            addColorRect(CGRect(x: x + 6, y: topY, width: w - 22, height: 1.5), color: hex(0x8892A2), z: 0.17, to: node)
+            addWheelPair(x: x, width: w, bottomY: bottomY, tire: tire, hub: hub, to: node)
+
+        case .barcelonaCab:
+            // Iconic sunny yellow & jet-black Barcelona taxi.
+            let yellow = blendTint(hex(0xF8C81E), theme: theme, factor: 0.08)
+            let black = blendTint(hex(0x181B22), theme: theme, factor: 0.12)
+            bodyRect = CGRect(x: x, y: bottomY + 3, width: w, height: h - 10)
+            // Black lower body & front/rear fenders with vivid yellow doors.
+            addColorRect(bodyRect, color: black, z: 0.1, to: node)
+            addColorRect(CGRect(x: x + w * 0.22, y: bottomY + 4, width: w * 0.56, height: h - 12), color: yellow, z: 0.13, to: node)
+            addColorRect(CGRect(x: x + w * 0.16, y: bodyRect.maxY, width: w * 0.62, height: 7), color: black, z: 0.15, to: node)
+            addColorRect(CGRect(x: x + w * 0.21, y: bodyRect.maxY + 1, width: w * 0.24, height: 5), color: hex(0x303A4A), z: 0.2, to: node)
+            addColorRect(CGRect(x: x + w * 0.49, y: bodyRect.maxY + 1, width: w * 0.24, height: 5), color: hex(0x303A4A), z: 0.2, to: node)
+            // Iconic glowing green Barcelona free-taxi roof light.
+            addColorRect(CGRect(x: x + w * 0.41, y: topY - 1, width: 7, height: 2.5), color: hex(0x2EE88A), z: 0.25, to: node)
+            addWheelPair(x: x, width: w, bottomY: bottomY, tire: tire, hub: hub, to: node)
+
+        case .barcelonaTram:
+            // Sleek white & Mediterranean teal coastal tram.
+            let white = blendTint(hex(0xF4F7FA), theme: theme, factor: 0.10)
+            let teal = blendTint(hex(0x16B8A8), theme: theme, factor: 0.10)
+            bodyRect = CGRect(x: x, y: bottomY + 3, width: w, height: h - 3)
+            addColorRect(bodyRect, color: white, z: 0.1, to: node)
+            addColorRect(CGRect(x: x, y: bottomY + 3, width: w, height: 5.5), color: teal, z: 0.14, to: node)
+            addColorRect(CGRect(x: x, y: topY - 2.5, width: w, height: 2.5), color: teal, z: 0.15, to: node)
+            addBusWindows(x: x, width: w, y: bottomY + 11, height: 7.5, color: darkGlass, to: node)
+            // Articulated center bellows seam.
+            addColorRect(CGRect(x: x + w * 0.5 - 1.5, y: bottomY + 3, width: 3, height: h - 3), color: hex(0x3A424E), z: 0.2, to: node)
+            addWheelPair(x: x + 4, width: w - 8, bottomY: bottomY, tire: tire, hub: hex(0x9BA4B0), to: node)
+
+        case .delhiAutoRickshaw:
+            // Bright emerald green & vivid golden-yellow New Delhi auto-rickshaw.
+            let green = blendTint(hex(0x169C54), theme: theme, factor: 0.08)
+            let yellow = blendTint(hex(0xF7C927), theme: theme, factor: 0.08)
+            bodyRect = CGRect(x: x, y: bottomY + 3, width: w, height: h - 11)
+            addColorRect(bodyRect, color: green, z: 0.1, to: node)
+            // Vivid yellow curved hood band & upper canopy roof.
+            addColorRect(CGRect(x: x, y: bodyRect.maxY - 3, width: w, height: 3), color: yellow, z: 0.14, to: node)
+            addColorRect(CGRect(x: x + 3, y: bodyRect.maxY, width: 2, height: 7), color: hex(0x232830), z: 0.16, to: node)
+            addColorRect(CGRect(x: x + w - 6, y: bodyRect.maxY, width: 2, height: 7), color: hex(0x232830), z: 0.16, to: node)
+            addColorRect(CGRect(x: x + 1, y: bodyRect.maxY + 5, width: w - 2, height: 4), color: yellow, z: 0.2, to: node)
+            addColorRect(CGRect(x: x + 3, y: bodyRect.maxY + 7.5, width: w - 6, height: 1.5), color: green, z: 0.22, to: node)
+            addWheelPair(x: x, width: w, bottomY: bottomY, tire: tire, hub: hub, to: node)
+
+        case .delhiCityBus:
+            // Vibrant saffron orange & deep crimson red New Delhi city bus.
+            let saffron = blendTint(hex(0xFF8C24), theme: theme, factor: 0.08)
+            let crimson = blendTint(hex(0xC22E2A), theme: theme, factor: 0.10)
+            let cream = blendTint(hex(0xF6EAD4), theme: theme, factor: 0.10)
+            bodyRect = CGRect(x: x, y: bottomY + 3, width: w, height: h - 3)
+            addColorRect(bodyRect, color: saffron, z: 0.1, to: node)
+            addColorRect(CGRect(x: x, y: bottomY + 3, width: w, height: 7), color: crimson, z: 0.14, to: node)
+            addColorRect(CGRect(x: x, y: bottomY + 10, width: w, height: 1.5), color: cream, z: 0.15, to: node)
+            addBusWindows(x: x, width: w, y: bottomY + 12.5, height: 6.5, color: darkGlass, to: node)
+            // Subtle roof luggage rail.
+            addColorRect(CGRect(x: x + 6, y: topY, width: w - 12, height: 1.5), color: hex(0x463B36), z: 0.17, to: node)
             addWheelPair(x: x, width: w, bottomY: bottomY, tire: tire, hub: hub, to: node)
         }
 
@@ -2131,6 +2985,12 @@ private enum CityTextures {
     static let shophouseWall = makeConcreteSuperTile(base: 0x423E40, alt: 0x4B4648, speck: 0x575254, seam: 0x302C2E)
     static let steelFacade = makeSteelPanelSuperTile()
     static let districtConcrete = makeConcreteSuperTile(base: 0x5E6570, alt: 0x565D68, speck: 0x6E7682, seam: 0x434954)
+    static let londonBrick = makeBrickSuperTile(
+        base: 0x8C433B,
+        alt: 0x7E3A33,
+        mortar: 0x5B2E29,
+        speck: 0xA2564D
+    )
 
     private static func makeBrickSuperTile(base: UInt32, alt: UInt32, mortar: UInt32, speck: UInt32) -> SKTexture {
         let size = CGSize(width: 128, height: 128)

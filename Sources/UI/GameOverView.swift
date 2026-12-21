@@ -120,8 +120,8 @@ public struct GameOverView: View {
             )
             .scaleEffect(appeared ? 1.0 : 0.92)
             .opacity(appeared ? 1.0 : 0.0)
-            .padding(.horizontal, 20)
-            .padding(.vertical, 8)
+            .padding(.horizontal, 16)
+            .padding(.vertical, 10)
         }
         .sheet(item: $systemShare, onDismiss: { replayController.play() }) { item in
             ActivityShareSheet(items: item.activityItems)
@@ -140,8 +140,8 @@ public struct GameOverView: View {
         let sharp = stats.outfitStage <= 1
         return HStack(spacing: 6) {
             if hud.runMode.isDaily {
-                Text(L10n.dailyBadge)
-                    .font(.system(size: 10, weight: .black, design: .rounded))
+                    Text(L10n.dailyBadge)
+                    .font(.system(size: 11, weight: .black, design: .rounded))
                     .tracking(1.4)
                     .foregroundStyle(.white)
                     .padding(.horizontal, 9)
@@ -154,7 +154,7 @@ public struct GameOverView: View {
                     Image(systemName: "crown.fill")
                         .font(.system(size: 10, weight: .black))
                     Text(hud.runMode.isDaily ? L10n.dailyBest : L10n.newRecord)
-                        .font(.system(size: 10, weight: .black, design: .rounded))
+                        .font(.system(size: 11, weight: .black, design: .rounded))
                         .tracking(1.6)
                 }
                 .foregroundStyle(accentForeground)
@@ -173,7 +173,7 @@ public struct GameOverView: View {
                 Image(systemName: sharp ? "sparkles" : "person.fill")
                     .font(.system(size: 9, weight: .black))
                 Text(L10n.outfitRank(forStage: stats.outfitStage))
-                    .font(.system(size: 10.5, weight: .black, design: .rounded))
+                    .font(.system(size: 12, weight: .black, design: .rounded))
                     .lineLimit(1)
             }
             .foregroundStyle(sharp ? accentForeground : .white.opacity(0.86))
@@ -233,7 +233,7 @@ public struct GameOverView: View {
                     .contentTransition(.numericText(value: Double(stats.score)))
 
                 Text(L10n.payRemark(forSalary: stats.score))
-                    .font(.system(size: 10, weight: .semibold, design: .rounded))
+                    .font(.system(size: 11, weight: .semibold, design: .rounded))
                     .foregroundStyle(.white.opacity(0.72))
                     .lineLimit(2)
                     .minimumScaleFactor(0.8)
@@ -241,7 +241,7 @@ public struct GameOverView: View {
 
                 if bestSalary > 0 {
                     Text(L10n.bestSalaryLine(bestSalary, isRecord: stats.isNewRecord, isDaily: hud.runMode.isDaily))
-                        .font(.system(size: 9.5, weight: .bold, design: .rounded))
+                        .font(.system(size: 11, weight: .bold, design: .rounded))
                         .monospacedDigit()
                         .foregroundStyle(stats.isNewRecord ? palette.accentColor : .white.opacity(0.55))
                         .lineLimit(1)
@@ -265,18 +265,19 @@ public struct GameOverView: View {
     private var causeLine: some View {
         HStack(spacing: 6) {
             Text(stats.epitaph)
-                .font(.system(size: 11.5, weight: .heavy, design: .rounded))
-                .foregroundStyle(.white.opacity(0.9))
+                .font(.system(size: 12.5, weight: .heavy, design: .rounded))
+                .foregroundStyle(.white.opacity(0.92))
             if !stats.epitaphSub.isEmpty {
                 Text("·")
                     .foregroundStyle(.white.opacity(0.4))
                 Text(stats.epitaphSub)
-                    .font(.system(size: 10.5, weight: .medium, design: .rounded))
-                    .foregroundStyle(.white.opacity(0.62))
+                    .font(.system(size: 11.5, weight: .medium, design: .rounded))
+                    .foregroundStyle(.white.opacity(0.7))
             }
         }
-        .lineLimit(1)
-        .minimumScaleFactor(0.75)
+        .lineLimit(2)
+        .minimumScaleFactor(0.78)
+        .multilineTextAlignment(.center)
     }
 
     // MARK: - Small print
@@ -296,14 +297,15 @@ public struct GameOverView: View {
     private func minorStat(icon: String, label: String, value: String, tint: Color = .white) -> some View {
         HStack(spacing: 4) {
             Image(systemName: icon)
-                .font(.system(size: 8.5, weight: .black))
-                .foregroundStyle(tint.opacity(0.7))
+                .font(.system(size: 10, weight: .black))
+                .foregroundStyle(tint.opacity(0.75))
             Text(label)
-                .font(.system(size: 9.5, weight: .semibold, design: .rounded))
-                .foregroundStyle(.white.opacity(0.58))
+                .font(.system(size: 11, weight: .semibold, design: .rounded))
+                .foregroundStyle(.white.opacity(0.7))
                 .lineLimit(1)
+                .minimumScaleFactor(0.75)
             Text(value)
-                .font(.system(size: 11.5, weight: .black, design: .rounded))
+                .font(.system(size: 12.5, weight: .black, design: .rounded))
                 .monospacedDigit()
                 .foregroundStyle(tint.opacity(0.95))
         }
@@ -318,7 +320,7 @@ public struct GameOverView: View {
         HStack(spacing: 6) {
             GestureCueDot(kind: .swipeDown, tint: palette.accentColor, size: 18)
             Text(L10n.gameOverSlideTip)
-                .font(.system(size: 11, weight: .bold, design: .rounded))
+                .font(.system(size: 12, weight: .bold, design: .rounded))
                 .foregroundStyle(.white)
                 .lineLimit(1)
                 .minimumScaleFactor(0.8)
@@ -333,39 +335,71 @@ public struct GameOverView: View {
     /// Level progress and the three active missions on one quiet line.
     private var footerRow: some View {
         let store = hud.missions
-        return HStack(spacing: 8) {
-            Text("LV.\(store.level)")
-                .font(.system(size: 9.5, weight: .black, design: .rounded))
-                .foregroundStyle(palette.accentColor)
-            Text(L10n.jobTitle(forLevel: store.level))
-                .font(.system(size: 9, weight: .semibold, design: .rounded))
-                .foregroundStyle(.white.opacity(0.6))
-                .lineLimit(1)
-
-            ForEach(store.activeMissions.prefix(3)) { mission in
-                HStack(spacing: 4) {
-                    Image(systemName: mission.isCompleted ? "checkmark.circle.fill" : "circle.dashed")
-                        .font(.system(size: 8.5, weight: .bold))
-                        .foregroundStyle(mission.isCompleted ? Color.green : .white.opacity(0.45))
-                    Text(mission.shortTitle)
-                        .font(.system(size: 9, weight: .semibold, design: .rounded))
-                        .foregroundStyle(.white.opacity(0.7))
-                        .lineLimit(1)
-                        .minimumScaleFactor(0.8)
-                    Text("\(min(mission.current, mission.target))/\(mission.target)")
-                        .font(.system(size: 9, weight: .bold, design: .rounded))
-                        .monospacedDigit()
-                        .foregroundStyle(.white.opacity(0.5))
-                        .fixedSize()
-                }
-                .layoutPriority(1)
-            }
-
-            Spacer(minLength: 4)
+        return ViewThatFits(in: .horizontal) {
+            footerLine(store: store, showsJobTitle: true)
+                .fixedSize(horizontal: true, vertical: false)
+            footerLine(store: store, showsJobTitle: false)
+                .fixedSize(horizontal: true, vertical: false)
+            footerStacked(store: store)
         }
         .padding(.horizontal, 10)
-        .padding(.vertical, 4)
+        .padding(.vertical, 5)
+        .frame(maxWidth: .infinity, alignment: .leading)
         .background(RoundedRectangle(cornerRadius: 10, style: .continuous).fill(.white.opacity(0.05)))
+    }
+
+    private func footerLine(store: MissionStore, showsJobTitle: Bool) -> some View {
+        HStack(spacing: 8) {
+            footerLevel(store: store, showsJobTitle: showsJobTitle)
+            ForEach(store.activeMissions.prefix(3)) { mission in
+                footerMission(mission)
+            }
+        }
+    }
+
+    private func footerStacked(store: MissionStore) -> some View {
+        VStack(alignment: .leading, spacing: 4) {
+            footerLevel(store: store, showsJobTitle: true)
+            HStack(spacing: 8) {
+                ForEach(store.activeMissions.prefix(3)) { mission in
+                    footerMission(mission)
+                }
+            }
+        }
+    }
+
+    private func footerLevel(store: MissionStore, showsJobTitle: Bool) -> some View {
+        HStack(spacing: 6) {
+            Text("LV.\(store.level)")
+                .font(.system(size: 11, weight: .black, design: .rounded))
+                .foregroundStyle(palette.accentColor)
+                .fixedSize()
+            if showsJobTitle {
+                Text(L10n.jobTitle(forLevel: store.level))
+                    .font(.system(size: 11, weight: .semibold, design: .rounded))
+                    .foregroundStyle(.white.opacity(0.7))
+                    .lineLimit(1)
+                    .fixedSize()
+            }
+        }
+    }
+
+    private func footerMission(_ mission: MissionProgress) -> some View {
+        HStack(spacing: 4) {
+            Image(systemName: mission.isCompleted ? "checkmark.circle.fill" : "circle.dashed")
+                .font(.system(size: 10, weight: .bold))
+                .foregroundStyle(mission.isCompleted ? Color.green : .white.opacity(0.5))
+            Text(mission.shortTitle)
+                .font(.system(size: 11, weight: .semibold, design: .rounded))
+                .foregroundStyle(.white.opacity(0.78))
+                .lineLimit(1)
+                .minimumScaleFactor(0.8)
+            Text("\(min(mission.current, mission.target))/\(mission.target)")
+                .font(.system(size: 11, weight: .bold, design: .rounded))
+                .monospacedDigit()
+                .foregroundStyle(.white.opacity(0.62))
+                .fixedSize()
+        }
     }
 
     // MARK: - Highlight replay (centre stage)
@@ -403,10 +437,10 @@ public struct GameOverView: View {
                 Image(systemName: "sparkles.tv")
                     .font(.system(size: 9, weight: .black))
                 Text(L10n.highlightTitle)
-                    .font(.system(size: 10, weight: .black, design: .rounded))
+                    .font(.system(size: 11, weight: .black, design: .rounded))
                 if hud.highlightCard == .ready {
                     Text(L10n.highlightDuration(hud.highlightClipDuration))
-                        .font(.system(size: 9.5, weight: .bold, design: .rounded))
+                        .font(.system(size: 11, weight: .bold, design: .rounded))
                         .monospacedDigit()
                         .opacity(0.75)
                 }
@@ -420,8 +454,8 @@ public struct GameOverView: View {
         .overlay(alignment: .bottom) {
             if hud.highlightCard == .ready {
                 Text(highlightSaveMessage ?? L10n.highlightDeleteHint)
-                    .font(.system(size: 9.5, weight: .semibold, design: .rounded))
-                    .foregroundStyle(hud.highlightSaveState == .saved ? Color.green : .white.opacity(0.8))
+                    .font(.system(size: 11, weight: .semibold, design: .rounded))
+                    .foregroundStyle(hud.highlightSaveState == .saved ? Color.green : .white.opacity(0.84))
                     .lineLimit(1)
                     .padding(.horizontal, 8)
                     .padding(.vertical, 3)
@@ -448,7 +482,7 @@ public struct GameOverView: View {
                     .foregroundStyle(.white.opacity(0.55))
             }
             Text(text)
-                .font(.system(size: 11.5, weight: .semibold, design: .rounded))
+                .font(.system(size: 12.5, weight: .semibold, design: .rounded))
                 .foregroundStyle(.white.opacity(0.72))
                 .lineLimit(1)
                 .minimumScaleFactor(0.75)

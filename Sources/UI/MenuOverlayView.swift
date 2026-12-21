@@ -11,6 +11,7 @@ public struct MenuOverlayView: View {
     public let onToggleMute: () -> Void
 
     @State private var showDrawer = false
+    @State private var topBarWidth: CGFloat = 780
 
     public init(
         hud: HUDState,
@@ -53,13 +54,14 @@ public struct MenuOverlayView: View {
 
             VStack(spacing: 0) {
                 topBar
-                Spacer(minLength: 8)
+                Spacer(minLength: 6)
                 heroCenter
-                Spacer(minLength: 10)
+                Spacer(minLength: 8)
                 bottomDock
             }
-            .padding(.horizontal, 20)
-            .padding(.vertical, 10)
+            .padding(.horizontal, 16)
+            .padding(.top, 8)
+            .padding(.bottom, 12)
 
             if showDrawer {
                 drawerOverlay
@@ -72,22 +74,48 @@ public struct MenuOverlayView: View {
     // MARK: - Top Bar
 
     private var topBar: some View {
+        let compactTracks = topBarWidth < 900
+        let showsJobTitle = topBarWidth >= 780
+        let showsRecordLabel = topBarWidth >= 700
+        return topBarRow(
+            compactTracks: compactTracks,
+            showsJobTitle: showsJobTitle,
+            showsRecordLabel: showsRecordLabel
+        )
+        .background(
+            GeometryReader { geo in
+                Color.clear
+                    .onAppear { topBarWidth = geo.size.width }
+                    .onChange(of: geo.size.width) { _, width in
+                        topBarWidth = width
+                    }
+            }
+        )
+    }
+
+    private func topBarRow(compactTracks: Bool, showsJobTitle: Bool, showsRecordLabel: Bool) -> some View {
         HStack(alignment: .center, spacing: 8) {
             modeToggle
+                .fixedSize(horizontal: true, vertical: false)
 
             if (hud.runMode.isDaily ? hud.dailyBestDistance : hud.bestDistance) > 0 ||
                (hud.runMode.isDaily ? hud.dailyBestScore : hud.bestScore) > 0 {
-                bestRecordBadge
+                bestRecordBadge(showsLabel: showsRecordLabel)
+                    .fixedSize(horizontal: true, vertical: false)
             }
 
             Spacer(minLength: 6)
 
             HStack(spacing: 8) {
-                drawerButton
-                trackSelector
+                drawerButton(showsJobTitle: showsJobTitle)
+                    .fixedSize(horizontal: true, vertical: false)
+                    .layoutPriority(2)
+                trackSelector(compact: compactTracks)
+                    .fixedSize(horizontal: true, vertical: false)
                 highlightToggleButton
                 muteButton
             }
+            .layoutPriority(1)
         }
     }
 
@@ -113,10 +141,12 @@ public struct MenuOverlayView: View {
             }
         } label: {
             Text(title)
-                .font(.system(size: 11, weight: isActive ? .black : .semibold, design: .rounded))
-                .foregroundStyle(isActive ? accentForeground : .white.opacity(0.76))
+                .font(.system(size: 12, weight: isActive ? .black : .semibold, design: .rounded))
+                .foregroundStyle(isActive ? accentForeground : .white.opacity(0.80))
+                .lineLimit(1)
+                .minimumScaleFactor(0.8)
                 .padding(.horizontal, 10)
-                .padding(.vertical, 4)
+                .padding(.vertical, 6)
                 .background(
                     Capsule()
                         .fill(isActive ? palette.accentColor : Color.clear)
@@ -125,94 +155,103 @@ public struct MenuOverlayView: View {
         .buttonStyle(MenuSpringButtonStyle())
     }
 
-    private var drawerButton: some View {
+    private func drawerButton(showsJobTitle: Bool) -> some View {
         Button {
             showDrawer = true
         } label: {
             HStack(spacing: 5) {
                 Image(systemName: "sparkles")
-                    .font(.system(size: 10, weight: .bold))
+                    .font(.system(size: 11, weight: .bold))
                     .foregroundStyle(palette.accentColor)
                 Text("LV.\(hud.missions.level)")
-                    .font(.system(size: 11, weight: .black, design: .rounded))
+                    .font(.system(size: 12, weight: .black, design: .rounded))
                     .monospacedDigit()
                     .foregroundStyle(.white)
-                Text(L10n.jobTitle(forLevel: hud.missions.level))
-                    .font(.system(size: 9.5, weight: .semibold, design: .rounded))
-                    .foregroundStyle(.white.opacity(0.72))
                     .lineLimit(1)
+                    .fixedSize()
+                if showsJobTitle {
+                    Text(L10n.jobTitle(forLevel: hud.missions.level))
+                        .font(.system(size: 11, weight: .semibold, design: .rounded))
+                        .foregroundStyle(.white.opacity(0.78))
+                        .lineLimit(1)
+                }
             }
             .padding(.horizontal, 10)
-            .padding(.vertical, 7)
+            .padding(.vertical, 8)
             .background(capsuleSurface)
             .overlay(capsuleBorder(highlighted: false))
         }
         .buttonStyle(MenuSpringButtonStyle())
     }
 
-    private var bestRecordBadge: some View {
+    private func bestRecordBadge(showsLabel: Bool) -> some View {
         let dist = hud.runMode.isDaily ? hud.dailyBestDistance : hud.bestDistance
         let sc = hud.runMode.isDaily ? hud.dailyBestScore : hud.bestScore
         return HStack(spacing: 8) {
             Image(systemName: hud.runMode.isDaily ? "calendar" : "trophy.fill")
-                .font(.system(size: 10, weight: .bold))
+                .font(.system(size: 11, weight: .bold))
                 .foregroundStyle(palette.accentColor)
 
             if dist > 0 {
                 HStack(spacing: 2) {
                     Text("\(dist)")
-                        .font(.system(size: 12, weight: .bold, design: .rounded))
+                        .font(.system(size: 13, weight: .bold, design: .rounded))
                         .monospacedDigit()
                         .foregroundStyle(.white)
                     Text("m")
-                        .font(.system(size: 9.5, weight: .semibold, design: .rounded))
-                        .foregroundStyle(.white.opacity(0.72))
+                        .font(.system(size: 11, weight: .semibold, design: .rounded))
+                        .foregroundStyle(.white.opacity(0.78))
                 }
             }
 
             if dist > 0 && sc > 0 {
                 Rectangle()
                     .fill(.white.opacity(0.22))
-                    .frame(width: 1, height: 11)
+                    .frame(width: 1, height: 12)
             }
 
             if sc > 0 {
                 HStack(spacing: 3) {
-                    Text(hud.runMode.isDaily ? L10n.dailyBestLabel : L10n.bestLabel)
-                        .font(.system(size: 9.5, weight: .medium))
-                        .foregroundStyle(.white.opacity(0.68))
+                    if showsLabel {
+                        Text(hud.runMode.isDaily ? L10n.dailyBestLabel : L10n.bestLabel)
+                            .font(.system(size: 11, weight: .medium))
+                            .foregroundStyle(.white.opacity(0.74))
+                    }
                     Text(L10n.salaryText(sc))
-                        .font(.system(size: 12, weight: .bold, design: .rounded))
+                        .font(.system(size: 13, weight: .bold, design: .rounded))
                         .monospacedDigit()
                         .foregroundStyle(.white)
                 }
             }
         }
         .padding(.horizontal, 10)
-        .padding(.vertical, 6)
+        .padding(.vertical, 7)
         .background(capsuleSurface)
         .overlay(capsuleBorder(highlighted: false))
     }
 
-    private var trackSelector: some View {
+    private func trackSelector(compact: Bool) -> some View {
         HStack(spacing: 2) {
-            Image(systemName: "music.note")
-                .font(.system(size: 10, weight: .bold))
-                .foregroundStyle(palette.accentColor.opacity(0.9))
-                .padding(.leading, 6)
-                .padding(.trailing, 2)
+            if !compact {
+                Image(systemName: "music.note")
+                    .font(.system(size: 11, weight: .bold))
+                    .foregroundStyle(palette.accentColor.opacity(0.9))
+                    .padding(.leading, 6)
+                    .padding(.trailing, 2)
+            }
 
             ForEach(MusicTrack.allCases) { track in
                 let isSelected = hud.selectedTrack == track
                 Button {
                     onSelectTrack(track)
                 } label: {
-                    Text(track.menuLabel)
-                        .font(.system(size: 10, weight: isSelected ? .bold : .semibold, design: .rounded))
+                    Text(compact ? track.compactMenuLabel : track.menuLabel)
+                        .font(.system(size: 11, weight: isSelected ? .bold : .semibold, design: .rounded))
                         .lineLimit(1)
-                        .foregroundStyle(isSelected ? accentForeground : .white.opacity(0.82))
+                        .fixedSize(horizontal: true, vertical: false)
+                        .foregroundStyle(isSelected ? accentForeground : .white.opacity(0.86))
                         .padding(.horizontal, 8)
-                        .padding(.vertical, 5)
+                        .padding(.vertical, 6)
                         .background {
                             if isSelected {
                                 Capsule().fill(palette.accentColor)
@@ -234,9 +273,9 @@ public struct MenuOverlayView: View {
             hud.highlightRecordingEnabled.toggle()
         } label: {
             Image(systemName: enabled ? "video.fill" : "video.slash.fill")
-                .font(.system(size: 13, weight: .semibold))
+                .font(.system(size: 14, weight: .semibold))
                 .foregroundStyle(enabled ? .white : .white.opacity(0.55))
-                .frame(width: 32, height: 32)
+                .frame(width: LandscapeLayout.menuIcon, height: LandscapeLayout.menuIcon)
                 .background(circleSurface)
                 .overlay(Circle().stroke(enabled ? palette.accentColor.opacity(0.55) : .white.opacity(0.2), lineWidth: 0.8))
         }
@@ -250,9 +289,9 @@ public struct MenuOverlayView: View {
             onToggleMute()
         } label: {
             Image(systemName: hud.isMuted ? "speaker.slash.fill" : "speaker.wave.2.fill")
-                .font(.system(size: 13, weight: .semibold))
+                .font(.system(size: 14, weight: .semibold))
                 .foregroundStyle(hud.isMuted ? .white.opacity(0.55) : .white)
-                .frame(width: 32, height: 32)
+                .frame(width: LandscapeLayout.menuIcon, height: LandscapeLayout.menuIcon)
                 .background(circleSurface)
                 .overlay(Circle().stroke(.white.opacity(0.2), lineWidth: 0.8))
         }
@@ -268,11 +307,12 @@ public struct MenuOverlayView: View {
                 MenuTitleView(accent: palette.accentColor)
 
                 Text(L10n.subtitle)
-                    .font(.system(size: 13.5, weight: .bold, design: .rounded))
-                    .tracking(L10n.usesIdeographicTitle ? 3.6 : 1.6)
-                    .foregroundStyle(.white.opacity(0.9))
+                    .font(.system(size: 14, weight: .bold, design: .rounded))
+                    .tracking(L10n.usesIdeographicTitle ? 3.6 : 1.2)
+                    .foregroundStyle(.white.opacity(0.92))
                     .minimumScaleFactor(0.7)
                     .lineLimit(1)
+                    .padding(.horizontal, 8)
                     .shadow(color: .black.opacity(0.5), radius: 4, x: 0, y: 1)
             }
 
@@ -322,17 +362,21 @@ public struct MenuOverlayView: View {
     }
 
     private var cityPicker: some View {
-        ViewThatFits(in: .horizontal) {
-            cityPickerRow
-                .padding(.horizontal, 18)
-
+        ScrollViewReader { proxy in
             ScrollView(.horizontal, showsIndicators: false) {
                 cityPickerRow
-                    .padding(.horizontal, 18)
+                    .padding(.horizontal, 12)
             }
             .scrollBounceBehavior(.basedOnSize, axes: .horizontal)
-            .scrollClipDisabled(false)
-            .contentMargins(.horizontal, 16, for: .scrollContent)
+            .mask(scrollEdgeFade)
+            .onAppear {
+                proxy.scrollTo(hud.selectedCity, anchor: .center)
+            }
+            .onChange(of: hud.selectedCity) { _, city in
+                withAnimation(.easeOut(duration: 0.22)) {
+                    proxy.scrollTo(city, anchor: .center)
+                }
+            }
         }
     }
 
@@ -360,8 +404,7 @@ public struct MenuOverlayView: View {
 
                         Text(L10n.cityLabel(for: city))
                             .lineLimit(1)
-                            .minimumScaleFactor(0.75)
-                            .font(.system(size: 11, weight: isSelected ? .bold : .semibold, design: .rounded))
+                            .font(.system(size: 12, weight: isSelected ? .bold : .semibold, design: .rounded))
                             .foregroundStyle(isSelected ? .white : .white.opacity(hasArt ? 0.84 : 0.72))
 
                         if isSelected && !hasArt {
@@ -371,7 +414,7 @@ public struct MenuOverlayView: View {
                         }
                     }
                     .padding(.horizontal, 10)
-                    .padding(.vertical, 5)
+                    .padding(.vertical, 7)
                     .background(
                         Capsule()
                             .fill(isSelected ? palette.hudBgColor.opacity(0.94) : Color.black.opacity(0.30))
@@ -392,22 +435,27 @@ public struct MenuOverlayView: View {
                     .contentShape(Capsule())
                 }
                 .buttonStyle(MenuSpringButtonStyle())
+                .id(city)
             }
         }
     }
 
     private var themePicker: some View {
-        ViewThatFits(in: .horizontal) {
-            themePickerRow
-                .padding(.horizontal, 18)
-
+        ScrollViewReader { proxy in
             ScrollView(.horizontal, showsIndicators: false) {
                 themePickerRow
-                    .padding(.horizontal, 18)
+                    .padding(.horizontal, 12)
             }
             .scrollBounceBehavior(.basedOnSize, axes: .horizontal)
-            .scrollClipDisabled(false)
-            .contentMargins(.horizontal, 16, for: .scrollContent)
+            .mask(scrollEdgeFade)
+            .onAppear {
+                proxy.scrollTo(hud.selectedTheme, anchor: .center)
+            }
+            .onChange(of: hud.selectedTheme) { _, theme in
+                withAnimation(.easeOut(duration: 0.22)) {
+                    proxy.scrollTo(theme, anchor: .center)
+                }
+            }
         }
     }
 
@@ -439,8 +487,7 @@ public struct MenuOverlayView: View {
 
                         Text(L10n.themeLabel(for: theme))
                             .lineLimit(1)
-                            .minimumScaleFactor(0.75)
-                            .font(.system(size: 11, weight: isSelected ? .bold : .semibold, design: .rounded))
+                            .font(.system(size: 12, weight: isSelected ? .bold : .semibold, design: .rounded))
                             .foregroundStyle(isSelected ? .white : .white.opacity(unlocked ? 0.80 : 0.42))
 
                         if !unlocked {
@@ -450,7 +497,7 @@ public struct MenuOverlayView: View {
                         }
                     }
                     .padding(.horizontal, 10)
-                    .padding(.vertical, 5)
+                    .padding(.vertical, 7)
                     .background(
                         Capsule()
                             .fill(isSelected ? themePalette.hudBgColor.opacity(0.92) : Color.black.opacity(0.32))
@@ -472,6 +519,7 @@ public struct MenuOverlayView: View {
                 }
                 .buttonStyle(MenuSpringButtonStyle())
                 .disabled(!unlocked)
+                .id(theme)
             }
         }
     }
@@ -481,18 +529,31 @@ public struct MenuOverlayView: View {
         generator.selectionChanged()
     }
 
+    private var scrollEdgeFade: some View {
+        LinearGradient(
+            stops: [
+                .init(color: .clear, location: 0),
+                .init(color: .black, location: 0.02),
+                .init(color: .black, location: 0.98),
+                .init(color: .clear, location: 1)
+            ],
+            startPoint: .leading,
+            endPoint: .trailing
+        )
+    }
+
     private var modifierMicroTag: some View {
         let base = "\(L10n.themeEffectLabel(for: hud.selectedTheme)) · \(L10n.cityTagline(for: hud.selectedCity))"
         let text = hud.selectedCity.hasCustomArtPack
             ? base
             : "\(base) · \(L10n.artComingSoonTag)"
         return Text(text)
-            .font(.system(size: 10, weight: .semibold, design: .rounded))
-            .foregroundStyle(.white.opacity(0.84))
+            .font(.system(size: 11, weight: .semibold, design: .rounded))
+            .foregroundStyle(.white.opacity(0.88))
             .lineLimit(1)
-            .minimumScaleFactor(0.75)
+            .minimumScaleFactor(0.78)
             .padding(.horizontal, 10)
-            .padding(.vertical, 2.5)
+            .padding(.vertical, 4)
             .background(Capsule().fill(Color.black.opacity(0.28)))
             .overlay(Capsule().stroke(.white.opacity(0.10), lineWidth: 0.6))
             .allowsHitTesting(false)
@@ -532,9 +593,9 @@ public struct MenuOverlayView: View {
                         showDrawer = false
                     } label: {
                         Image(systemName: "xmark")
-                            .font(.system(size: 12, weight: .bold))
+                            .font(.system(size: 13, weight: .bold))
                             .foregroundStyle(.white.opacity(0.85))
-                            .frame(width: 28, height: 28)
+                            .frame(width: 36, height: 36)
                             .background(Circle().fill(.white.opacity(0.14)))
                     }
                 }
@@ -544,7 +605,7 @@ public struct MenuOverlayView: View {
                     ForEach(store.activeMissions.prefix(3)) { mission in
                         VStack(alignment: .leading, spacing: 5) {
                             Text(mission.title)
-                                .font(.system(size: 10.5, weight: .bold, design: .rounded))
+                                .font(.system(size: 12, weight: .bold, design: .rounded))
                                 .foregroundStyle(.white)
                                 .lineLimit(2)
                                 .minimumScaleFactor(0.8)
@@ -560,12 +621,12 @@ public struct MenuOverlayView: View {
                             .frame(height: 4)
                             HStack {
                                 Text("\(min(mission.current, mission.target))/\(mission.target)")
-                                    .font(.system(size: 9.5, weight: .semibold, design: .rounded))
+                                    .font(.system(size: 11, weight: .semibold, design: .rounded))
                                     .monospacedDigit()
                                     .foregroundStyle(.white.opacity(0.72))
                                 Spacer()
                                 Text("+\(mission.xpReward) XP")
-                                    .font(.system(size: 9, weight: .bold, design: .rounded))
+                                    .font(.system(size: 11, weight: .bold, design: .rounded))
                                     .foregroundStyle(palette.accentColor)
                             }
                         }
@@ -579,7 +640,7 @@ public struct MenuOverlayView: View {
                 // Trail skins selector
                 VStack(alignment: .leading, spacing: 6) {
                     Text(L10n.trailSkinTitle)
-                        .font(.system(size: 11, weight: .bold, design: .rounded))
+                        .font(.system(size: 12, weight: .bold, design: .rounded))
                         .foregroundStyle(.white.opacity(0.76))
 
                     HStack(spacing: 6) {
@@ -595,7 +656,7 @@ public struct MenuOverlayView: View {
                                         Text(L10n.skinDisplayName(for: skin))
                                             .lineLimit(1)
                                             .minimumScaleFactor(0.7)
-                                            .font(.system(size: 10.5, weight: selected ? .black : .semibold, design: .rounded))
+                                            .font(.system(size: 11.5, weight: selected ? .black : .semibold, design: .rounded))
                                             .foregroundStyle(selected ? accentForeground : .white.opacity(unlocked ? 0.86 : 0.45))
                                         if !unlocked {
                                             Image(systemName: "lock.fill")
@@ -627,7 +688,7 @@ public struct MenuOverlayView: View {
                 }
             }
             .padding(16)
-            .frame(maxWidth: 540)
+            .frame(maxWidth: 560)
             .background(
                 RoundedRectangle(cornerRadius: 20, style: .continuous)
                     .fill(.ultraThinMaterial)
@@ -645,12 +706,18 @@ public struct MenuOverlayView: View {
     /// Animated one-thumb gesture legend: tap, swipe down, swipe right, swipe up.
     /// Four chips use the compact-friendly spacing in `GestureLegendRow` so landscape iPhones stay unclipped.
     private var controlLegend: some View {
-        GestureLegendRow(tint: palette.accentColor)
-            .padding(.horizontal, 12)
-            .padding(.vertical, 4)
-            .background(Capsule().fill(Color.black.opacity(0.30)))
-            .overlay(Capsule().stroke(.white.opacity(0.12), lineWidth: 0.7))
-            .allowsHitTesting(false)
+        ViewThatFits(in: .horizontal) {
+            GestureLegendRow(tint: palette.accentColor, compact: false)
+                .fixedSize(horizontal: true, vertical: false)
+            GestureLegendRow(tint: palette.accentColor, compact: true)
+                .fixedSize(horizontal: true, vertical: false)
+        }
+        .frame(maxWidth: .infinity)
+        .padding(.horizontal, 12)
+        .padding(.vertical, 6)
+        .background(Capsule().fill(Color.black.opacity(0.38)))
+        .overlay(Capsule().stroke(.white.opacity(0.14), lineWidth: 0.7))
+        .allowsHitTesting(false)
     }
 
     // MARK: - Surface Styles
@@ -684,6 +751,14 @@ private extension MusicTrack {
         case .run: return "RUN!"
         case .daringescape: return "Daring Escape"
         case .machrunner: return "Mach Runner"
+        }
+    }
+
+    var compactMenuLabel: String {
+        switch self {
+        case .run: return "RUN"
+        case .daringescape: return "Esc"
+        case .machrunner: return "Mach"
         }
     }
 }
@@ -754,6 +829,7 @@ private struct MenuTitleView: View {
             }
             .fixedSize()
         }
+        .frame(maxWidth: .infinity)
         .frame(height: size * 1.25)
         .scaleEffect(entered ? 1.0 : 0.82)
         .opacity(entered ? 1.0 : 0.0)

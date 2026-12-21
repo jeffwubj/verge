@@ -131,19 +131,19 @@ public struct GestureLegendChip: View {
     }
 
     public var body: some View {
-        HStack(spacing: compact ? 4 : 6) {
-            GestureCueDot(kind: kind, tint: tint, size: compact ? 18 : 26)
-            VStack(alignment: .leading, spacing: 0) {
+        HStack(spacing: compact ? 5 : 6) {
+            GestureCueDot(kind: kind, tint: tint, size: compact ? 20 : 26)
+            VStack(alignment: .leading, spacing: 1) {
                 Text(kind.title)
-                    .font(.system(size: compact ? 9 : 10.5, weight: .black, design: .rounded))
+                    .font(.system(size: compact ? 11 : 12, weight: .black, design: .rounded))
                     .foregroundStyle(.white)
                     .lineLimit(1)
-                    .minimumScaleFactor(0.7)
+                    .minimumScaleFactor(0.78)
                 Text(compact ? kind.shortDetail : kind.detail)
-                    .font(.system(size: compact ? 8.5 : 9, weight: .medium, design: .rounded))
-                    .foregroundStyle(.white.opacity(0.78))
+                    .font(.system(size: compact ? 10 : 10.5, weight: .medium, design: .rounded))
+                    .foregroundStyle(.white.opacity(0.82))
                     .lineLimit(1)
-                    .minimumScaleFactor(0.7)
+                    .minimumScaleFactor(0.75)
             }
         }
         .allowsHitTesting(false)
@@ -165,7 +165,7 @@ public struct GestureLegendRow: View {
             ForEach(Array(GestureCueKind.allCases.enumerated()), id: \.offset) { index, kind in
                 if index > 0 {
                     Text("·")
-                        .font(.system(size: compact ? 9 : 11, weight: .bold))
+                        .font(.system(size: compact ? 10 : 11, weight: .bold))
                         .foregroundStyle(.white.opacity(0.4))
                 }
                 GestureLegendChip(kind: kind, tint: tint, compact: compact)

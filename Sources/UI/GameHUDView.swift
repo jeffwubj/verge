@@ -62,9 +62,11 @@ public struct GameHUDView: View {
                             .font(.system(size: 11, weight: .bold))
                             .foregroundStyle(palette.accentColor)
                         Text(toast)
-                            .font(.system(size: 11, weight: .bold, design: .rounded))
+                            .font(.system(size: 12, weight: .bold, design: .rounded))
                             .foregroundStyle(.white)
-                            .lineLimit(1)
+                            .lineLimit(2)
+                            .minimumScaleFactor(0.8)
+                            .multilineTextAlignment(.center)
                     }
                     .padding(.horizontal, 12)
                     .padding(.vertical, 5)
@@ -83,8 +85,9 @@ public struct GameHUDView: View {
                 bottomSurgeBar
             }
             .animation(.spring(response: 0.28, dampingFraction: 0.8), value: hud.missionToast)
-            .padding(.horizontal, 16)
-            .padding(.vertical, 10)
+            .padding(.horizontal, 14)
+            .padding(.top, 8)
+            .padding(.bottom, 12)
             .opacity(hud.phase == .paused ? 0.35 : 1.0)
             .allowsHitTesting(hud.phase == .playing)
 
@@ -93,13 +96,13 @@ public struct GameHUDView: View {
             // Drawn above the HUD row; none of these layers are hit-testable.
             if hud.phase == .playing {
                 celebrationOverlay
-                    .padding(.top, 50)
+                    .padding(.top, 54)
                     .frame(maxHeight: .infinity, alignment: .top)
 
                 if let district = hud.districtBanner, !district.isEmpty, hud.milestoneBanner == nil {
                     districtBannerPill(title: district)
                         .id(hud.districtBannerID)
-                        .padding(.top, hud.missionToast == nil ? 50 : 82)
+                        .padding(.top, hud.missionToast == nil ? 54 : 88)
                         .frame(maxHeight: .infinity, alignment: .top)
                         .transition(.move(edge: .top).combined(with: .opacity))
                         .allowsHitTesting(false)
@@ -165,11 +168,11 @@ public struct GameHUDView: View {
                 .font(.system(size: 11, weight: .bold))
                 .foregroundStyle(cityAccent)
             Text(title)
-                .font(.system(size: 12, weight: .heavy, design: .rounded))
+                .font(.system(size: 13, weight: .heavy, design: .rounded))
                 .tracking(0.4)
                 .foregroundStyle(.white.opacity(0.96))
                 .lineLimit(1)
-                .minimumScaleFactor(0.8)
+                .minimumScaleFactor(0.78)
         }
         .padding(.horizontal, 13)
         .padding(.vertical, 5)
@@ -229,7 +232,7 @@ public struct GameHUDView: View {
                 .font(.system(size: 13, weight: .heavy, design: .rounded))
                 .foregroundStyle(.white)
                 .lineLimit(1)
-                .minimumScaleFactor(0.75)
+                .minimumScaleFactor(0.7)
         }
         .padding(.horizontal, 14)
         .padding(.vertical, 7)
@@ -251,6 +254,9 @@ public struct GameHUDView: View {
         HStack(spacing: 10) {
             GestureCueDot(kind: .swipeDown, tint: palette.accentColor, size: 40)
             Text(hud.coachSlideStartHint ? L10n.coachSlideStartCue : L10n.coachSlideCue)
+                .lineLimit(2)
+                .minimumScaleFactor(0.75)
+                .multilineTextAlignment(.leading)
         }
         .font(.system(size: 14, weight: .heavy, design: .rounded))
         .foregroundStyle(.white)
@@ -319,8 +325,11 @@ public struct GameHUDView: View {
             GestureCueDot(kind: .swipeRight, tint: .white.opacity(0.9), size: 26)
             GestureCueDot(kind: .swipeUp, tint: Color(red: 1.0, green: 0.85, blue: 0.25), size: 26)
             Text(L10n.coachFumbleHint)
+                .lineLimit(2)
+                .minimumScaleFactor(0.72)
+                .multilineTextAlignment(.leading)
         }
-        .font(.system(size: 11, weight: .heavy, design: .rounded))
+        .font(.system(size: 12, weight: .heavy, design: .rounded))
         .foregroundStyle(.white)
         .padding(.horizontal, 16)
         .padding(.vertical, 6)
@@ -396,7 +405,7 @@ public struct GameHUDView: View {
                 .fill(accent)
                 .frame(width: 6, height: 6)
             Text(hud.selectedCity.profile.shortCode)
-                .font(.system(size: 9.5, weight: .black, design: .rounded))
+                .font(.system(size: 11, weight: .black, design: .rounded))
                 .foregroundStyle(.white.opacity(0.92))
         }
         .padding(.horizontal, 7)
@@ -431,7 +440,7 @@ public struct GameHUDView: View {
             Image(systemName: "wind")
             Image(systemName: isTailwind ? "arrow.right" : "arrow.left")
         }
-        .font(.system(size: 9.5, weight: .black))
+        .font(.system(size: 11, weight: .black))
         .foregroundStyle(windTint)
         .padding(.horizontal, 7)
         .padding(.vertical, 4)
@@ -450,9 +459,9 @@ public struct GameHUDView: View {
     ) -> some View {
         Button(action: action) {
             Image(systemName: systemName)
-                .font(.system(size: 13, weight: .bold))
+                .font(.system(size: 15, weight: .bold))
                 .foregroundStyle(isDimmed ? .white.opacity(0.5) : tint)
-                .frame(width: 34, height: 34)
+                .frame(width: LandscapeLayout.hudButton, height: LandscapeLayout.hudButton)
                 .background(
                     Circle()
                         .fill(palette.hudBgColor.opacity(0.84))
@@ -470,8 +479,10 @@ public struct GameHUDView: View {
                 let tint = colorForCallout(displayedCalloutKind)
                 Text(displayedCalloutText)
                     .font(.system(size: 16, weight: .black, design: .rounded))
-                    .tracking(1.4)
+                    .tracking(1.0)
                     .foregroundStyle(tint)
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.7)
                     .padding(.horizontal, 14)
                     .padding(.vertical, 5)
                     .background(
@@ -488,7 +499,8 @@ public struct GameHUDView: View {
                     .transition(.opacity)
             }
         }
-        .frame(minHeight: 34)
+        .frame(minHeight: 40)
+        .frame(maxWidth: 240)
     }
 
     private var telemetryCluster: some View {
@@ -497,13 +509,16 @@ public struct GameHUDView: View {
                 // Distance
                 HStack(alignment: .firstTextBaseline, spacing: 2) {
                     Text("\(hud.stats.distanceMeters)")
-                        .font(.system(size: 20, weight: .black, design: .rounded))
+                        .font(.system(size: 22, weight: .black, design: .rounded))
                         .monospacedDigit()
                         .foregroundStyle(.white)
+                        .hudSingleLine()
                     Text("m")
-                        .font(.system(size: 11, weight: .bold, design: .rounded))
+                        .font(.system(size: 12, weight: .bold, design: .rounded))
                         .foregroundStyle(palette.accentColor)
+                        .hudSingleLine()
                 }
+                .hudSingleLine()
 
                 Rectangle()
                     .fill(.white.opacity(0.2))
@@ -512,13 +527,16 @@ public struct GameHUDView: View {
                 // Salary (the score, paid out in dollars)
                 VStack(alignment: .trailing, spacing: 0) {
                     Text(L10n.salaryLabel.uppercased())
-                        .font(.system(size: 8, weight: .bold, design: .rounded))
-                        .tracking(1.0)
-                        .foregroundStyle(.white.opacity(0.6))
+                        .font(.system(size: 10, weight: .bold, design: .rounded))
+                        .tracking(0.8)
+                        .foregroundStyle(.white.opacity(0.72))
+                        .lineLimit(1)
+                        .minimumScaleFactor(0.8)
                     Text(L10n.salaryText(hud.stats.score))
-                        .font(.system(size: 14, weight: .heavy, design: .rounded))
+                        .font(.system(size: 15, weight: .heavy, design: .rounded))
                         .monospacedDigit()
                         .foregroundStyle(.white)
+                        .hudSingleLine()
                         .contentTransition(.numericText(value: Double(hud.stats.score)))
                 }
             }
@@ -593,24 +611,26 @@ public struct GameHUDView: View {
     private var outfitIntegrityStrip: some View {
         HStack(spacing: 4) {
             Text(L10n.outfitIntegrityLabel)
-                .font(.system(size: 8, weight: .bold, design: .rounded))
-                .foregroundStyle(.white.opacity(0.55))
+                .font(.system(size: 10, weight: .bold, design: .rounded))
+                .foregroundStyle(.white.opacity(0.7))
+                .lineLimit(1)
+                .minimumScaleFactor(0.75)
             ForEach(0..<4, id: \.self) { index in
                 let kept = index >= hud.outfitStage
                 ZStack {
                     Circle()
                         .fill(kept ? palette.accentColor.opacity(0.22) : .white.opacity(0.06))
                     Image(systemName: Self.outfitSymbols[index])
-                        .font(.system(size: 8, weight: .bold))
+                        .font(.system(size: 9, weight: .bold))
                         .foregroundStyle(kept ? palette.accentColor : .white.opacity(0.22))
                     if !kept {
                         Capsule()
                             .fill(.white.opacity(0.55))
-                            .frame(width: 12, height: 1.2)
+                            .frame(width: 13, height: 1.2)
                             .rotationEffect(.degrees(-42))
                     }
                 }
-                .frame(width: 16, height: 16)
+                .frame(width: 18, height: 18)
                 .overlay(
                     Circle()
                         .stroke(kept ? palette.accentColor.opacity(0.55) : .white.opacity(0.12), lineWidth: 0.7)
@@ -674,7 +694,7 @@ public struct GameHUDView: View {
         .overlay(alignment: .top) {
             if showSurgeNeedFullHint {
                 Text(L10n.surgeNeedFullHint)
-                    .font(.system(size: 9.5, weight: .black, design: .rounded))
+                    .font(.system(size: 11, weight: .black, design: .rounded))
                     .foregroundStyle(Self.flightGold)
                     .padding(.horizontal, 7)
                     .padding(.vertical, 3)
@@ -759,21 +779,21 @@ public struct GameHUDView: View {
             VStack(alignment: .leading, spacing: 3) {
                 HStack(spacing: 5) {
                     Text("\(percent)%")
-                        .font(.system(size: 13, weight: .black, design: .rounded))
+                        .font(.system(size: 14, weight: .black, design: .rounded))
                         .monospacedDigit()
                         .foregroundStyle(percentColor)
                         .lineLimit(1)
 
                     if flightReady {
                         Text(L10n.surgeFlightBadge)
-                            .font(.system(size: 8.5, weight: .black, design: .rounded))
+                            .font(.system(size: 10, weight: .black, design: .rounded))
                             .foregroundStyle(Color(red: 0.18, green: 0.10, blue: 0.02))
                             .padding(.horizontal, 5)
                             .padding(.vertical, 1.5)
                             .background(Capsule().fill(Self.flightGold))
                     } else if dashReady {
                         Text(L10n.surgeDashBadge)
-                            .font(.system(size: 8.5, weight: .black, design: .rounded))
+                            .font(.system(size: 10, weight: .black, design: .rounded))
                             .foregroundStyle(palette.secondaryAccent.isLight ? Color(red: 0.08, green: 0.09, blue: 0.12) : .white)
                             .padding(.horizontal, 5)
                             .padding(.vertical, 1.5)
@@ -895,7 +915,7 @@ public struct GameHUDView: View {
                         .font(.system(size: 22, weight: .black, design: .rounded))
                         .foregroundStyle(.white)
                     Text(L10n.pauseAction.uppercased())
-                        .font(.system(size: 10, weight: .bold, design: .rounded))
+                        .font(.system(size: 11, weight: .bold, design: .rounded))
                         .tracking(2.4)
                         .foregroundStyle(palette.accentColor)
                 }
@@ -918,11 +938,11 @@ public struct GameHUDView: View {
                                     Text(L10n.themeLabel(for: theme))
                                         .lineLimit(1)
                                         .minimumScaleFactor(0.7)
-                                        .font(.system(size: 11, weight: isSelected ? .bold : .semibold, design: .rounded))
-                                        .foregroundStyle(isSelected ? .white : .white.opacity(0.72))
+                                        .font(.system(size: 12, weight: isSelected ? .bold : .semibold, design: .rounded))
+                                        .foregroundStyle(isSelected ? .white : .white.opacity(0.78))
                                 }
-                                .padding(.horizontal, 9)
-                                .padding(.vertical, 5)
+                                .padding(.horizontal, 10)
+                                .padding(.vertical, 7)
                                 .background(
                                     Capsule()
                                         .fill(isSelected ? tp.hudBgColor.opacity(0.95) : .white.opacity(0.08))
@@ -937,50 +957,14 @@ public struct GameHUDView: View {
                     }
                 }
 
-                HStack(spacing: 10) {
-                    Button(action: onResume) {
-                        HStack(spacing: 6) {
-                            Image(systemName: "play.fill")
-                                .font(.system(size: 12, weight: .black))
-                            Text(L10n.resume)
-                                .font(.system(size: 14, weight: .heavy, design: .rounded))
-                        }
-                        .foregroundStyle(accentForeground)
-                        .padding(.horizontal, 20)
-                        .padding(.vertical, 10)
-                        .background(Capsule().fill(palette.accentColor))
-                    }
-                    .buttonStyle(HUDPressStyle())
-
-                    Button(action: onRestart) {
-                        HStack(spacing: 5) {
-                            Image(systemName: "arrow.counterclockwise")
-                                .font(.system(size: 12, weight: .bold))
-                            Text(L10n.restart)
-                                .font(.system(size: 13, weight: .bold, design: .rounded))
-                        }
-                        .foregroundStyle(.white)
-                        .padding(.horizontal, 16)
-                        .padding(.vertical, 10)
-                        .background(Capsule().fill(.white.opacity(0.14)))
-                        .overlay(Capsule().stroke(.white.opacity(0.24), lineWidth: 0.9))
-                    }
-                    .buttonStyle(HUDPressStyle())
-
-                    Button(action: onReturnToMenu) {
-                        Text(L10n.returnToMenu)
-                            .font(.system(size: 13, weight: .semibold, design: .rounded))
-                            .foregroundStyle(.white.opacity(0.84))
-                            .padding(.horizontal, 14)
-                            .padding(.vertical, 10)
-                            .background(Capsule().fill(.white.opacity(0.08)))
-                            .overlay(Capsule().stroke(.white.opacity(0.18), lineWidth: 0.8))
-                    }
-                    .buttonStyle(HUDPressStyle())
+                ViewThatFits(in: .horizontal) {
+                    pauseActionRow
+                    pauseActionColumn
                 }
             }
             .padding(.horizontal, 24)
-            .padding(.vertical, 20)
+            .padding(.vertical, 18)
+            .frame(maxWidth: 560)
             .background(
                 RoundedRectangle(cornerRadius: 20, style: .continuous)
                     .fill(palette.hudBgColor.opacity(0.92))
@@ -995,6 +979,76 @@ public struct GameHUDView: View {
             )
             .shadow(color: .black.opacity(0.45), radius: 22, x: 0, y: 10)
         }
+    }
+
+    private var pauseActionRow: some View {
+        HStack(spacing: 10) {
+            pauseResumeButton
+            pauseRestartButton
+            pauseMenuButton
+        }
+    }
+
+    private var pauseActionColumn: some View {
+        VStack(spacing: 8) {
+            pauseResumeButton
+            HStack(spacing: 10) {
+                pauseRestartButton
+                pauseMenuButton
+            }
+        }
+    }
+
+    private var pauseResumeButton: some View {
+        Button(action: onResume) {
+            HStack(spacing: 6) {
+                Image(systemName: "play.fill")
+                    .font(.system(size: 13, weight: .black))
+                Text(L10n.resume)
+                    .font(.system(size: 15, weight: .heavy, design: .rounded))
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.8)
+            }
+            .foregroundStyle(accentForeground)
+            .padding(.horizontal, 20)
+            .padding(.vertical, 11)
+            .background(Capsule().fill(palette.accentColor))
+        }
+        .buttonStyle(HUDPressStyle())
+    }
+
+    private var pauseRestartButton: some View {
+        Button(action: onRestart) {
+            HStack(spacing: 5) {
+                Image(systemName: "arrow.counterclockwise")
+                    .font(.system(size: 13, weight: .bold))
+                Text(L10n.restart)
+                    .font(.system(size: 14, weight: .bold, design: .rounded))
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.8)
+            }
+            .foregroundStyle(.white)
+            .padding(.horizontal, 16)
+            .padding(.vertical, 11)
+            .background(Capsule().fill(.white.opacity(0.14)))
+            .overlay(Capsule().stroke(.white.opacity(0.24), lineWidth: 0.9))
+        }
+        .buttonStyle(HUDPressStyle())
+    }
+
+    private var pauseMenuButton: some View {
+        Button(action: onReturnToMenu) {
+            Text(L10n.returnToMenu)
+                .font(.system(size: 14, weight: .semibold, design: .rounded))
+                .foregroundStyle(.white.opacity(0.88))
+                .lineLimit(1)
+                .minimumScaleFactor(0.8)
+                .padding(.horizontal, 14)
+                .padding(.vertical, 11)
+                .background(Capsule().fill(.white.opacity(0.08)))
+                .overlay(Capsule().stroke(.white.opacity(0.18), lineWidth: 0.8))
+        }
+        .buttonStyle(HUDPressStyle())
     }
 
     // MARK: - Callout Animation

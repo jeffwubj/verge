@@ -105,12 +105,12 @@ struct MilestoneBannerView: View {
             VStack(spacing: major ? 2 : 1) {
                 HStack(spacing: 6) {
                     Text(caption)
-                        .font(.system(size: major ? 12 : 10.5, weight: .black, design: .rounded))
+                        .font(.system(size: major ? 13 : 11.5, weight: .black, design: .rounded))
                         .tracking(2.2)
                         .foregroundStyle(accent)
                     if banner.isNewRecord {
                         Text(L10n.milestoneNewRecord)
-                            .font(.system(size: 9.5, weight: .black, design: .rounded))
+                            .font(.system(size: 11, weight: .black, design: .rounded))
                             .tracking(1.0)
                             .foregroundStyle(.black.opacity(0.85))
                             .padding(.horizontal, 6)
@@ -134,15 +134,15 @@ struct MilestoneBannerView: View {
 
                 if milestone.kind == .distance, let flavor = L10n.milestoneFlavor(for: milestone.value) {
                     Text(flavor)
-                        .font(.system(size: major ? 12 : 11, weight: .semibold, design: .rounded))
+                        .font(.system(size: major ? 13 : 12, weight: .semibold, design: .rounded))
                         .foregroundStyle(.white.opacity(0.86))
                         .padding(.top, 1)
                 }
 
                 if let next = banner.nextDistanceMark {
                     Text(L10n.milestoneNextGoal(next))
-                        .font(.system(size: 11, weight: .bold, design: .rounded))
-                        .foregroundStyle(.white.opacity(0.9))
+                        .font(.system(size: 12, weight: .bold, design: .rounded))
+                        .foregroundStyle(.white.opacity(0.92))
                         .padding(.horizontal, 9)
                         .padding(.vertical, 2)
                         .background(Capsule().fill(.black.opacity(0.32)))

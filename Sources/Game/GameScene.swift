@@ -1044,7 +1044,7 @@ public final class GameScene: SKScene {
             evaluateObstacles()
             updateFlightPickups(dt: dt, previous: previousHitbox)
             updateRooftopEvents(dt: dt, cameraLeft: camLeft, previous: previousHitbox,
-                                input: frameInput, previousGrounded: wasGrounded)
+                                playerEvents: playerEvents, previousGrounded: wasGrounded)
         }
         #if DEBUG
         let tAfterObs = CACurrentMediaTime()
@@ -1968,7 +1968,7 @@ public final class GameScene: SKScene {
     }
 
     private func updateRooftopEvents(dt: TimeInterval, cameraLeft: CGFloat, previous: CGRect,
-                                     input: PlayerInput = PlayerInput(), previousGrounded: Bool = false) {
+                                     playerEvents: [PlayerEvent] = [], previousGrounded: Bool = false) {
         guard !controller.isDead, !hud.runMode.isDaily else { return }
         if let ticketRoof, !levelBuilder.chunks.contains(where: { $0.index == ticketRoof }) {
             removeLastTrainTickets()
@@ -1980,7 +1980,8 @@ public final class GameScene: SKScene {
         let busy = wasOnTrain || trainActive || levelBuilder.activeBossState != nil
         updateCanopyBounce(suspended: busy, previous: previous)
         updateOfficeMeeting(previous: previous, suspended: busy)
-        updateWorkdayStory(previous: previous, suspended: busy, input: input, previousGrounded: previousGrounded)
+        updateWorkdayStory(previous: previous, suspended: busy, playerEvents: playerEvents,
+                           previousGrounded: previousGrounded)
         if busy {
             rooftopPigeonGuide.dismiss()
         } else {
@@ -2018,7 +2019,7 @@ public final class GameScene: SKScene {
         }
     }
 
-    private func updateWorkdayStory(previous: CGRect, suspended: Bool, input: PlayerInput,
+    private func updateWorkdayStory(previous: CGRect, suspended: Bool, playerEvents: [PlayerEvent],
                                     previousGrounded: Bool) {
         guard !controller.isDead else { return }
         if suspended || controller.isFlying || trainActive || hud.coachCue != nil || hud.districtBanner != nil {
@@ -2029,8 +2030,10 @@ public final class GameScene: SKScene {
         workdayStory.plan(chunks: levelBuilder.chunks, edge: rewardRightEdge, playerX: controller.position.x,
                           nextBossX: levelBuilder.nextBossWorldX, city: hud.selectedCity, reserved: reserved,
                           mode: hud.runMode)
+        let actions = WorkdayStory.performedActions(events: playerEvents, isSliding: controller.isSliding,
+                                                     isDashing: controller.isDashing)
         if let result = workdayStory.advance(previous: previous, player: controller.hitbox,
-                                             grounded: previousGrounded, input: input) {
+                                             grounded: previousGrounded, actions: actions) {
             switch result {
             case .branchChosen:
                 audio.playPerfect()

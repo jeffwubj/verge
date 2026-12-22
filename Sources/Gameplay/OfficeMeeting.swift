@@ -46,14 +46,14 @@ final class OfficeMeeting {
                   chunk.obstacles.isEmpty, chunk.windows.isEmpty,
                   roof.maxX + 600 < nextBossX else { continue }
             let snapshot = PigeonChunkSnapshot(chunk: chunk)
-            // Ordinary auto-step roofs have a flat run-out after the stair. Leave
-            // at least 100 pt for the runner to land from the 22 pt drop.
             let stair = chunk.solidRects.count == 5
                 && chunk.solidRects.dropFirst().elementsEqual(LevelBuilder.rewardSteps(on: roof))
             guard snapshot.isPlainSlab || stair, !snapshot.hasSetPiece,
                   !chunks.contains(where: { $0.type == .boss && $0.frame.insetBy(dx: -600, dy: 0).intersects(roof) }) else { continue }
             let offer = invitation == nil
-            let x = offer ? max(roof.midX, roof.maxX - (stair ? 100 : 140)) : roof.maxX - 64
+            let x = offer ? max(roof.midX, roof.maxX - (stair ? 160 : 140))
+                : max(roof.minX + 120, edge + 120)
+            guard x <= roof.maxX - (offer ? 64 : 42) else { continue }
             if stair, let platform = chunk.solidRects.last, x - platform.maxX < 100 { continue }
             let meters = Int((x - startX) / 10)
             guard x >= edge + 100, x >= roof.minX + (offer ? 104 : 120),
@@ -67,12 +67,24 @@ final class OfficeMeeting {
             if offer {
                 invitation = mark
             } else {
-                // A muted envelope previews the opportunity until the player declines.
                 node.alpha = declined ? 1 : 0.55
                 envelope = mark
                 break
             }
         }
+        guard envelope == nil, let invitation,
+              let chunk = chunks.first(where: { $0.index == invitation.index }) else { return }
+        let roof = chunk.frame
+        let x = roof.maxX - 42
+        let meters = Int((x - startX) / 10)
+        guard x > invitation.point.x + 80, x >= edge + 100,
+              !RooftopPigeonTuning.lastTrainExclusion.contains(meters),
+              chunk.collectibles.allSatisfy({ abs($0.worldRect.midX - x) > 42 }) else { return }
+        let node = Self.marker(offer: false)
+        node.position = CGPoint(x: x.rounded(), y: roof.maxY)
+        node.alpha = 0.55
+        chunk.rootNode.addChild(node)
+        envelope = Mark(index: chunk.index, point: node.position, node: node)
     }
 
     func advance(previous: CGRect, player: CGRect, grounded: Bool, sliding: Bool) -> Event? {

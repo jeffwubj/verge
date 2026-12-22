@@ -1092,10 +1092,11 @@ public final class LevelBuilder {
             if seqType == .crane { width = max(width, 448) }
             if seqType == .roof, curIndex == 1 {
                 splitKind = .gallery
-            } else if seqType == .roof, curIndex - lastSplitIndex >= 2,
+            } else if seqType == .roof, curIndex - lastSplitIndex >= 3,
                       let plan = activeEndlessPlan,
                       plan.pattern.actions == [.slide]
-                        || [.openRun, .longRecovery, .shortRoofClean, .stepDownLanding].contains(plan.pattern),
+                        || [.shortRoofClean, .stepDownLanding].contains(plan.pattern)
+                        || (plan.pattern == .longRecovery && lastSplitIndex == 1 && curIndex >= 6),
                       plan.pattern != .trafficJam, !plan.isTwoBeatFollowUp,
                       !plan.pattern.isShortRoof || curIndex - lastSplitIndex >= 5 {
                 // Draw without replacement so new routes surface before the last type repeats.
@@ -1117,7 +1118,8 @@ public final class LevelBuilder {
                     let firstBoundary = (CityDistrictCatalog.districtIndex(for: Int((originX / 10).rounded())) + 1)
                         * CityDistrictCatalog.metersPerDistrict
                     var boundary = firstBoundary
-                    var wouldDelayTraffic = false
+                    let entryMeters = Int((originX / 10).rounded())
+                    var wouldDelayTraffic = endlessDirector?.needsTraffic(at: entryMeters) == true
                     while boundary <= endMeters {
                         let district = CityDistrictCatalog.district(for: modifiers.city, distanceMeters: boundary)
                         if district.primaryStyle == .trafficOverpass, endMeters - boundary > 200,
@@ -1127,7 +1129,7 @@ public final class LevelBuilder {
                         }
                         boundary += CityDistrictCatalog.metersPerDistrict
                     }
-                    if !wouldDelayTraffic {
+                    if !wouldDelayTraffic && LongSplitRoute.followingRoofsEndX(after: entryRoof) < nextBossWorldX {
                         splitKind = .gallery
                         startsLongSplit = true
                         longSplitEntryHasBox = true

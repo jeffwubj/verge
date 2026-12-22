@@ -60,12 +60,13 @@ final class OfficeMeetingTests: XCTestCase {
         XCTAssertNil(meeting.invitation)
         meeting.plan(chunks: chunks, edge: 1600, startX: 40, nextBossX: 16000, reserved: [4])
         let invite = try XCTUnwrap(meeting.invitation)
-        XCTAssertNil(meeting.envelope)
+        let reward = try XCTUnwrap(meeting.envelope)
+        XCTAssertEqual(reward.index, invite.index, "A safe same-roof fallback should remain playable")
         let runner = CGRect(x: invite.point.x, y: 120, width: 10, height: 10)
         XCTAssertEqual(meeting.advance(previous: runner, player: runner, grounded: true, sliding: true), .declined)
-        XCTAssertEqual(meeting.advance(previous: runner, player: runner.offsetBy(dx: OfficeMeeting.deadline + 1, dy: 0),
-                                       grounded: true, sliding: false), .expired)
-        meeting.plan(chunks: chunks, edge: 1600, startX: 40, nextBossX: 16000, reserved: [])
+        let beforeReward = CGRect(x: reward.point.x - 30, y: 120, width: 10, height: 18)
+        XCTAssertEqual(meeting.advance(previous: beforeReward, player: beforeReward.offsetBy(dx: 60, dy: 0),
+                                       grounded: true, sliding: false), .paid)
         XCTAssertTrue(meeting.reservedRoofs.isEmpty)
     }
 

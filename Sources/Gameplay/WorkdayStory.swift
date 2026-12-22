@@ -7,6 +7,12 @@ final class WorkdayStory {
     enum Story: String, CaseIterable { case recoverFile, coverClockIn, catchLastTrain }
     enum Branch: Equatable { case careful, fast }
     enum Action: Equatable { case jump, slide, dash }
+    struct PerformedActions {
+        let jumpStarted: Bool
+        let slideActive: Bool
+        let dashStarted: Bool
+        let dashActive: Bool
+    }
     enum Result: Equatable { case branchChosen(Branch), paid(Int), missed }
 
     private(set) var story: Story?
@@ -21,7 +27,9 @@ final class WorkdayStory {
     private static let cooldown: CGFloat = 2_600
     private var nextStartX: CGFloat = 0
     private var runSeed: UInt64 = 0
-    private let defaults = UserDefaults.standard
+    private let defaults: UserDefaults
+
+    init(defaults: UserDefaults = .standard) { self.defaults = defaults }
 
     func reset(seed: UInt64 = 0) {
         clear(); settled = false; generatedCount = 0; runSeed = seed; nextStartX = 0
@@ -92,7 +100,7 @@ final class WorkdayStory {
         }
     }
 
-    func advance(previous: CGRect, player: CGRect, grounded: Bool, input: PlayerInput) -> Result? {
+    func advance(previous: CGRect, player: CGRect, grounded: Bool, actions: PerformedActions) -> Result? {
         guard !settled else { return nil }
         if let first, branch == nil {
             let point = first.position
@@ -102,8 +110,8 @@ final class WorkdayStory {
             }
             guard grounded, player.maxX >= point.x - 40, previous.minX <= point.x + 40 else { return nil }
             let choice: Branch?
-            if input.jumpJustPressed { choice = .careful }
-            else if input.dashJustPressed { choice = .fast }
+            if actions.jumpStarted { choice = .careful }
+            else if actions.dashStarted { choice = .fast }
             else { choice = nil }
             guard let choice else { return nil }
             if let story { defaults.set(story.rawValue, forKey: "verge.endless.lastWorkdayStory") }
@@ -115,7 +123,7 @@ final class WorkdayStory {
             let point = followup.position
             let target = CGRect(x: point.x - 38, y: point.y + 1, width: 76, height: 24)
             if PickupContact.intersects(target, from: previous, to: player),
-               inputMatches(Self.requiredAction(story: story, branch: branch), input: input) {
+               actionWasPerformed(Self.requiredAction(story: story, branch: branch), actions: actions) {
                 let pay = Self.reward(story: story, branch: branch)
                 settled = true; nextStartX = player.maxX + Self.cooldown
                 clear(); return .paid(pay)
@@ -136,11 +144,19 @@ final class WorkdayStory {
         }
     }
 
-    private func inputMatches(_ action: Action, input: PlayerInput) -> Bool {
+    static func performedActions(events: [PlayerEvent], isSliding: Bool, isDashing: Bool) -> PerformedActions {
+        let jumpStarted = events.contains { if case .jumped = $0 { return true }; return false }
+        let slideStarted = events.contains(.slideStarted)
+        let dashStarted = events.contains(.dashStarted)
+        return PerformedActions(jumpStarted: jumpStarted, slideActive: slideStarted || isSliding,
+                                dashStarted: dashStarted, dashActive: dashStarted || isDashing)
+    }
+
+    private func actionWasPerformed(_ action: Action, actions: PerformedActions) -> Bool {
         switch action {
-        case .jump: return input.jumpJustPressed
-        case .slide: return input.slideJustPressed
-        case .dash: return input.dashJustPressed
+        case .jump: return actions.jumpStarted
+        case .slide: return actions.slideActive
+        case .dash: return actions.dashActive
         }
     }
 

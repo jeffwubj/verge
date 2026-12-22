@@ -1097,7 +1097,7 @@ public final class LevelBuilder {
                 let index = candidates[splitRNG.int(in: 0...(candidates.count - 1))]
                 splitKind = upcomingSplits.remove(at: index)
                 width = max(width, 768, ceil((vx * 0.76 + 504) / tile) * tile)
-                if curIndex >= 6, splitRNG.bool(chance: 0.12) {
+                if curIndex >= 6, splitRNG.bool(chance: 0.30) {
                     splitKind = .gallery
                     startsLongSplit = true
                     activeEndlessPlan = nil

@@ -52,6 +52,19 @@ enum CitySpecialArt {
         root.addChild(node)
     }
 
+    private static func polygon(_ points: [CGPoint], _ rgb: UInt32, _ z: CGFloat, _ root: SKNode) {
+        guard let first = points.first else { return }
+        let path = CGMutablePath()
+        path.move(to: first)
+        for point in points.dropFirst() { path.addLine(to: point) }
+        path.closeSubpath()
+        let node = SKShapeNode(path: path)
+        node.fillColor = color(rgb)
+        node.strokeColor = .clear
+        node.zPosition = z
+        root.addChild(node)
+    }
+
     private static func label(_ value: String, at p: CGPoint, size: CGFloat, ink: UInt32, z: CGFloat, root: SKNode) {
         let node = SKLabelNode(fontNamed: "Menlo-Bold")
         node.text = value
@@ -122,64 +135,233 @@ enum CitySpecialArt {
         return root
     }
 
-    static func billboard(frame: CGRect, panelHeight: CGFloat, city: GameCity) -> SKNode {
+    /// Mid-wall windows and fittings start clear of the shatterable corridor and
+    /// stop below the original roofline, leaving both the runner and glass visible.
+    static func hallMidWall(frame: CGRect, city: GameCity) -> SKNode {
         let root = SKNode()
-        // Face graphics sit above the original damage decals while retaining the steel frame.
-        root.zPosition = 0.5
+        root.name = "hall.midWall.\(city.rawValue)"
         let s = style(city)
-        let face = CGRect(x: frame.minX + 33, y: frame.maxY + 34,
-                          width: max(1, frame.width - 66), height: max(1, panelHeight - 68))
-        rect(face, s.dark, -1.6, root)
-        rect(face.insetBy(dx: 5, dy: 5), s.wall, -1.5, root)
-        // Large office satire is the primary graphic, framed in each city's signage language.
-        let headline = face.height > 104 ? "DDL" : "996"
-        let lower = headline == "DDL" ? "996" : "DDL"
-        label(headline, at: CGPoint(x: face.midX, y: face.midY + face.height * 0.18),
-              size: min(49, face.height * 0.36, face.width * 0.22), ink: s.light, z: -1.2, root: root)
-        label(lower, at: CGPoint(x: face.midX, y: face.midY - face.height * 0.20),
-              size: min(25, face.height * 0.20), ink: s.trim, z: -1.2, root: root)
+        let low = frame.minY + 25
+        let high = frame.maxY - 85
+        guard high > low + 20, frame.width > 90 else { return root }
+        for x in stride(from: frame.minX + 22, to: frame.maxX - 30, by: 58) {
+            for y in stride(from: low, to: high, by: 55) {
+                let w: CGFloat = city == .shanghai || city == .tokyo ? 31 : 29
+                let opening = CGRect(x: x, y: y, width: w, height: 34)
+                rect(opening.insetBy(dx: -4, dy: -4), s.trim, 2.2, root)
+                rect(opening, s.dark, 2.3, root)
+                rect(opening.insetBy(dx: 4, dy: 4), s.light, 2.4, root, alpha: 0.83)
+                switch city {
+                case .newYork, .london:
+                    rect(CGRect(x: x + 2, y: y + 16, width: w - 4, height: 3), s.dark, 2.5, root)
+                    rect(CGRect(x: x - 6, y: y - 7, width: w + 12, height: 4), s.trim, 2.5, root)
+                case .sanFrancisco:
+                    rect(CGRect(x: x + w / 2 - 1, y: y + 3, width: 3, height: 29), s.trim, 2.5, root)
+                    rect(CGRect(x: x - 5, y: y - 6, width: w + 10, height: 4), s.trim, 2.5, root)
+                case .beijing:
+                    for dx in [9.0, 18.0] {
+                        rect(CGRect(x: x + dx, y: y + 2, width: 2, height: 30), s.dark, 2.5, root)
+                    }
+                    rect(CGRect(x: x + 2, y: y + 16, width: w - 4, height: 2), s.dark, 2.5, root)
+                case .barcelona:
+                    line([CGPoint(x: x, y: y + 31), CGPoint(x: x + 6, y: y + 39),
+                          CGPoint(x: x + w - 6, y: y + 39), CGPoint(x: x + w, y: y + 31)], s.trim, 3, 2.5, root)
+                    rect(CGRect(x: x - 5, y: y - 7, width: w + 10, height: 3), s.dark, 2.5, root)
+                case .tokyo, .shanghai:
+                    rect(CGRect(x: x + w / 2 - 1, y: y + 2, width: 2, height: 30), s.trim, 2.5, root)
+                    rect(CGRect(x: x - 4, y: y - 5, width: w + 8, height: 3), s.light, 2.5, root)
+                case .losAngeles:
+                    rect(CGRect(x: x - 5, y: y + 34, width: w + 10, height: 5), s.trim, 2.5, root)
+                case .bangkok:
+                    rect(CGRect(x: x - 6, y: y + 32, width: w + 12, height: 6), s.trim, 2.5, root)
+                    rect(CGRect(x: x - 4, y: y - 5, width: w + 8, height: 3), s.light, 2.5, root)
+                }
+            }
+        }
+        if city == .beijing {
+            rect(CGRect(x: frame.minX, y: low - 12, width: frame.width, height: 5), s.trim, 2.1, root)
+        } else if city == .shanghai || city == .tokyo {
+            for x in stride(from: frame.minX + 8, to: frame.maxX, by: 72) {
+                rect(CGRect(x: x, y: low - 9, width: 4, height: high - low + 45), s.trim, 2.1, root, alpha: 0.75)
+            }
+        }
+        return root
+    }
+
+    /// Entire sign silhouette, supports and walkable lip. All shapes stay inside the
+    /// billboard chunk's generated bounds so the original collision slab remains exact.
+    static func billboard(frame: CGRect, panelHeight: CGFloat, city: GameCity, theme: ThemePalette) -> SKNode {
+        let root = SKNode()
+        root.name = "billboard.city.\(city.rawValue)"
+        let s = style(city)
+        let l = frame.minX, r = frame.maxX, top = frame.maxY
+        let h = panelHeight
+        let bottom = top + 23
+        let upper = top + h - 22
+        let width = frame.width
+        let supportBottom = frame.minY
+        let body = CGRect(x: l + 14, y: bottom, width: width - 28, height: upper - bottom)
+        let face = body.insetBy(dx: 13, dy: 11)
+        let weatherShade = min(0.20, theme.tintStrength * 0.25)
+
+        // Supports are varied in width, position and material; none intrudes above the deck.
         switch city {
         case .newYork:
-            for x in stride(from: face.minX + 8, to: face.maxX - 8, by: 14) {
-                rect(CGRect(x: x, y: face.minY + 3, width: 5, height: 5), s.light, -1.1, root)
-                rect(CGRect(x: x, y: face.maxY - 8, width: 5, height: 5), s.light, -1.1, root)
+            for x in [l + width * 0.25, l + width * 0.75] {
+                rect(CGRect(x: x - 7, y: supportBottom, width: 14, height: top - supportBottom + 26), 0x343746, -2, root)
+                for y in stride(from: supportBottom + 16, to: top - 4, by: 24) {
+                    line([CGPoint(x: x - 6, y: y), CGPoint(x: x + 6, y: y + 18)], s.trim, 2, -1.8, root)
+                }
             }
-            label("TIMES SQ", at: CGPoint(x: face.midX, y: face.maxY - 17), size: 9, ink: s.trim, z: -1.0, root: root)
         case .losAngeles:
-            label("STUDIO LOT", at: CGPoint(x: face.midX, y: face.maxY - 16), size: 10, ink: s.trim, z: -1.0, root: root)
-            for x in stride(from: face.minX + 6, to: face.maxX - 6, by: 13) {
-                rect(CGRect(x: x, y: face.maxY - 6, width: 4, height: 4), s.light, -1.0, root)
+            for x in [l + 31, r - 37] {
+                rect(CGRect(x: x, y: supportBottom, width: 6, height: top - supportBottom + 26), s.trim, -2, root)
             }
         case .sanFrancisco:
-            line([CGPoint(x: face.minX + 8, y: face.minY + 15), CGPoint(x: face.midX, y: face.minY + 6), CGPoint(x: face.maxX - 8, y: face.minY + 15)], 0xDE5749, 3, -1.0, root)
-            label("BAY SHIFT", at: CGPoint(x: face.midX, y: face.maxY - 16), size: 10, ink: s.trim, z: -1.0, root: root)
+            for x in [l + 36, r - 46] {
+                rect(CGRect(x: x, y: supportBottom, width: 10, height: top - supportBottom + 26), s.wall, -2, root)
+                rect(CGRect(x: x - 5, y: top - 16, width: 20, height: 8), s.trim, -1.9, root)
+            }
         case .tokyo:
-            rect(CGRect(x: face.minX + 5, y: face.minY + 5, width: 6, height: face.height - 10), s.trim, -1.0, root)
-            rect(CGRect(x: face.maxX - 11, y: face.minY + 5, width: 6, height: face.height - 10), s.light, -1.0, root)
-            label("残業", at: CGPoint(x: face.midX, y: face.maxY - 15), size: 12, ink: s.light, z: -1.0, root: root)
+            rect(CGRect(x: r - 39, y: supportBottom, width: 10, height: top - supportBottom + 30), s.trim, -2, root)
+            rect(CGRect(x: r - 35, y: supportBottom, width: 3, height: top - supportBottom + 30), s.light, -1.9, root)
         case .london:
-            rect(CGRect(x: face.minX + 7, y: face.midY - 2, width: face.width - 14, height: 4), 0xB94246, -1.0, root)
-            label("MIND THE DEADLINE", at: CGPoint(x: face.midX, y: face.maxY - 16), size: 9, ink: s.trim, z: -1.0, root: root)
+            rect(CGRect(x: l + 31, y: supportBottom, width: width - 62, height: top - supportBottom + 25), s.wall, -2, root)
+            for x in stride(from: l + 36, to: r - 30, by: 22) {
+                for y in stride(from: supportBottom + 12, to: top, by: 12) {
+                    rect(CGRect(x: x, y: y, width: 11, height: 2), s.dark, -1.9, root)
+                }
+            }
         case .barcelona:
-            for x in stride(from: face.minX + 4, to: face.maxX - 4, by: 12) {
-                rect(CGRect(x: x, y: face.minY + 3, width: 6, height: 6), x.truncatingRemainder(dividingBy: 24) < 12 ? s.light : s.trim, -1.0, root)
+            for x in [l + 28, r - 38] {
+                rect(CGRect(x: x, y: supportBottom, width: 10, height: top - supportBottom + 25), s.trim, -2, root)
+                rect(CGRect(x: x - 4, y: top - 19, width: 18, height: 5), s.light, -1.9, root)
             }
-            label("HORAS EXTRA", at: CGPoint(x: face.midX, y: face.maxY - 16), size: 9, ink: s.trim, z: -1.0, root: root)
         case .beijing:
-            for x in stride(from: face.minX + 7, to: face.maxX - 7, by: 20) {
-                line([CGPoint(x: x, y: face.maxY - 9), CGPoint(x: x + 9, y: face.maxY - 2), CGPoint(x: x + 18, y: face.maxY - 9)], s.trim, 2, -1.0, root)
+            for x in [l + 25, r - 35] {
+                rect(CGRect(x: x, y: supportBottom, width: 10, height: top - supportBottom + 30), 0x70352B, -2, root)
+                rect(CGRect(x: x - 3, y: top - 20, width: 16, height: 5), s.trim, -1.9, root)
             }
-            label("加班", at: CGPoint(x: face.midX, y: face.minY + 14), size: 12, ink: s.light, z: -1.0, root: root)
         case .shanghai:
-            for x in stride(from: face.minX + 12, to: face.maxX, by: 22) {
-                line([CGPoint(x: x, y: face.minY + 5), CGPoint(x: x + 14, y: face.maxY - 5)], s.trim, 2, -1.0, root)
-            }
-            label("陆家嘴", at: CGPoint(x: face.midX, y: face.maxY - 15), size: 10, ink: s.light, z: -0.9, root: root)
+            polygon([CGPoint(x: l + 34, y: supportBottom), CGPoint(x: l + 45, y: top + 26),
+                     CGPoint(x: l + 55, y: top + 26), CGPoint(x: l + 49, y: supportBottom)], s.dark, -2, root)
+            polygon([CGPoint(x: r - 49, y: supportBottom), CGPoint(x: r - 55, y: top + 26),
+                     CGPoint(x: r - 45, y: top + 26), CGPoint(x: r - 34, y: supportBottom)], s.dark, -2, root)
         case .bangkok:
-            for x in stride(from: face.minX + 8, to: face.maxX - 8, by: 18) {
-                line([CGPoint(x: x, y: face.maxY - 8), CGPoint(x: x + 8, y: face.maxY - 1), CGPoint(x: x + 16, y: face.maxY - 8)], s.trim, 3, -1.0, root)
+            for x in [l + 25, r - 35] {
+                rect(CGRect(x: x, y: supportBottom, width: 10, height: top - supportBottom + 27), 0x7D4B5E, -2, root)
+                for y in stride(from: supportBottom + 12, to: top - 4, by: 19) {
+                    rect(CGRect(x: x - 3, y: y, width: 16, height: 3), s.trim, -1.9, root)
+                }
             }
-            label("BTS 996", at: CGPoint(x: face.midX, y: face.minY + 13), size: 10, ink: s.light, z: -1.0, root: root)
+        }
+
+        // Primary mass and outline use each city's established architecture.
+        switch city {
+        case .newYork:
+            rect(CGRect(x: l + 4, y: bottom - 5, width: width - 8, height: upper - bottom + 10), 0x202633, -1.7, root)
+            rect(CGRect(x: l + 9, y: bottom, width: width - 18, height: upper - bottom), s.trim, -1.6, root)
+            rect(body, 0x1E2F47, -1.5, root)
+            for x in stride(from: l + 12, to: r - 12, by: 14) {
+                rect(CGRect(x: x, y: upper - 4, width: 5, height: 4), s.light, -1.3, root)
+                rect(CGRect(x: x, y: bottom, width: 5, height: 4), s.light, -1.3, root)
+            }
+        case .losAngeles:
+            polygon([CGPoint(x: l + 8, y: bottom - 5), CGPoint(x: r - 8, y: bottom - 5),
+                     CGPoint(x: r - 20, y: upper + 9), CGPoint(x: l + 20, y: upper + 9)], s.trim, -1.7, root)
+            rect(body.insetBy(dx: 3, dy: 4), 0x584756, -1.5, root)
+            for x in stride(from: l + 21, to: r - 18, by: 15) {
+                rect(CGRect(x: x, y: upper + 4, width: 5, height: 5), s.light, -1.3, root)
+            }
+        case .sanFrancisco:
+            polygon([CGPoint(x: l + 9, y: bottom - 4), CGPoint(x: r - 9, y: bottom - 4),
+                     CGPoint(x: r - 9, y: upper), CGPoint(x: frame.midX, y: upper + 17),
+                     CGPoint(x: l + 9, y: upper)], s.trim, -1.7, root)
+            rect(body.insetBy(dx: 5, dy: 3), s.wall, -1.5, root)
+            for x in [l + 18, r - 23] {
+                rect(CGRect(x: x, y: bottom + 5, width: 5, height: upper - bottom - 10), s.trim, -1.3, root)
+            }
+        case .tokyo:
+            rect(CGRect(x: l + 17, y: bottom - 9, width: width - 24, height: upper - bottom + 18), s.trim, -1.7, root)
+            rect(CGRect(x: l + 22, y: bottom - 4, width: width - 34, height: upper - bottom + 8), s.dark, -1.6, root)
+            rect(CGRect(x: l + 8, y: bottom + 17, width: 15, height: upper - bottom - 34), s.light, -1.3, root)
+            rect(CGRect(x: r - 18, y: bottom + 8, width: 10, height: upper - bottom - 16), s.light, -1.3, root)
+        case .london:
+            rect(CGRect(x: l + 8, y: bottom - 8, width: width - 16, height: upper - bottom + 16), s.dark, -1.7, root)
+            rect(CGRect(x: l + 15, y: bottom - 2, width: width - 30, height: upper - bottom + 4), s.trim, -1.6, root)
+            rect(CGRect(x: l + 21, y: bottom + 4, width: width - 42, height: upper - bottom - 8), 0xE8DCC1, -1.5, root)
+            for x in stride(from: l + 14, to: r - 12, by: 19) {
+                rect(CGRect(x: x, y: upper + 3, width: 9, height: 4), s.wall, -1.3, root)
+            }
+        case .barcelona:
+            polygon([CGPoint(x: l + 8, y: bottom - 6), CGPoint(x: r - 8, y: bottom - 6),
+                     CGPoint(x: r - 8, y: upper - 6), CGPoint(x: r - 28, y: upper + 9),
+                     CGPoint(x: frame.midX, y: upper + 17), CGPoint(x: l + 28, y: upper + 9),
+                     CGPoint(x: l + 8, y: upper - 6)], s.trim, -1.7, root)
+            rect(body.insetBy(dx: 6, dy: 5), s.wall, -1.5, root)
+            for x in stride(from: l + 16, to: r - 12, by: 14) {
+                rect(CGRect(x: x, y: bottom - 2, width: 7, height: 6), x.truncatingRemainder(dividingBy: 28) < 14 ? s.light : 0x4FAAB0, -1.3, root)
+            }
+        case .beijing:
+            rect(CGRect(x: l + 6, y: bottom - 5, width: width - 12, height: upper - bottom + 8), 0x682C29, -1.7, root)
+            rect(CGRect(x: l + 13, y: bottom + 3, width: width - 26, height: upper - bottom - 3), 0xA64135, -1.5, root)
+            polygon([CGPoint(x: l + 5, y: upper + 1), CGPoint(x: l + 27, y: upper + 12),
+                     CGPoint(x: r - 27, y: upper + 12), CGPoint(x: r - 5, y: upper + 1),
+                     CGPoint(x: r - 5, y: upper - 4), CGPoint(x: l + 5, y: upper - 4)], s.dark, -1.3, root)
+            for x in stride(from: l + 21, to: r - 17, by: 18) {
+                line([CGPoint(x: x, y: upper + 3), CGPoint(x: x + 9, y: upper + 9), CGPoint(x: x + 18, y: upper + 3)], s.trim, 2, -1.2, root)
+            }
+        case .shanghai:
+            polygon([CGPoint(x: l + 12, y: bottom - 4), CGPoint(x: r - 12, y: bottom - 4),
+                     CGPoint(x: r - 27, y: upper + 7), CGPoint(x: l + 27, y: upper + 7)], s.trim, -1.7, root)
+            polygon([CGPoint(x: l + 19, y: bottom + 3), CGPoint(x: r - 19, y: bottom + 3),
+                     CGPoint(x: r - 31, y: upper), CGPoint(x: l + 31, y: upper)], s.wall, -1.5, root)
+            for x in stride(from: l + 38, to: r - 32, by: 28) {
+                line([CGPoint(x: x, y: bottom + 8), CGPoint(x: x + 13, y: upper - 6)], s.light, 2, -1.3, root)
+            }
+        case .bangkok:
+            polygon([CGPoint(x: l + 6, y: bottom - 5), CGPoint(x: r - 6, y: bottom - 5),
+                     CGPoint(x: r - 18, y: upper + 4), CGPoint(x: l + 18, y: upper + 4)], s.wall, -1.7, root)
+            rect(body.insetBy(dx: 5, dy: 3), s.dark, -1.5, root)
+            polygon([CGPoint(x: l + 6, y: upper + 2), CGPoint(x: frame.midX, y: upper + 19),
+                     CGPoint(x: r - 6, y: upper + 2)], s.trim, -1.3, root)
+            for x in stride(from: l + 24, to: r - 14, by: 25) {
+                rect(CGRect(x: x, y: upper - 9, width: 9, height: 11), s.light, -1.2, root)
+            }
+        }
+
+        // City-specific face shape sits within the frame; DDL remains a fixed central anchor.
+        let innerFace = city == .london ? face.insetBy(dx: 5, dy: 2) : face
+        let paper = city == .london ? 0xF0E3C9 : s.dark
+        rect(innerFace, paper, -1.1, root)
+        if weatherShade > 0 {
+            rect(innerFace, 0x152433, -1.05, root, alpha: weatherShade)
+        }
+        let ink = city == .london ? s.dark : s.light
+        label("DDL", at: CGPoint(x: innerFace.midX, y: innerFace.midY + innerFace.height * 0.13),
+              size: min(55, innerFace.height * 0.36, innerFace.width * 0.24), ink: ink, z: -0.8, root: root)
+        label("996", at: CGPoint(x: innerFace.midX, y: innerFace.midY - innerFace.height * 0.24),
+              size: min(27, innerFace.height * 0.19), ink: city == .london ? 0xB64242 : s.trim, z: -0.8, root: root)
+        let caption: String
+        switch city {
+        case .newYork: caption = "TIMES SQ"
+        case .losAngeles: caption = "STUDIO LOT"
+        case .sanFrancisco: caption = "BAY SHIFT"
+        case .tokyo: caption = "残業"
+        case .london: caption = "MIND THE DDL"
+        case .barcelona: caption = "HORAS EXTRA"
+        case .beijing: caption = "加班"
+        case .shanghai: caption = "陆家嘴"
+        case .bangkok: caption = "BTS 996"
+        }
+        label(caption, at: CGPoint(x: innerFace.midX, y: innerFace.maxY - 12),
+              size: min(10, innerFace.width * 0.055), ink: ink, z: -0.7, root: root)
+
+        // The visual deck remains flush with the collision top, with no sign art over the runner.
+        rect(CGRect(x: l, y: top - 13, width: width, height: 13), s.dark, 2, root)
+        rect(CGRect(x: l, y: top - 2, width: width, height: 2), s.trim, 2.2, root)
+        for x in stride(from: l + 8, to: r - 6, by: 22) {
+            rect(CGRect(x: x, y: top - 10, width: 3, height: 4), s.light, 2.3, root)
         }
         return root
     }

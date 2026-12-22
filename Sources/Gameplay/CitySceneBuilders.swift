@@ -121,6 +121,7 @@ public enum CitySceneBuilders {
     /// regular city facade built by LevelBuilder behind the glass corridor.
     static func buildHallUpperExterior(frame: CGRect, city: GameCity, theme: ThemePalette) -> SKNode {
         let facade = buildCityFacade(frame: frame, city: city, theme: theme, seed: 0x996)
+        facade.rootNode.addChild(CitySpecialArt.hallMidWall(frame: frame, city: city))
         facade.rootNode.zPosition = 1.2
         return facade.rootNode
     }

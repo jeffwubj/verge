@@ -130,6 +130,26 @@ public final class PlayerController {
     public private(set) var isDead: Bool = false
     /// Set by the scene when the runner is on a crane surface to switch footstep SFX.
     public var onCrane: Bool = false
+    private var cityRouteBoostTimer: TimeInterval = 0
+    private var cityRouteMinSpeed: CGFloat = 0
+    private var cityPlatforms: [CGRect] = []
+
+    public func setCityPlatforms(_ platforms: [CGRect]) { cityPlatforms = platforms }
+
+    /// Launches from a city route prop; the usual collision and abyss rules still apply.
+    public func launchCityRoute(vertical: CGFloat, horizontalBoost: CGFloat, glide: TimeInterval) {
+        guard !isDead, !isFlying else { return }
+        if isDashing { endDash() }
+        velocity.y = max(velocity.y, vertical)
+        velocity.x = min(effectiveMaxVelocityX + horizontalBoost, velocity.x + horizontalBoost)
+        cityRouteMinSpeed = velocity.x
+        cityRouteBoostTimer = 0.55
+        flightGlideTimer = max(flightGlideTimer, glide)
+        isOnFloor = false
+        isFastFalling = false
+        jumpHoldTimer = -1
+        coyoteTimer = 0
+    }
 
     public private(set) var airJumpsRemaining: Int = 1
     public private(set) var energy: Double = 0
@@ -297,6 +317,9 @@ public final class PlayerController {
         routeJumpStart = nil
         consumingBounceSwipe = false
         canopyPads = []
+        cityPlatforms = []
+        cityRouteBoostTimer = 0
+        cityRouteMinSpeed = 0
     }
 
     // MARK: - Energy Helper
@@ -586,6 +609,10 @@ public final class PlayerController {
             let maxVx = effectiveMaxVelocityX
             let accel = horizontalAcceleration(for: velocity.x / speedMult) * speedMult
             velocity.x = min(maxVx, max(0, velocity.x + accel * fdt))
+            if cityRouteBoostTimer > 0 {
+                cityRouteBoostTimer = max(0, cityRouteBoostTimer - dt)
+                velocity.x = max(velocity.x, cityRouteMinSpeed)
+            }
         }
 
         if let route = splitRoute, route.kind == .canopy, !route.launched, !isDashing, splitBounceFits(route),
@@ -885,6 +912,14 @@ public final class PlayerController {
                 velocity.y = 0
                 jumpHoldTimer = -1
             }
+        }
+
+        for deck in cityPlatforms where velocity.y <= 0 && prevMinY >= deck.maxY - Self.sweptFaceTolerance &&
+            hitbox.minY <= deck.maxY && hitbox.maxX > deck.minX && hitbox.minX < deck.maxX {
+            landingImpactSpeed = abs(velocity.y)
+            position.y = deck.maxY + size.height * 0.5
+            velocity.y = 0
+            landedThisStep = true
         }
 
         if let route = splitRoute, (route.kind == .stamp || route.launched), velocity.y <= 0, prevMinY >= route.deck.maxY - 0.01,

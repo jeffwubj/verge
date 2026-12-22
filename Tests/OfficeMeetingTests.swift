@@ -41,8 +41,10 @@ final class OfficeMeetingTests: XCTestCase {
                 XCTAssertEqual(result, slide && attempt == 0 ? .paid : nil)
             }
             XCTAssertTrue(meeting.finished)
-            XCTAssertNil(invite.node.parent)
-            XCTAssertNil(reward.node.parent)
+            // A declined invitation and a paid envelope are spent like pickups. Anything the
+            // runner merely passed stays on its roof until the chunk scrolls off.
+            XCTAssertEqual(invite.node.parent == nil, slide)
+            XCTAssertEqual(reward.node.parent == nil, slide)
             meeting.reset()
             XCTAssertFalse(meeting.declined)
             XCTAssertFalse(meeting.finished)
@@ -85,7 +87,7 @@ final class OfficeMeetingTests: XCTestCase {
         let high = CGRect(x: reward.point.x - 40, y: 180, width: 10, height: 18)
         XCTAssertEqual(meeting.advance(previous: high, player: high.offsetBy(dx: 80, dy: 0),
                                        grounded: false, sliding: false), .expired)
-        XCTAssertNil(reward.node.parent)
+        XCTAssertNotNil(reward.node.parent, "an expired envelope stays drawn until its roof scrolls off")
     }
 
     func testGeneratedOffers() {

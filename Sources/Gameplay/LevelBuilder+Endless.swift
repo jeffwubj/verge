@@ -319,20 +319,79 @@ extension LevelBuilder {
     }
 }
 
-/// Pixel platform for the endless step-up reward roof. Original shapes only, no new assets.
+/// Pixel staircase for the endless step-up reward roof. Original shapes only, no new assets.
+///
+/// The four collision slabs overlap, so only the exposed part of each slab is drawn: a tread with a
+/// lit nosing over a riser that carries the building tone, a shaded side face, and a dark outline.
+/// Every edge lands on whole points so the steps sit on the same pixel grid as the facades.
 enum EndlessStepVisualBuilder {
     static func build(rect: CGRect, theme: ThemePalette) -> SKNode {
         let root = SKNode()
-        let body = SKSpriteNode(color: theme.buildingTint.withAlphaComponent(1), size: rect.size)
-        body.color = UIColor(white: 0.30, alpha: 1)
-        body.colorBlendFactor = 0.6
-        body.position = CGPoint(x: rect.midX, y: rect.midY)
-        body.zPosition = 2
-        root.addChild(body)
-        let lip = SKSpriteNode(color: theme.accent.withAlphaComponent(0.85), size: CGSize(width: rect.width, height: 2))
-        lip.position = CGPoint(x: rect.midX, y: rect.maxY - 1)
-        lip.zPosition = 2.1
-        root.addChild(lip)
+        root.name = "rewardStep"
+        let tile = GameConfig.tileSize
+        let stepHeight = LevelBuilder.endlessStepHeight
+        // The tallest slab is the full platform; the three before it are one tile wide each.
+        let isPlatform = rect.width > tile + 0.5
+        let index = max(1, min(4, Int((rect.height * 4 / stepHeight).rounded())))
+        let previousHeight: CGFloat = index == 1 ? 0 : floor(CGFloat(index - 1) * stepHeight / 4)
+
+        let tone = theme.buildingTint.blended(with: UIColor(white: 0.30, alpha: 1), fraction: 0.6)
+        let riser = tone.blended(with: .black, fraction: 0.18)
+        let riserShade = tone.blended(with: .black, fraction: 0.42)
+        let tread = tone.blended(with: .white, fraction: 0.30)
+        let nosing = tone.blended(with: .white, fraction: 0.62)
+        let outline = UIColor(white: 0.07, alpha: 1)
+
+        func block(_ x: CGFloat, _ y: CGFloat, _ w: CGFloat, _ h: CGFloat, _ color: UIColor, z: CGFloat) {
+            guard w > 0, h > 0 else { return }
+            let node = SKSpriteNode(color: color, size: CGSize(width: w, height: h))
+            node.anchorPoint = .zero
+            node.position = CGPoint(x: x.rounded(), y: y.rounded())
+            node.zPosition = z
+            root.addChild(node)
+        }
+
+        let x = rect.minX.rounded()
+        let base = rect.minY.rounded()
+        let top = rect.maxY.rounded()
+        let exposedBottom = base + previousHeight
+        let exposedHeight = top - exposedBottom
+
+        // Riser face above the previous tread, with a shaded right cheek and a dark seam at its foot.
+        block(x, exposedBottom, rect.width, exposedHeight, riser, z: 2)
+        block(x + rect.width - 2, exposedBottom, 2, exposedHeight, riserShade, z: 2.05)
+        block(x, exposedBottom, rect.width, 1, riserShade, z: 2.05)
+        // Tread: dark lip on the collision line, lit nosing under it, tread surface below that.
+        block(x, top - 1, rect.width, 1, outline, z: 2.2)
+        block(x, top - 2, rect.width, 1, nosing, z: 2.1)
+        block(x, top - 4, rect.width, 2, tread, z: 2.1)
+        // Leading edge of the step catches the light; the outline closes the silhouette.
+        block(x, exposedBottom, 1, max(0, exposedHeight - 1), nosing.withAlphaComponent(0.7), z: 2.1)
+        block(x - 1, exposedBottom, 1, exposedHeight, outline, z: 2.15)
+
+        if isPlatform {
+            // Platform deck: plank seams every tile and a short skirt shadow onto the roof.
+            var seam = x + tile
+            while seam < rect.maxX - 2 {
+                block(seam, exposedBottom + 1, 1, exposedHeight - 4, riserShade, z: 2.06)
+                seam += tile
+            }
+            block(x, base - 2, rect.width, 2, UIColor(white: 0, alpha: 0.28), z: 1.9)
+            // Right end of the platform is a clean drop back to the roof.
+            block(rect.maxX.rounded(), base, 1, rect.height, outline, z: 2.15)
+        }
         return root
+    }
+}
+
+private extension UIColor {
+    /// Linear blend toward `other`, keeping this colour's alpha.
+    func blended(with other: UIColor, fraction: CGFloat) -> UIColor {
+        var r1: CGFloat = 0, g1: CGFloat = 0, b1: CGFloat = 0, a1: CGFloat = 1
+        var r2: CGFloat = 0, g2: CGFloat = 0, b2: CGFloat = 0, a2: CGFloat = 1
+        getRed(&r1, green: &g1, blue: &b1, alpha: &a1)
+        other.getRed(&r2, green: &g2, blue: &b2, alpha: &a2)
+        let t = max(0, min(1, fraction))
+        return UIColor(red: r1 + (r2 - r1) * t, green: g1 + (g2 - g1) * t, blue: b1 + (b2 - b1) * t, alpha: a1)
     }
 }

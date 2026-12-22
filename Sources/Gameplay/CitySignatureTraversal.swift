@@ -69,18 +69,22 @@ final class CitySignatureTraversal {
 
     /// Plans on a clear, ordinary roof before its entrance enters the camera.
     func sync(chunks: [SequenceChunk], cameraRight: CGFloat, runner: PlayerController,
-              nextBossX: CGFloat, reserved: (Int) -> Bool) {
-        guard mode == .endless, !runner.isDead, !runner.isFlying else { return }
-        if let offer {
-            if !chunks.contains(where: { $0.index == offer.chunk }) || offer.deck.maxX < runner.position.x - 180 {
+              nextBossX: CGFloat, reserved: (Int) -> Bool, cameraLeft: CGFloat = -.infinity) {
+        if mode == .endless, let offer {
+            // Deck posts and the longest ledge reach a few points past the deck's right edge.
+            let drawnRight = offer.deck.maxX + 24
+            if !chunks.contains(where: { $0.index == offer.chunk }) || drawnRight < cameraLeft {
+                // The route art stays on its roof until it has scrolled off the left edge.
                 self.offer?.root.removeFromParent()
                 self.offer = nil
-            } else {
-                if firstSeenMeters == nil && offer.triggerX <= cameraRight {
-                    firstSeenMeters = max(0, Int((offer.triggerX - startX) / 10))
-                }
-                return
             }
+        }
+        guard mode == .endless, !runner.isDead, !runner.isFlying else { return }
+        if let offer {
+            if firstSeenMeters == nil && offer.triggerX <= cameraRight {
+                firstSeenMeters = max(0, Int((offer.triggerX - startX) / 10))
+            }
+            return
         }
         guard cameraRight + 460 >= nextX else { return }
         for chunk in chunks {

@@ -130,20 +130,37 @@ extension LevelBuilder {
         return endlessDirector?.needsTraffic(at: endMeters) == true
     }
 
-    /// One iconic character on a plain roof. Daily runs never call this.
+    /// One occasional iconic character on a plain roof, or on a city set piece roof once the gap calls for it.
+    /// Daily runs never call this. Nothing appears until the first boss is behind the runner.
+    /// Spacing is counted in meters: a character waits `minimumSpacingMeters` after the last one,
+    /// which reads as roughly one character every 600 to 900 m. A set piece exit roof also qualifies,
+    /// and once the spacing has passed a later landing of the stretch does too, so set pieces,
+    /// long galleries and the boss cannot line up and hide the cast.
     func placeCityCastIfNeeded(on chunk: SequenceChunk, width: CGFloat, topY: CGFloat, originX: CGFloat) {
-        if cityCastCooldown > 0 {
-            cityCastCooldown -= 1
-            return
-        }
+        // The first boss roof starts at 1600 m. Stay clear until that encounter is behind the runner.
+        guard originX >= CGFloat(CityCastRules.leadIntroductionMeters) * 10 else { return }
+        if let lastBoss = chunks.last(where: { $0.bossState != nil }), originX < lastBoss.frame.maxX { return }
+        // Before the lead, the gap counts from its introduction meter; afterwards from the last figure.
+        let sinceX = lastCityCastX ?? CGFloat(CityCastRules.leadIntroductionMeters) * 10
+        let sinceMeters = (originX - sinceX) / 10
+        // The stretch's first chunk is the landing the runner has just committed to, so it stays clear.
+        // Later roofs of the stretch are ordinary landings; boats, water and falling roofs are not.
+        // Once the spacing has passed, those later roofs qualify too, so a stretch that runs into a
+        // gallery and a boss cannot hide the cast for most of a kilometer.
+        let firstSetPieceChunk = chunk.citySetPiece != nil && chunks.last?.citySetPiece != chunk.citySetPiece
+        // Boats, water and falling roofs never qualify, including a water crossing's exit roof.
+        let setPieceRoofOK = chunk.citySetPiece == nil
+            || ((chunk.isSetPieceExit || (sinceMeters >= CGFloat(CityCastRules.minimumSpacingMeters) && !firstSetPieceChunk))
+                && !chunk.isSetPieceBoat && chunk.waterRects.isEmpty && chunk.collapseState == nil)
         guard chunk.type == .roof,
-              chunk.citySetPiece == nil,
+              setPieceRoofOK,
               chunk.bossState == nil,
               !chunk.isTrafficOverpass,
               chunk.splitRoute == nil,
               longSplitRemaining == 0,
+              !chunk.forcesDownhillSlide,
               width >= 240,
-              chunk.frame.maxX < nextBossWorldX else { return }
+              chunk.frame.maxX + CityCastRules.bossApproachClearance < nextBossWorldX else { return }
         let meters = max(0, Int((originX / 10).rounded()))
         guard meters >= CityCastRules.leadIntroductionMeters else { return }
         // A relax roof stays empty. The character is a decision, not relief.
@@ -153,20 +170,31 @@ extension LevelBuilder {
         guard let character = CityCast.select(
             city: modifiers.city, distanceMeters: meters, previous: lastCityCast, seed: currentSeed &+ UInt64(chunk.index)
         ) else { return }
+        // Before the second character's meter the lead is the only choice. Once the lead has been
+        // met, wait for that meter rather than show the lead twice in a row.
+        if character == lastCityCast,
+           CityCast.available(in: modifiers.city, atMeters: meters).count < CityCastRules.charactersPerCity {
+            return
+        }
 
         // Stand clear of any obstacle the roof already carries. Prefer the right lip and scan
         // left so shorter or multi-obstacle roofs still find a genuinely safe spot.
+        let clearance = chunk.citySetPiece == nil ? CityCastRules.obstacleClearance : CityCastRules.setPieceObstacleClearance
         var spots: [CGFloat] = []
-        var candidate = originX + width - 16
+        var candidate = originX + width - CityCastRules.takeoffClearance
         while candidate >= originX + 120 {
             spots.append(candidate)
             candidate -= 16
         }
-        guard let characterX = spots.first(where: { x in
+        let characterX = spots.first { x in
+            // The figure, not the roof edge, keeps the spacing, so a wide roof cannot bunch two characters.
+            if lastCityCastX != nil, (x - sinceX) / 10 < CGFloat(CityCastRules.minimumSpacingMeters) { return false }
             let hazard = CityCastEncounter.hazardRect(dodge: character.dodge, roofY: topY, characterX: x)
-            guard hazard.minX >= originX + 48, hazard.maxX <= originX + width - 16 else { return false }
-            return chunk.obstacles.allSatisfy { $0.rect.maxX < hazard.minX - 24 || $0.rect.minX > hazard.maxX + 24 }
-        }) else { return }
+            guard hazard.minX >= originX + CityCastRules.landingClearance,
+                  hazard.maxX <= originX + width - CityCastRules.takeoffClearance else { return false }
+            return chunk.obstacles.allSatisfy { $0.rect.maxX < hazard.minX - clearance || $0.rect.minX > hazard.maxX + clearance }
+        }
+        guard let characterX else { return }
         let built = CityCastVisuals.build(
             character: character, roofY: topY, characterX: characterX,
             seed: currentSeed &+ UInt64(chunk.index)
@@ -181,8 +209,7 @@ extension LevelBuilder {
             telegraphSeconds: character.attack.telegraphSeconds
         )
         lastCityCast = character
-        // Leave room for the next split and the ordinary roofs around it.
-        cityCastCooldown = 8
+        lastCityCastX = characterX
     }
 
     func advanceCityCast(
@@ -216,7 +243,7 @@ extension LevelBuilder {
             } else if playerX > cast.figure.position.x + 24 {
                 cast.cleared = true
                 cast.phase = .resolved
-                cast.threat.isHidden = true
+                // The spent strike stays drawn behind the runner until the chunk is recycled.
                 events.append(.cityCastDodged)
             }
         case .resolved:

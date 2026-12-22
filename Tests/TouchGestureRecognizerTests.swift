@@ -228,6 +228,38 @@ final class TouchGestureRecognizerTests: XCTestCase {
         XCTAssertFalse(actions.contains(.dash(1)))
     }
 
+    func testSwipeUpFingerThatStaysDownHoldsTheClimbUntilLift() {
+        var r = TouchGestureRecognizer()
+        let origin = CGPoint(x: 100, y: 200)
+        _ = r.touchBegan(id: 1, location: origin, time: 0)
+        var actions = swipe(&r, id: 1, from: origin, to: CGPoint(x: 102, y: 160), startTime: 0, duration: 0.06)
+        actions += r.commitPendingJumps(now: 0.4)
+        XCTAssertTrue(actions.contains(.flight(1)), "got \(actions)")
+        XCTAssertTrue(actions.contains(.flightHoldBegan(1)), "the held swipe finger steers the climb: \(actions)")
+        XCTAssertFalse(containsJump(actions))
+        let lift = r.touchEnded(id: 1, time: 0.6, cancelled: false)
+        XCTAssertEqual(lift, [.flightHoldEnded(1)])
+    }
+
+    func testSlowSwipeUpFliesWithoutJumpingFirst() {
+        var r = TouchGestureRecognizer()
+        let origin = CGPoint(x: 100, y: 200)
+        _ = r.touchBegan(id: 1, location: origin, time: 0)
+        // 160 pt/s: still short of the flight threshold when the 90 ms jump commit arrives.
+        let actions = swipe(&r, id: 1, from: origin, to: CGPoint(x: 100, y: 152), startTime: 0, duration: 0.3)
+        XCTAssertTrue(actions.contains(.flight(1)), "got \(actions)")
+        XCTAssertFalse(containsJump(actions), "a slow swipe up must not jump before it flies: \(actions)")
+    }
+
+    func testSwipeUpFingerPullingBackDownDivesOutOfFlight() {
+        var r = TouchGestureRecognizer()
+        let origin = CGPoint(x: 100, y: 200)
+        _ = r.touchBegan(id: 1, location: origin, time: 0)
+        _ = swipe(&r, id: 1, from: origin, to: CGPoint(x: 100, y: 160), startTime: 0, duration: 0.06)
+        let down = swipe(&r, id: 1, from: CGPoint(x: 100, y: 160), to: CGPoint(x: 100, y: 190), startTime: 0.3, duration: 0.06)
+        XCTAssertEqual(down.prefix(3).map { "\($0)" }, ["\(TouchGestureAction.flightHoldEnded(1))", "\(TouchGestureAction.slide(1))", "\(TouchGestureAction.slideHoldBegan(1))"], "got \(down)")
+    }
+
     func testSwipeDownAndSwipeRightStillClassifyAccuratelyBesideFlight() {
         var down = TouchGestureRecognizer()
         let downOrigin = CGPoint(x: 100, y: 150)

@@ -74,9 +74,26 @@ public enum GameConfig {
     public static let flightDescendSpeed: CGFloat = 290
     /// How fast vertical speed follows the climb/descend target (per second). Higher = snappier.
     public static let flightSteerResponse: CGFloat = 18
-    public static let flightWallPenalty: TimeInterval = 0.55
-    /// Lip height that can be skimmed without a wall-bump penalty. Larger values popped the runner onto roofs.
+    /// Fastest change of vertical speed while steering (units/s²). Caps the jerk of a press or lift
+    /// without slowing the response once the target speed is near.
+    public static let flightSteerAccel: CGFloat = 2600
+    /// A press shorter than this still climbs for this long, so quick taps read as a nudge upward.
+    public static let flightTapClimbDuration: TimeInterval = 0.10
+    /// After a climb is released the runner holds its height this long before descending.
+    public static let flightLevelHoldDuration: TimeInterval = 0.14
+    /// Seconds to blend from the takeoff rise into steering once the finger takes over.
+    public static let flightRiseHandoff: TimeInterval = 0.15
+    /// Lip height that can be skimmed without a wall bump. Larger values popped the runner onto roofs.
     public static let flightWallVaultTolerance: CGFloat = 6
+    /// Extra downward reach used to decide whether a roof edge can be landed on instead of bumped.
+    public static let flightRoofEdgeReach: CGFloat = 14
+    /// Longest forward look for a roof when flight ends over a gap, measured at flight speed.
+    public static let flightExitLookahead: TimeInterval = 0.6
+    /// Safety cap on the post-flight height hold. The hold itself lasts only as long as the
+    /// slowed runner needs to reach a roof that was inside the look-ahead, and it ends as soon
+    /// as the feet are over that roof. One second was too short: flight ends near 520 and the
+    /// runner drops back near 150, so a roof still inside the look-ahead could be missed.
+    public static let flightExitGlideMax: TimeInterval = 2.4
     public static let flightRiseDuration: TimeInterval = 0.55
     public static let flightWarningDuration: TimeInterval = 0.6
     public static let flightGlideDuration: TimeInterval = 0.25

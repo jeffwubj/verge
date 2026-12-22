@@ -525,7 +525,7 @@ final class PlayerControllerTests: XCTestCase {
         XCTAssertGreaterThanOrEqual(controller.position.y, GameConfig.flightMinY - 0.01)
     }
 
-    func testFlightWallBumpClearsWallAndAppliesTimePenaltyWithoutDying() {
+    func testFlightWallBumpClearsWallWithoutDyingOrLosingFlightTime() {
         let controller = PlayerController(startPosition: CGPoint(x: 0, y: 140))
         controller.addEnergy(1.0)
         controller.advance(dt: dt, input: PlayerInput(flightJustPressed: true), solidRects: [], isNearTakeoffEdge: false)
@@ -544,7 +544,8 @@ final class PlayerControllerTests: XCTestCase {
                 XCTAssertLessThanOrEqual(controller.hitbox.maxX, wall.minX + 0.6)
                 XCTAssertLessThan(controller.hitbox.minY, wall.maxY)
                 XCTAssertGreaterThan(controller.velocity.y, 0)
-                XCTAssertLessThan(controller.flightTimer, timerBeforeBump)
+                // A bump no longer cuts flight time: the wall already holds the runner until the feet clear.
+                XCTAssertGreaterThan(controller.flightTimer, timerBeforeBump - 0.1)
             }
             if sawBump && controller.hitbox.minY >= wall.maxY - 0.1 {
                 cleared = true

@@ -152,6 +152,9 @@ private final class GameSKView: SKView {
     /// Touches whose jump is currently pressed on the scene; jump stays held while any remain.
     private var jumpingTouches: Set<TouchID> = []
     private var slideHoldTouches: Set<TouchID> = []
+    /// Swipe-up fingers still down. They steer flight only when the swipe actually launched it.
+    private var flightHoldTouches: Set<TouchID> = []
+    private var flightLaunchedBySwipe = false
     private var jumpCommitWorkItem: DispatchWorkItem?
 
     override var canBecomeFirstResponder: Bool { true }
@@ -261,8 +264,11 @@ private final class GameSKView: SKView {
         touchIDs.removeAll()
         jumpingTouches.removeAll()
         slideHoldTouches.removeAll()
+        flightHoldTouches.removeAll()
+        flightLaunchedBySwipe = false
         gameScene?.setJumpPressed(false)
         gameScene?.setSlidePressed(false)
+        gameScene?.setFlightClimbHeld(false)
     }
 
     private func apply(_ actions: [TouchGestureAction]) {
@@ -285,6 +291,11 @@ private final class GameSKView: SKView {
             case .slideHoldBegan(let id):
                 slideHoldTouches.insert(id)
                 gameScene.setSlidePressed(true)
+                // A swipe-up finger that pulls back down becomes the dive; it stops climbing.
+                if flightHoldTouches.remove(id) != nil && flightHoldTouches.isEmpty {
+                    gameScene.setFlightClimbHeld(false)
+                    flightLaunchedBySwipe = false
+                }
 
             case .slideHoldEnded(let id):
                 slideHoldTouches.remove(id)
@@ -296,7 +307,20 @@ private final class GameSKView: SKView {
                 gameScene.triggerDash()
 
             case .flight:
-                gameScene.triggerFlight()
+                flightLaunchedBySwipe = gameScene.triggerFlight()
+
+            case .flightHoldBegan(let id):
+                // The swipe finger keeps steering: held climbs, lifted glides then descends.
+                guard flightLaunchedBySwipe else { break }
+                flightHoldTouches.insert(id)
+                gameScene.setFlightClimbHeld(true)
+
+            case .flightHoldEnded(let id):
+                flightHoldTouches.remove(id)
+                if flightHoldTouches.isEmpty {
+                    gameScene.setFlightClimbHeld(false)
+                    flightLaunchedBySwipe = false
+                }
 
             case .ambiguousSwipe:
                 gameScene.noteAmbiguousSwipe()

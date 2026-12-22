@@ -313,59 +313,127 @@ public enum CitySetPieceArt {
     // MARK: Car roofs
 
     private static func drawCarRoofs(city: GameCity, p: CityArtPalette, c: PixelCanvas, rng: inout CityArtRNG) {
-        // Cars nose to tail; their roofs are the run surface, so the roof line stays flat and bright.
+        // A jam seen from the side: cars nose to tail on asphalt. Every cabin roof sits on the
+        // same row so the run surface reads as one line, with glass, sills and wheels below it.
         c.fillRect(0, 0, c.width, c.height, p.dark)
-        // Road below.
-        c.fillRect(0, 50, c.width, c.height - 50, p.wallDark)
-        for x in stride(from: 4, to: c.width, by: 16) { c.hLine(x, 57, 8, p.trim) }
+        // Road: asphalt with a kerb, lane dashes and a gutter shadow.
+        c.fillRect(0, 48, c.width, c.height - 48, p.wallDark)
+        c.hLine(0, 48, c.width, p.trim)
+        c.hLine(0, 49, c.width, p.ink)
+        for x in stride(from: 4, to: c.width, by: 16) { c.hLine(x, 58, 8, p.trim) }
+        for y in stride(from: 52, to: c.height, by: 3) {
+            for x in stride(from: (y / 3) % 2 * 2, to: c.width, by: 5) { c.set(x, y, p.dark) }
+        }
+        let paints: [RGBA] = [p.accent, p.wall, RGBA.hex(0xD8D4CC), RGBA.hex(0x2E3440), RGBA.hex(0xC8A030)]
         var x = 0
+        var index = 0
         while x < c.width {
             let w: Int
             let body: RGBA
-            let roofInset: Int
+            let tuk: Bool
             switch city {
             case .losAngeles:
-                w = 44
-                body = rng.chance(0.5) ? p.accent : p.wall
-                roofInset = 12
+                w = 46
+                body = paints[rng.int(0..<paints.count)]
+                tuk = false
             case .beijing:
-                // Taxi: body with a bright roof sign.
-                w = 40
+                // Taxi: one livery with a bright roof sign.
+                w = 42
                 body = p.accent
-                roofInset = 10
+                tuk = false
             default:
                 // Bangkok: tuk-tuk with a canopy, alternating with sedans.
-                w = rng.chance(0.5) ? 30 : 40
-                body = w == 30 ? p.accent : p.wall
-                roofInset = w == 30 ? 3 : 10
+                tuk = index % 2 == 0
+                w = tuk ? 32 : 42
+                body = tuk ? p.accent : paints[rng.int(1..<paints.count)]
             }
             let right = min(c.width, x + w)
             let width = right - x
-            guard width > roofInset * 2 + 2 else { break }
-            // Lower body.
-            c.fillRect(x + 1, 14, width - 2, 32, body)
-            // Cabin roof, the surface the runner lands on.
-            c.fillRect(x + roofInset, 0, width - roofInset * 2, 14, body)
-            c.hLine(x + roofInset, 0, width - roofInset * 2, p.light)
-            c.hLine(x + roofInset, 1, width - roofInset * 2, p.glow)
-            // Windshield and rear glass.
-            if roofInset > 4 {
-                c.fillRect(x + 3, 6, roofInset - 4, 8, p.light)
-                c.fillRect(x + width - roofInset + 1, 6, roofInset - 4, 8, p.light)
-            }
-            if city == .beijing {
-                c.fillRect(x + width / 2 - 5, 0, 10, 3, p.glow)
-            }
-            if city == .bangkok && w == 30 {
-                c.hLine(x + 2, 4, width - 4, p.trim)
-            }
-            // Wheels.
-            c.fillCircle(x + 8, 46, 5, p.ink)
-            c.fillCircle(x + width - 9, 46, 5, p.ink)
-            c.fillCircle(x + 8, 46, 2, p.trim)
-            c.fillCircle(x + width - 9, 46, 2, p.trim)
-            x = right + 2
+            guard width > 20 else { break }
+            drawCarSide(c, x: x, width: width, body: body, tuk: tuk, taxi: city == .beijing, p: p)
+            x = right + 1
+            index += 1
         }
+    }
+
+    /// One car in side view. The roof panel is rows 0-4 across the whole width, so neighbouring
+    /// roofs join into a single running line; the cabin glass sits directly under it.
+    private static func drawCarSide(_ c: PixelCanvas, x: Int, width w: Int, body: RGBA, tuk: Bool, taxi: Bool, p: CityArtPalette) {
+        let lit = lighten(body, 0.32)
+        let shade = darken(body, 0.32)
+        let deep = darken(body, 0.55)
+        let glass = RGBA.hex(0x6E8EA6), glassLit = RGBA.hex(0xB4D2E4), glassDark = RGBA.hex(0x3E5A70)
+        // Ground shadow.
+        c.hLine(x + 2, 50, w - 4, RGBA.rgb(0, 0, 0, 110))
+        // Roof panel: the landing surface.
+        c.fillRect(x, 0, w, 5, body)
+        c.hLine(x, 0, w, lit)
+        c.hLine(x, 4, w, shade)
+        c.vLine(x, 0, 5, p.ink)
+        c.vLine(x + w - 1, 0, 5, p.ink)
+        if tuk {
+            // Tuk-tuk: open cabin with a canvas hood on posts, bench seat, one front wheel.
+            c.fillRect(x + 1, 5, w - 2, 12, p.dark)
+            c.fillRect(x + 2, 5, 2, 12, shade)
+            c.fillRect(x + w - 4, 5, 2, 12, shade)
+            c.fillRect(x + 6, 12, w - 12, 4, RGBA.hex(0x3A2A22))
+            c.fillRect(x + 1, 17, w - 2, 14, body)
+            c.hLine(x + 1, 17, w - 2, lit)
+            c.fillRect(x + 1, 31, w - 2, 4, shade)
+            for cx in [x + 8, x + w - 9] { drawWheel(c, cx: cx, cy: 43, p: p) }
+            c.fillRect(x + w - 3, 20, 2, 3, RGBA.hex(0xF4E8B0))
+        } else {
+            // Sedan: glass band with A, B and C pillars, doors, sill, arches.
+            c.fillRect(x + 1, 5, w - 2, 11, glass)
+            c.hLine(x + 1, 5, w - 2, glassLit)
+            c.hLine(x + 1, 15, w - 2, glassDark)
+            c.fillRect(x + 1, 5, 4, 11, body)
+            c.fillRect(x + w - 5, 5, 4, 11, body)
+            c.fillRect(x + w / 2 - 1, 5, 3, 11, shade)
+            // Reflection streak in the glass.
+            c.line(x + 8, 14, x + 13, 6, glassLit)
+            c.fillRect(x + 1, 16, w - 2, 14, body)
+            c.hLine(x + 1, 16, w - 2, lit)
+            c.vLine(x + w / 2, 17, 12, shade)
+            c.fillRect(x + w / 2 - 7, 19, 4, 1, deep)
+            c.fillRect(x + w / 2 + 4, 19, 4, 1, deep)
+            c.fillRect(x + 1, 30, w - 2, 5, shade)
+            c.hLine(x + 1, 30, w - 2, deep)
+            // Arches cut into the sill.
+            for cx in [x + 10, x + w - 11] {
+                c.fillRect(cx - 6, 33, 13, 3, p.dark)
+                drawWheel(c, cx: cx, cy: 43, p: p)
+            }
+            // Lamps and bumpers.
+            c.fillRect(x + 1, 19, 3, 4, RGBA.hex(0xF4E8B0))
+            c.fillRect(x + w - 4, 19, 3, 4, RGBA.hex(0xC8302A))
+            c.fillRect(x, 26, 2, 4, deep)
+            c.fillRect(x + w - 2, 26, 2, 4, deep)
+            if taxi {
+                c.fillRect(x + w / 2 - 6, 0, 12, 3, p.glow)
+                c.hLine(x + w / 2 - 6, 0, 12, p.light)
+            }
+        }
+        // Outline the body sides.
+        c.vLine(x, 5, 30, p.ink)
+        c.vLine(x + w - 1, 5, 30, p.ink)
+    }
+
+    private static func drawWheel(_ c: PixelCanvas, cx: Int, cy: Int, p: CityArtPalette) {
+        c.fillCircle(cx, cy, 6, p.ink)
+        c.fillCircle(cx, cy, 3, RGBA.hex(0x9AA0A8))
+        c.set(cx, cy, RGBA.hex(0x4A4E56))
+        c.set(cx - 1, cy - 1, RGBA.hex(0xD0D4DA))
+    }
+
+    static func lighten(_ color: RGBA, _ t: Double) -> RGBA {
+        func ch(_ v: UInt8) -> Int { Int(Double(v) + (255 - Double(v)) * t) }
+        return RGBA.rgb(ch(color.r), ch(color.g), ch(color.b), Int(color.a))
+    }
+
+    static func darken(_ color: RGBA, _ t: Double) -> RGBA {
+        func ch(_ v: UInt8) -> Int { Int(Double(v) * (1 - t)) }
+        return RGBA.rgb(ch(color.r), ch(color.g), ch(color.b), Int(color.a))
     }
 
     // MARK: Upper viaduct (New York)
@@ -469,58 +537,92 @@ public enum CitySetPieceArt {
     // MARK: Broken bridge
 
     private static func drawBrokenBridge(city: GameCity, p: CityArtPalette, c: PixelCanvas, rng: inout CityArtRNG) {
-        // Two deck stubs with a gap. The broken ends are jagged and the gap is dark: do not run straight.
+        // Two deck stubs over a dark drop. Each stub is a concrete slab with a lit deck, a fascia
+        // band, a girder shadow line, and a jagged fracture with bent rebar at the gap.
         let gapStart = 62 + rng.int(0..<8)
         let gapEnd = gapStart + 30 + rng.int(0..<6)
-        c.fillRect(0, 0, gapStart, c.height, p.wall)
-        c.fillRect(gapEnd, 0, c.width - gapEnd, c.height, p.wall)
-        c.fillRect(gapStart, 0, gapEnd - gapStart, c.height, RGBA.rgb(10, 12, 18))
-        // Jagged breaks.
-        for i in 0..<6 {
-            let y = i * 10
-            let bite = rng.int(0..<5)
-            c.fillRect(gapStart - bite, y, bite, 10, RGBA.rgb(10, 12, 18))
-            let bite2 = rng.int(0..<5)
-            c.fillRect(gapEnd, y + 4, bite2, 10, RGBA.rgb(10, 12, 18))
+        let drop = RGBA.rgb(10, 12, 18)
+        c.fillRect(0, 0, c.width, c.height, drop)
+        let lit = lighten(p.wall, 0.3), shade = darken(p.wall, 0.35), deep = darken(p.wall, 0.6)
+        // Fracture profile per row: how far the slab survives toward the gap.
+        func bite(_ y: Int) -> Int { 3 + Int(5.0 * abs(sin(Double(y) * 0.5))) + rng.int(0..<3) }
+        for y in 0..<c.height {
+            let leftEnd = gapStart - bite(y)
+            let rightStart = gapEnd + bite(y)
+            c.hLine(0, y, leftEnd, p.wall)
+            c.hLine(rightStart, y, c.width - rightStart, p.wall)
+            // Fracture face: shaded concrete, dark edge, aggregate flecks.
+            c.hLine(leftEnd - 2, y, 2, shade)
+            c.set(leftEnd, y, p.ink)
+            c.hLine(rightStart, y, 2, shade)
+            c.set(rightStart - 1, y, p.ink)
+            if rng.chance(0.35) { c.set(leftEnd - 3, y, lit) }
+            if rng.chance(0.35) { c.set(rightStart + 2, y, lit) }
         }
-        c.hLine(0, 0, gapStart, p.light)
-        c.hLine(gapEnd, 0, c.width - gapEnd, p.light)
-        c.hLine(0, 1, gapStart, p.trim)
-        c.hLine(gapEnd, 1, c.width - gapEnd, p.trim)
-        // Exposed rebar and a hanging cable at the break.
-        for y in stride(from: 6, to: 30, by: 7) {
-            c.hLine(gapStart - 2, y, 6, p.trim)
-            c.hLine(gapEnd - 4, y + 3, 6, p.trim)
+        // Deck surface and fascia on both stubs.
+        for (x0, x1) in [(0, gapStart - 4), (gapEnd + 4, c.width)] {
+            c.hLine(x0, 0, x1 - x0, p.light)
+            c.hLine(x0, 1, x1 - x0, p.trim)
+            c.hLine(x0, 2, x1 - x0, lit)
+            c.hLine(x0, 8, x1 - x0, shade)
+            c.hLine(x0, 9, x1 - x0, deep)
+            // Girder shadow under the fascia, and panel joints.
+            c.hLine(x0, 22, x1 - x0, shade)
+            for x in stride(from: x0 + 10, to: x1 - 4, by: 20) { c.vLine(x, 10, 12, shade) }
         }
-        c.line(gapStart, 2, gapStart + 10, 26, p.ink)
-        c.line(gapEnd, 2, gapEnd - 8, 30, p.ink)
+        // Bent rebar poking from both fractures.
+        for y in stride(from: 12, to: 44, by: 10) {
+            let lx = gapStart - 8
+            c.hLine(lx, y, 5, RGBA.hex(0x8A4A2A))
+            c.set(lx + 5, y + 1, RGBA.hex(0x8A4A2A))
+            c.set(lx + 6, y + 2, RGBA.hex(0x8A4A2A))
+            let rx = gapEnd + 3
+            c.hLine(rx, y + 4, 5, RGBA.hex(0x8A4A2A))
+            c.set(rx - 1, y + 5, RGBA.hex(0x8A4A2A))
+            c.set(rx - 2, y + 6, RGBA.hex(0x8A4A2A))
+        }
+        // Cracks running back from each break into the slab.
+        c.line(gapStart - 12, 3, gapStart - 17, 14, p.ink)
+        c.line(gapStart - 17, 14, gapStart - 14, 24, p.ink)
+        c.line(gapEnd + 12, 3, gapEnd + 18, 12, p.ink)
+        c.line(gapEnd + 18, 12, gapEnd + 15, 26, p.ink)
+        // Fallen debris in the drop.
+        for _ in 0..<8 {
+            let x = rng.int(gapStart + 2..<gapEnd - 4)
+            let y = rng.int(30..<c.height - 3)
+            c.fillRect(x, y, 3, 2, shade)
+        }
 
         switch city {
         case .newYork:
-            // Suspension cables sweeping down to the deck on both sides.
-            for x in stride(from: 4, to: gapStart - 4, by: 10) { c.line(x, 0, x + 4, 18, p.accent) }
-            for x in stride(from: gapEnd + 4, to: c.width - 4, by: 10) { c.line(x, 0, x - 4, 18, p.accent) }
+            // Suspension cables sweeping down to the deck on both sides, riveted tower leg.
+            for x in stride(from: 4, to: gapStart - 14, by: 10) { c.line(x, 0, x + 4, 18, p.accent) }
+            for x in stride(from: gapEnd + 14, to: c.width - 4, by: 10) { c.line(x, 0, x - 4, 18, p.accent) }
             c.fillRect(20, 2, 6, 40, p.wallDark)
+            c.vLine(21, 2, 40, p.trim)
         case .losAngeles:
             // Freeway: lane dashes and a concrete median.
-            for x in stride(from: 6, to: gapStart - 10, by: 14) { c.hLine(x, 20, 7, p.light) }
-            for x in stride(from: gapEnd + 6, to: c.width - 8, by: 14) { c.hLine(x, 20, 7, p.light) }
-            c.hLine(0, 34, gapStart, p.trim)
-            c.hLine(gapEnd, 34, c.width - gapEnd, p.trim)
+            for x in stride(from: 6, to: gapStart - 16, by: 14) { c.hLine(x, 30, 7, p.light) }
+            for x in stride(from: gapEnd + 16, to: c.width - 8, by: 14) { c.hLine(x, 30, 7, p.light) }
+            c.hLine(0, 40, gapStart - 6, p.trim)
+            c.hLine(gapEnd + 6, 40, c.width - gapEnd - 6, p.trim)
         case .sanFrancisco:
             // International-orange towers and suspender lines.
             c.fillRect(24, 0, 7, c.height, p.accent)
             c.fillRect(c.width - 32, 0, 7, c.height, p.accent)
+            c.vLine(25, 0, c.height, lighten(p.accent, 0.3))
             c.hLine(24, 14, 7, p.dark)
             c.hLine(c.width - 32, 14, 7, p.dark)
         case .barcelona:
-            // Stone arch stubs under each side.
+            // Stone arch stubs under each side, with voussoir joints.
             c.strokeArcTop(cx: 30, cy: c.height, radius: 26, color: p.trim)
+            c.strokeArcTop(cx: 30, cy: c.height, radius: 25, color: shade)
             c.strokeArcTop(cx: c.width - 30, cy: c.height, radius: 26, color: p.trim)
+            c.strokeArcTop(cx: c.width - 30, cy: c.height, radius: 25, color: shade)
         case .bangkok:
-            // Footbridge with a striped rail.
-            for x in stride(from: 0, to: gapStart, by: 8) { c.fillRect(x, 4, 4, 4, x / 8 % 2 == 0 ? p.accent : p.light) }
-            for x in stride(from: gapEnd, to: c.width, by: 8) { c.fillRect(x, 4, 4, 4, x / 8 % 2 == 0 ? p.accent : p.light) }
+            // Footbridge with a striped rail below the deck.
+            for x in stride(from: 0, to: gapStart - 6, by: 8) { c.fillRect(x, 4, 4, 3, x / 8 % 2 == 0 ? p.accent : p.light) }
+            for x in stride(from: gapEnd + 6, to: c.width, by: 8) { c.fillRect(x, 4, 4, 3, x / 8 % 2 == 0 ? p.accent : p.light) }
         default:
             break
         }
@@ -551,42 +653,56 @@ public enum CitySetPieceArt {
     // MARK: Downhill (San Francisco)
 
     private static func drawDownhill(p: CityArtPalette, c: PixelCanvas, rng: inout CityArtRNG) {
-        // The surface drops from the top-left to the bottom-right in wide steps, like a hill street.
-        // Below the surface is the street mass; above it is open sky (transparent).
+        // The hill street drops from the top-left to the bottom-right in wide stone steps, the way
+        // the steep San Francisco blocks are built. Below the surface is the retaining wall and the
+        // house fronts; above it is open sky (transparent). No floating cues: the slope is the art.
         let steps = 8
         let stepW = c.width / steps
         let drop = (c.height - 24) / steps
+        let lit = lighten(p.wall, 0.28), shade = darken(p.wall, 0.3), deep = darken(p.wall, 0.55)
+        let stone = RGBA.hex(0xC8BCA6), stoneLit = RGBA.hex(0xE6DCC6), stoneShade = RGBA.hex(0x8E8472)
         for s in 0..<steps {
             let x = s * stepW
             let y = 8 + s * drop
             c.fillRect(x, y, stepW, c.height - y, p.wall)
-            // Bright lip and a curb stripe so the slope direction is readable.
-            c.hLine(x, y, stepW, p.light)
-            c.hLine(x, y + 1, stepW, p.trim)
-            c.vLine(x, y, drop, p.ink)
-            // Garage doors and bay windows stepping down with the street.
-            let lit = rng.chance(0.5)
-            c.fillRect(x + 6, y + 6, 10, 8, lit ? p.light : p.dark)
-            c.strokeRect(x + 6, y + 6, 10, 8, p.trim)
-            if s % 2 == 0 {
-                c.fillRect(x + 4, y + 18, stepW - 8, 3, p.accent)
+            // Coping course: pale stone with a lit top, a shaded underside and mortar joints.
+            c.fillRect(x, y, stepW, 4, stone)
+            c.hLine(x, y, stepW, stoneLit)
+            c.hLine(x, y + 3, stepW, stoneShade)
+            for mx in stride(from: x + 5, to: x + stepW, by: 6) { c.vLine(mx, y + 1, 2, stoneShade) }
+            // Riser at the step: lit edge, shaded face, dark seam where it meets the next tread.
+            if s > 0 {
+                c.vLine(x, y - drop, drop + 4, lit)
+                c.vLine(x + 1, y - drop, drop + 4, shade)
+                c.vLine(x - 1, y - drop, drop, p.ink)
             }
+            // Retaining wall courses under the coping.
+            for cy in stride(from: y + 6, to: min(c.height - 1, y + 6 + drop * 2), by: 4) {
+                c.hLine(x, cy, stepW, shade)
+                for mx in stride(from: x + ((cy / 4) % 2) * 4, to: x + stepW, by: 8) { c.vLine(mx, cy - 3, 3, shade) }
+            }
+            // Garage door or bay window stepping down with the street.
+            if s % 2 == 0 {
+                c.fillRect(x + 5, y + 8, 11, 12, p.dark)
+                c.strokeRect(x + 5, y + 8, 11, 12, p.trim)
+                for gy in stride(from: y + 10, to: y + 19, by: 2) { c.hLine(x + 6, gy, 9, deep) }
+            } else {
+                let litPane = rng.chance(0.5)
+                c.fillRect(x + 6, y + 8, 9, 8, litPane ? p.light : p.dark)
+                c.strokeRect(x + 6, y + 8, 9, 8, p.trim)
+                c.vLine(x + 10, y + 8, 8, p.trim)
+                c.hLine(x + 5, y + 16, 11, stoneShade)
+            }
+            // Pavement band at the foot of each step.
+            c.hLine(x, y + drop - 1, stepW, deep)
         }
-        // Cable-car rails running down the hill, drawn just above the surface line.
+        // Cable-car rails set into the street, following the slope, with the slot between them.
         for s in 0..<(steps - 1) {
             let x0 = s * stepW
-            let y0 = 6 + s * drop
-            c.line(x0, y0, x0 + stepW, y0 + drop, p.ink)
-            c.line(x0, y0 + 2, x0 + stepW, y0 + drop + 2, p.ink)
-        }
-        // Downhill chevrons floating above the slope: a direction cue, not text.
-        for i in 0..<3 {
-            let cx = 30 + i * 46
-            let cy = 2 + i * drop + 6
-            c.line(cx, cy, cx + 5, cy + 4, p.glow)
-            c.line(cx + 5, cy + 4, cx, cy + 8, p.glow)
-            c.line(cx + 4, cy, cx + 9, cy + 4, p.glow)
-            c.line(cx + 9, cy + 4, cx + 4, cy + 8, p.glow)
+            let y0 = 5 + s * drop
+            c.line(x0, y0, x0 + stepW, y0 + drop, RGBA.hex(0x3A3A42))
+            c.line(x0, y0 + 3, x0 + stepW, y0 + drop + 3, RGBA.hex(0x3A3A42))
+            c.line(x0, y0 + 1, x0 + stepW, y0 + drop + 1, p.ink)
         }
         c.hLine(0, c.height - 1, c.width, p.ink)
     }
@@ -594,37 +710,59 @@ public enum CitySetPieceArt {
     // MARK: Stairs
 
     private static func drawStairs(city: GameCity, p: CityArtPalette, c: PixelCanvas, rng: inout CityArtRNG) {
-        // A staircase climbing from the bottom-left to the top-right. Each tread is a bright lip.
+        // A stone staircase climbing from the bottom-left to the top-right. Each step has a lit
+        // nosing, a shaded tread, a riser with a dark seam at its foot, and the side wall carries
+        // the same coursing as the city facades. A rail on posts follows the flight.
         let steps = 10
         let stepW = c.width / steps
         let rise = (c.height - 12) / steps
+        let lit = lighten(p.wall, 0.32), shade = darken(p.wall, 0.3), deep = darken(p.wall, 0.55)
+        let tread = lighten(p.wall, 0.18)
         for s in 0..<steps {
             let x = s * stepW
             let y = c.height - 8 - s * rise
             c.fillRect(x, y, c.width - x, c.height - y, p.wall)
+            // Side wall coursing under the flight.
+            for cy in stride(from: y + rise + 2, to: c.height - 1, by: 5) {
+                c.hLine(x, cy, c.width - x, shade)
+            }
+            // Tread: lit nosing, tread surface, shadow line at the back.
             c.hLine(x, y, stepW, p.light)
-            c.hLine(x, y + 1, stepW, p.trim)
+            c.hLine(x, y + 1, stepW, tread)
+            c.hLine(x, y + 2, stepW, lit)
+            // Riser face with a seam at its foot and a shaded right edge.
+            c.fillRect(x, y + 3, stepW, max(1, rise - 3), shade)
+            c.hLine(x, y + rise - 1, stepW, deep)
             c.vLine(x, y, rise, p.ink)
+            c.vLine(x + 1, y + 1, rise - 1, lit)
             if city == .barcelona {
-                // Mosaic riser tiles.
-                for tx in stride(from: x + 1, to: x + stepW - 1, by: 3) {
-                    c.set(tx, y + 3, (tx / 3 + s) % 2 == 0 ? p.accent : p.glow)
+                // Mosaic riser tiles: trencadís chips in two colours.
+                for tx in stride(from: x + 2, to: x + stepW - 1, by: 3) {
+                    c.set(tx, y + 4, (tx / 3 + s) % 2 == 0 ? p.accent : p.glow)
+                    if rise > 5 { c.set(tx + 1, y + 5, (tx / 3 + s) % 2 == 0 ? p.glow : p.accent) }
                 }
             }
         }
-        // Handrail following the stair.
+        // Rail: a handrail two pixels thick on posts set into every other tread.
         for s in 0..<(steps - 1) {
             let x0 = s * stepW
             let y0 = c.height - 22 - s * rise
             c.line(x0, y0, x0 + stepW, y0 - rise, p.ink)
-            c.vLine(x0 + 2, y0, 12, p.ink)
+            c.line(x0, y0 + 1, x0 + stepW, y0 - rise + 1, darken(p.trim, 0.2))
+            if s % 2 == 0 {
+                c.vLine(x0 + 3, y0 + 1, 14, p.ink)
+                c.vLine(x0 + 4, y0 + 1, 14, darken(p.trim, 0.3))
+            }
         }
         if city == .sanFrancisco {
-            // Garden beds beside the Filbert-style steps.
+            // Garden beds and a lamp beside the Filbert-style steps.
             for s in stride(from: 1, to: steps, by: 3) {
-                let x = s * stepW + 4
+                let x = s * stepW + 5
                 let y = c.height - 8 - s * rise
-                c.fillRect(x, y - 4, 6, 4, p.accent)
+                c.fillRect(x, y - 5, 8, 5, RGBA.hex(0x6A4A34))
+                c.hLine(x, y - 5, 8, RGBA.hex(0x8A6448))
+                c.fillRect(x + 1, y - 8, 2, 3, p.accent)
+                c.fillRect(x + 4, y - 9, 3, 4, RGBA.hex(0x4F8A4A))
                 _ = rng.chance(0.5)
             }
         }
@@ -633,63 +771,111 @@ public enum CitySetPieceArt {
     // MARK: Corridor
 
     private static func drawCorridor(city: GameCity, p: CityArtPalette, c: PixelCanvas, rng: inout CityArtRNG) {
-        // A long enclosed hall: ceiling band, repeating lights and pillars that shrink toward a
-        // vanishing point on the right, and a floor. The repetition tells the runner it is long.
+        // A long enclosed hall in one-point perspective: a panelled ceiling with recessed light
+        // strips, a tiled back wall with a dado rail, pillars that shrink toward a lit exit on the
+        // right, and a floor with slab joints converging on the vanishing point.
+        let vx = c.width - 22
+        let vy = c.height / 2
+        let wallLit = lighten(p.wallDark, 0.12), wallShade = darken(p.wallDark, 0.35)
         c.fillRect(0, 0, c.width, c.height, p.wallDark)
-        // Ceiling.
+        // Back wall gradient bands: lighter near the ceiling lights, darker at the skirting.
+        c.fillRect(0, 13, c.width, 6, wallLit)
+        c.fillRect(0, c.height - 20, c.width, 7, wallShade)
+        // Dado rail along the wall.
+        c.hLine(0, vy + 8, c.width, p.trim)
+        c.hLine(0, vy + 9, c.width, wallShade)
+
+        // Ceiling: panels with seams converging toward the exit, and a cornice.
         c.fillRect(0, 0, c.width, 12, p.wall)
+        for x in stride(from: 0, to: c.width, by: 12) {
+            c.vLine(x, 0, 11, darken(p.wall, 0.25))
+            c.hLine(x + 1, 1, 10, lighten(p.wall, 0.12))
+        }
         c.hLine(0, 12, c.width, p.ink)
         c.hLine(0, 11, c.width, p.trim)
-        // Floor.
+        c.hLine(0, 10, c.width, lighten(p.wall, 0.2))
+        // Floor: slabs with joints that converge on the vanishing point, and a lit near edge.
         c.fillRect(0, c.height - 12, c.width, 12, p.wall)
         c.hLine(0, c.height - 12, c.width, p.light)
         c.hLine(0, c.height - 11, c.width, p.trim)
+        c.hLine(0, c.height - 1, c.width, p.ink)
+        for x in stride(from: 0, to: c.width, by: 14) {
+            let lean = (vx - x) / 24
+            c.line(x, c.height - 1, x + lean, c.height - 11, darken(p.wall, 0.3))
+        }
+        c.hLine(0, c.height - 6, c.width, darken(p.wall, 0.18))
 
         // Perspective lines from the corners toward the vanishing point.
-        let vx = c.width - 18
-        let vy = c.height / 2
-        c.line(0, 13, vx, vy - 6, p.trim)
-        c.line(0, c.height - 13, vx, vy + 6, p.trim)
-        // Exit glow at the far end.
-        c.fillRect(vx - 4, vy - 8, 10, 16, p.glow)
+        c.line(0, 13, vx, vy - 7, p.trim)
+        c.line(0, c.height - 13, vx, vy + 7, p.trim)
+        // Exit: a lit doorway with a frame and a spill of light on the floor.
+        c.fillRect(vx - 6, vy - 12, 12, 24, p.ink)
+        c.fillRect(vx - 4, vy - 10, 8, 22, p.glow)
+        c.fillRect(vx - 2, vy - 8, 4, 20, lighten(p.glow, 0.4))
+        for i in 0..<6 { c.hLine(vx - 8 - i, c.height - 12 + i, 16 + i * 2, RGBA.rgb(Int(p.glow.r), Int(p.glow.g), Int(p.glow.b), 60 - i * 8)) }
 
         var x = 6
         var spacing = 30
         var shrink = 0
-        while x < vx - 16 {
+        while x < vx - 18 {
             let top = 13 + shrink
             let bottom = c.height - 13 - shrink
-            // Pillars on both walls.
-            c.vLine(x, top, bottom - top, p.trim)
-            c.vLine(x + 1, top, bottom - top, p.wall)
-            // Ceiling light.
-            c.fillRect(x + 6, 4 + shrink / 2, max(4, 12 - shrink), 3, rng.chance(0.85) ? p.glow : p.dark)
+            let pw = max(2, 3 - shrink / 4)
+            // Pillar with a lit face, shaded side and a base.
+            c.fillRect(x, top, pw, bottom - top, p.trim)
+            c.vLine(x, top, bottom - top, lighten(p.trim, 0.3))
+            c.vLine(x + pw - 1, top, bottom - top, darken(p.trim, 0.4))
+            c.fillRect(x - 1, bottom - 3, pw + 2, 3, darken(p.trim, 0.3))
+            // Ceiling light: a recessed strip with a soft halo on the ceiling panel.
+            let lit = rng.chance(0.85)
+            let lw = max(4, 12 - shrink)
+            c.fillRect(x + 6, 4 + shrink / 2, lw, 3, lit ? p.glow : p.dark)
+            if lit {
+                c.hLine(x + 5, 3 + shrink / 2, lw + 2, RGBA.rgb(Int(p.glow.r), Int(p.glow.g), Int(p.glow.b), 70))
+                c.hLine(x + 7, 7 + shrink / 2, lw - 2, RGBA.rgb(Int(p.glow.r), Int(p.glow.g), Int(p.glow.b), 40))
+            }
+            c.strokeRect(x + 5, 3 + shrink / 2, lw + 2, 5, darken(p.wall, 0.3))
             switch city {
             case .tokyo:
                 // Fare-gate paddles and a lit sign band, no lettering.
                 c.fillRect(x + 8, bottom - 10, 8, 10, p.accent)
+                c.hLine(x + 8, bottom - 10, 8, lighten(p.accent, 0.3))
                 c.fillRect(x + 10, bottom - 8, 4, 3, p.glow)
-                c.fillRect(x + 4, top + 3, 14, 4, p.accent)
+                c.fillRect(x + 4, top + 3, 14, 4, p.dark)
+                c.hLine(x + 5, top + 4, 12, p.accent)
             case .london:
                 // Roundel-like ring on the wall and cream tile.
+                for ty in stride(from: top + 2, to: bottom - 2, by: 5) {
+                    for tx in stride(from: x + pw + 1, to: min(vx - 8, x + spacing), by: 6) {
+                        c.strokeRect(tx, ty, 6, 5, wallShade)
+                    }
+                }
                 c.strokeCircle(x + 12, (top + bottom) / 2, max(3, 7 - shrink / 2), p.accent)
+                c.strokeCircle(x + 12, (top + bottom) / 2, max(2, 6 - shrink / 2), p.accent)
                 c.hLine(x + 6, (top + bottom) / 2, 12, p.light)
             case .beijing:
-                // Low door frames: a lintel the runner slides under.
+                // Low door frames: a lintel the runner slides under, with red lacquer posts.
                 c.fillRect(x + 4, top + 8, 18, 3, p.accent)
+                c.hLine(x + 4, top + 8, 18, lighten(p.accent, 0.3))
                 c.vLine(x + 4, top + 8, bottom - top - 8, p.accent)
                 c.vLine(x + 21, top + 8, bottom - top - 8, p.accent)
+                c.fillRect(x + 3, bottom - 2, 3, 2, p.trim)
+                c.fillRect(x + 20, bottom - 2, 3, 2, p.trim)
             case .shanghai:
-                // Glass curtain wall mullions.
-                c.vLine(x + 10, top, bottom - top, RGBA.rgb(Int(p.light.r), Int(p.light.g), Int(p.light.b), 140))
-                c.hLine(x, (top + bottom) / 2, spacing, RGBA.rgb(Int(p.light.r), Int(p.light.g), Int(p.light.b), 140))
+                // Glass curtain wall mullions with a sky reflection.
+                let glass = RGBA.rgb(Int(p.light.r), Int(p.light.g), Int(p.light.b), 140)
+                c.vLine(x + 10, top, bottom - top, glass)
+                c.hLine(x, (top + bottom) / 2, spacing, glass)
+                c.line(x + 12, bottom - 4, x + 18, top + 4, RGBA.rgb(255, 255, 255, 50))
             case .bangkok:
-                // Market awning stripes overhead.
+                // Market awning stripes overhead with a scalloped hem.
                 for sx in stride(from: x + 2, to: x + spacing - 2, by: 6) {
                     c.fillRect(sx, top, 3, 4, sx / 6 % 2 == 0 ? p.accent : p.light)
+                    c.set(sx + 1, top + 4, sx / 6 % 2 == 0 ? p.accent : p.light)
                 }
             default:
                 c.fillRect(x + 6, top + 4, 10, 8, p.dark)
+                c.strokeRect(x + 6, top + 4, 10, 8, p.trim)
             }
             x += spacing
             spacing = max(12, spacing - 4)
@@ -794,127 +980,242 @@ public enum CitySetPieceArt {
     }
 
     private static func drawFerry(p: CityArtPalette, c: PixelCanvas, rng: inout CityArtRNG) {
-        // Shanghai ferry: white hull, green deck house, a funnel, and a bow at the right.
+        // Shanghai river ferry in side view: white hull with a green sheer stripe and dark boot
+        // topping, a plank deck the runner lands on, a long windowed deck house, a funnel with a
+        // band, life rings, and a raked bow at the right. Everything above the deck stays low.
         let x = 6
         let w = c.width - 12
-        drawDeck(c, x: x, width: w, hull: p.wall, p: p)
-        c.fillRect(x, waterlineRow - 2, w, 4, p.accent)
-        // Deck house.
-        c.fillRect(x + 24, deckRow - 18, w - 60, 18, p.light)
-        c.hLine(x + 24, deckRow - 18, w - 60, p.trim)
-        for wx in stride(from: x + 30, to: x + w - 44, by: 12) {
-            c.fillRect(wx, deckRow - 14, 7, 8, rng.chance(0.6) ? p.glow : p.dark)
+        let hull = RGBA.hex(0xE4E8EA), hullShade = RGBA.hex(0xB8C2C8), stripe = RGBA.hex(0x2E8C62)
+        // Hull.
+        c.fillRect(x, deckRow, w, waterlineRow - deckRow + 3, hull)
+        c.hLine(x, deckRow, w, RGBA.hex(0xF4F6F8))
+        c.hLine(x, deckRow + 1, w, stripe)
+        c.hLine(x, deckRow + 2, w, stripe)
+        c.fillRect(x, waterlineRow - 1, w, 4, RGBA.hex(0x2A2E34))
+        c.hLine(x, waterlineRow - 2, w, hullShade)
+        // Portholes with a glint.
+        for px in stride(from: x + 10, to: x + w - 14, by: 14) {
+            c.fillCircle(px, deckRow + 6, 2, RGBA.hex(0x1D3348))
+            c.set(px - 1, deckRow + 5, RGBA.hex(0x9CC8E0))
         }
-        // Funnel.
-        c.fillRect(x + w - 52, deckRow - 30, 10, 12, p.accent)
-        c.fillRect(x + w - 52, deckRow - 30, 10, 3, p.ink)
-        // Bow.
-        for i in 0..<8 { c.fillRect(x + w, deckRow + i, 8 - i, 1, p.wall) }
+        // Deck planks.
+        c.fillRect(x, deckRow - 3, w, 3, RGBA.hex(0xC8B48A))
+        c.hLine(x, deckRow - 3, w, RGBA.hex(0xE6D6AE))
+        for px in stride(from: x, to: x + w, by: 6) { c.vLine(px, deckRow - 2, 2, RGBA.hex(0xA89068)) }
+        // Deck house with a roof, window row and a door.
+        let hx = x + 22, hw = w - 58
+        c.fillRect(hx, deckRow - 17, hw, 14, RGBA.hex(0xF0F2F0))
+        c.hLine(hx, deckRow - 17, hw, RGBA.hex(0xFFFFFF))
+        c.fillRect(hx - 2, deckRow - 19, hw + 4, 2, stripe)
+        c.hLine(hx, deckRow - 4, hw, hullShade)
+        for wx in stride(from: hx + 4, to: hx + hw - 8, by: 10) {
+            let lit = rng.chance(0.6)
+            c.fillRect(wx, deckRow - 14, 6, 7, lit ? RGBA.hex(0xF8E4A0) : RGBA.hex(0x3E6A8A))
+            c.set(wx + 1, deckRow - 13, lit ? RGBA.hex(0xFFF4C8) : RGBA.hex(0x7FA8C8))
+            c.strokeRect(wx - 1, deckRow - 15, 8, 9, RGBA.hex(0x8A949C))
+        }
+        c.fillRect(hx + hw - 8, deckRow - 12, 5, 9, RGBA.hex(0x3A4A5A))
+        // Funnel with a band and a wisp of smoke.
+        let fx = x + w - 50
+        c.fillRect(fx, deckRow - 31, 10, 12, p.accent)
+        c.vLine(fx, deckRow - 31, 12, lighten(p.accent, 0.3))
+        c.vLine(fx + 9, deckRow - 31, 12, darken(p.accent, 0.35))
+        c.fillRect(fx, deckRow - 31, 10, 3, p.ink)
+        c.fillRect(fx + 1, deckRow - 25, 8, 2, RGBA.hex(0xF0F2F0))
+        for i in 0..<4 { c.set(fx + 6 + i * 2, deckRow - 34 - i, RGBA.rgb(200, 204, 210, 150 - i * 30)) }
+        // Life rings on the deck house wall.
+        for rx in [hx + 2, hx + hw - 14] {
+            c.strokeCircle(rx + 3, deckRow - 8, 3, RGBA.hex(0xE0503A))
+            c.set(rx + 3, deckRow - 8, RGBA.hex(0xF0F2F0))
+        }
+        // Bow: raked stem rising to the right, with the stripe following it.
+        for i in 0..<9 {
+            c.vLine(x + w + i, deckRow - i / 3, waterlineRow - deckRow + 3 - i / 2, hull)
+            c.set(x + w + i, deckRow + 1 - i / 3, stripe)
+            c.set(x + w + i, deckRow - i / 3, RGBA.hex(0xF4F6F8))
+        }
+        c.vLine(x + w + 8, deckRow - 3, waterlineRow - deckRow + 1, hullShade)
+        // Stern: square transom with a rub rail.
+        c.vLine(x - 1, deckRow - 3, waterlineRow - deckRow + 6, hullShade)
+        c.vLine(x, deckRow, waterlineRow - deckRow + 3, p.ink)
         // Mooring posts at both ends of the canvas so the boat reads as docked, not floating free.
-        c.fillRect(0, deckRow - 6, 4, 20, p.dark)
-        c.fillRect(c.width - 4, deckRow - 6, 4, 20, p.dark)
+        for px in [0, c.width - 4] {
+            c.fillRect(px, deckRow - 8, 4, 22, RGBA.hex(0x4A3A2A))
+            c.vLine(px, deckRow - 8, 22, RGBA.hex(0x6A5440))
+            c.hLine(px, deckRow - 8, 4, RGBA.hex(0x8A7058))
+        }
+        // Mooring line from the bow to the post.
+        c.line(x + w + 6, deckRow - 2, c.width - 2, deckRow - 7, RGBA.hex(0xC8B48A))
     }
 
     private static func drawPontoon(p: CityArtPalette, c: PixelCanvas, rng: inout CityArtRNG) {
-        // Barcelona harbour pontoon: plank deck on black floats, cleats, and a rope rail.
-        drawDeck(c, x: 0, width: c.width, hull: p.trim, p: p)
-        for x in stride(from: 0, to: c.width, by: 8) { c.vLine(x, deckRow + 2, waterlineRow - deckRow, p.wallDark) }
-        // Floats.
-        for x in stride(from: 6, to: c.width - 10, by: 28) {
-            c.fillRect(x, waterlineRow - 4, 18, 8, p.ink)
+        // Barcelona harbour pontoon: a plank deck with grain and nail heads, a worn rubber fender
+        // along the edge, black floats under the waterline, cleats, and low mooring posts.
+        let plank = RGBA.hex(0xB08A52), plankDark = RGBA.hex(0x8A6A3E), plankLit = RGBA.hex(0xD2AC70)
+        c.fillRect(0, deckRow, c.width, waterlineRow - deckRow + 3, plankDark)
+        c.fillRect(0, deckRow, c.width, 4, plank)
+        c.hLine(0, deckRow, c.width, plankLit)
+        for x in stride(from: 0, to: c.width, by: 8) {
+            c.vLine(x, deckRow + 1, 3, plankDark)
+            c.set(x + 2, deckRow + 2, RGBA.hex(0x5A4632))
+            c.set(x + 6, deckRow + 2, RGBA.hex(0x5A4632))
         }
-        // Cleats and posts.
+        // Fender: dark rubber with a highlight, and the shadowed gap under the deck.
+        c.fillRect(0, deckRow + 4, c.width, 3, RGBA.hex(0x2A2A30))
+        c.hLine(0, deckRow + 4, c.width, RGBA.hex(0x4A4A54))
+        c.hLine(0, waterlineRow - 1, c.width, RGBA.hex(0x1C1C22))
+        // Floats with a lit top.
+        for x in stride(from: 6, to: c.width - 10, by: 28) {
+            c.fillRect(x, waterlineRow - 3, 18, 7, p.ink)
+            c.hLine(x + 1, waterlineRow - 3, 16, RGBA.hex(0x3C3C46))
+            c.fillRect(x + 2, waterlineRow + 4, 14, 1, RGBA.rgb(120, 140, 160, 90))
+        }
+        // Cleats and low posts, kept close to the deck so the landing line stays flat.
         for x in stride(from: 10, to: c.width - 6, by: 36) {
             let cx = x + rng.int(-2..<3)
-            c.fillRect(cx, deckRow - 8, 3, 8, p.ink)
-            c.hLine(cx - 2, deckRow - 6, 7, p.ink)
+            c.fillRect(cx, deckRow - 5, 3, 5, p.ink)
+            c.hLine(cx - 2, deckRow - 4, 7, p.ink)
+            c.set(cx + 1, deckRow - 5, RGBA.hex(0x6A6A74))
         }
-        // Rope rail.
-        c.hLine(0, deckRow - 6, c.width, p.light)
+        // Rope line sagging between posts, drawn just above the deck.
+        for x in stride(from: 12, to: c.width - 36, by: 36) {
+            c.line(x, deckRow - 4, x + 18, deckRow - 2, RGBA.hex(0xD8C8A0))
+            c.line(x + 18, deckRow - 2, x + 36, deckRow - 4, RGBA.hex(0xD8C8A0))
+        }
     }
 
     private static func drawCanalBoat(p: CityArtPalette, c: PixelCanvas, rng: inout CityArtRNG) {
-        // Bangkok canal boat: long narrow hull, raised pointed bow and stern, striped canopy.
+        // Bangkok canal longtail: long narrow hull with a gold waterline stripe, raised pointed
+        // bow and stern with painted tips, plank deck, and a striped canopy on poles amidships.
         let x = 4
         let w = c.width - 8
-        drawDeck(c, x: x + 10, width: w - 20, hull: p.wallDark, p: p)
-        // Raised ends.
+        let hull = RGBA.hex(0x8A4E26), hullDark = RGBA.hex(0x5E3418), hullLit = RGBA.hex(0xB8723C)
+        c.fillRect(x + 10, deckRow, w - 20, waterlineRow - deckRow + 3, hull)
+        c.hLine(x + 10, deckRow, w - 20, hullLit)
+        c.fillRect(x + 10, deckRow + 3, w - 20, 3, RGBA.hex(0xC8A070))
+        for px in stride(from: x + 10, to: x + w - 10, by: 7) { c.vLine(px, deckRow + 3, 3, RGBA.hex(0x9A7850)) }
+        c.fillRect(x + 10, deckRow + 6, w - 20, waterlineRow - deckRow - 3, hullDark)
+        c.hLine(x + 10, deckRow + 6, w - 20, hull)
+        // Gold stripe at the waterline.
+        c.fillRect(x + 10, waterlineRow - 3, w - 20, 2, RGBA.hex(0xE0B040))
+        c.hLine(x + 10, waterlineRow - 1, w - 20, p.ink)
+        // Raised ends curling up, with painted tips.
         for i in 0..<10 {
-            c.fillRect(x + i, deckRow - 6 + i / 2, 1, waterlineRow - deckRow + 6 - i / 2, p.wallDark)
-            c.fillRect(x + w - 1 - i, deckRow - 6 + i / 2, 1, waterlineRow - deckRow + 6 - i / 2, p.wallDark)
+            let rise = 6 - i / 2
+            c.vLine(x + 9 - i, deckRow - rise, waterlineRow - deckRow + 3 + rise - i / 3, i < 3 ? hullLit : hull)
+            c.vLine(x + w - 10 + i, deckRow - rise, waterlineRow - deckRow + 3 + rise - i / 3, i < 3 ? hullLit : hull)
+            c.set(x + 9 - i, deckRow - rise, hullLit)
+            c.set(x + w - 10 + i, deckRow - rise, hullLit)
         }
-        c.hLine(x, deckRow - 6, 4, p.accent)
-        c.hLine(x + w - 4, deckRow - 6, 4, p.accent)
-        // Hull stripe.
-        c.fillRect(x + 10, waterlineRow - 3, w - 20, 3, p.accent)
-        // Canopy on poles.
-        c.fillRect(x + 40, deckRow - 22, w - 90, 4, p.accent)
-        for sx in stride(from: x + 40, to: x + w - 50, by: 8) {
-            c.fillRect(sx, deckRow - 22, 4, 4, p.light)
+        c.fillRect(x, deckRow - 7, 3, 3, p.accent)
+        c.fillRect(x + w - 3, deckRow - 7, 3, 3, p.accent)
+        // Canopy on poles: striped cloth with a scalloped hem, poles down to the deck.
+        let cx = x + 40, cw = w - 90
+        for sx in stride(from: cx, to: cx + cw, by: 8) {
+            let even = ((sx - cx) / 8) % 2 == 0
+            let stripe = even ? p.accent : p.light
+            let other = even ? p.light : p.accent
+            c.fillRect(sx, deckRow - 22, 4, 4, stripe)
+            c.fillRect(sx + 4, deckRow - 22, 4, 4, other)
+            c.set(sx + 1, deckRow - 18, stripe)
+            c.set(sx + 5, deckRow - 18, other)
         }
-        c.vLine(x + 44, deckRow - 18, 18, p.trim)
-        c.vLine(x + w - 54, deckRow - 18, 18, p.trim)
+        c.hLine(cx, deckRow - 23, cw, darken(p.accent, 0.3))
+        c.vLine(cx + 2, deckRow - 18, 18, RGBA.hex(0xD8C8A0))
+        c.vLine(cx + cw - 3, deckRow - 18, 18, RGBA.hex(0xD8C8A0))
+        // Passengers seated under the canopy: heads and shoulders in varied shirts.
+        let shirts: [RGBA] = [RGBA.hex(0x3E6A8A), RGBA.hex(0xC8C0B0), RGBA.hex(0x8A3A4A), RGBA.hex(0x4A7A4A)]
+        var seat = 0
+        for sx in stride(from: cx + 8, to: cx + cw - 8, by: 12) {
+            c.fillRect(sx, deckRow - 8, 4, 8, shirts[seat % shirts.count])
+            c.fillRect(sx + 1, deckRow - 11, 3, 3, RGBA.hex(0x2A1E1A))
+            c.set(sx + 1, deckRow - 10, RGBA.hex(0xD8A880))
+            seat += 1
+        }
+        // Longtail engine at the stern with its shaft trailing into the water.
+        c.fillRect(x + w - 16, deckRow - 4, 6, 5, RGBA.hex(0x3A3A42))
+        c.line(x + w - 12, deckRow + 1, x + w - 4, waterlineRow + 4, RGBA.hex(0x6A6A74))
         _ = rng.chance(0.5)
-        // Passengers as small dark heads under the canopy.
-        for sx in stride(from: x + 50, to: x + w - 60, by: 12) {
-            c.fillRect(sx, deckRow - 8, 4, 8, p.ink)
-        }
     }
 
-    /// Fail water: dark, choppy, with foam and a hard bright danger line at the surface.
-    /// No ladders, no still reflection, no light turquoise: nothing that says "safe to enter".
+    /// Fail water: dark, choppy, layered by depth, with foam at the surface and soft glints.
+    /// No ladders, no still reflection, no light turquoise, no hazard stripes: the surface line
+    /// itself and the dark body say "do not land here".
     private static func drawFailWater(city: GameCity, p: CityArtPalette, c: PixelCanvas, rng: inout CityArtRNG) {
         let top = waterlineRow
-        let deep: RGBA
+        let surface: RGBA
+        let shallow: RGBA
         let mid: RGBA
+        let deep: RGBA
+        let glint: RGBA
         switch city {
         case .bangkok:
             // Canal: murky green-brown.
-            deep = RGBA.rgb(22, 34, 28)
-            mid = RGBA.rgb(44, 62, 46)
+            surface = RGBA.rgb(96, 122, 96)
+            shallow = RGBA.rgb(44, 70, 56)
+            mid = RGBA.rgb(30, 50, 40)
+            deep = RGBA.rgb(18, 30, 24)
+            glint = RGBA.rgb(170, 186, 150)
         case .barcelona:
             // Harbour: dark slate blue.
-            deep = RGBA.rgb(12, 24, 44)
-            mid = RGBA.rgb(26, 48, 78)
+            surface = RGBA.rgb(84, 132, 156)
+            shallow = RGBA.rgb(28, 74, 104)
+            mid = RGBA.rgb(18, 52, 80)
+            deep = RGBA.rgb(10, 28, 50)
+            glint = RGBA.rgb(170, 206, 220)
         default:
-            // River: dark brown-grey.
-            deep = RGBA.rgb(24, 28, 34)
-            mid = RGBA.rgb(46, 54, 62)
+            // River: dark blue-grey.
+            surface = RGBA.rgb(96, 122, 138)
+            shallow = RGBA.rgb(34, 66, 88)
+            mid = RGBA.rgb(22, 46, 66)
+            deep = RGBA.rgb(12, 26, 40)
+            glint = RGBA.rgb(176, 200, 212)
         }
-        c.fillRect(0, top, c.width, c.height - top, deep)
-        // Choppy bands that get darker with depth.
+        // Depth bands.
+        let rows = c.height - top
+        for y in top..<c.height {
+            let t = Double(y - top) / Double(max(1, rows - 1))
+            let color: RGBA
+            if t < 0.25 { color = blend(shallow, mid, t / 0.25) }
+            else if t < 0.65 { color = blend(mid, deep, (t - 0.25) / 0.4) }
+            else { color = deep }
+            c.hLine(0, y, c.width, color)
+        }
+        // Surface line: a bright, slightly broken edge where the water meets the air.
+        c.hLine(0, top, c.width, surface)
+        for x in stride(from: 0, to: c.width, by: 3) where rng.chance(0.5) { c.set(x, top, glint) }
+        c.hLine(0, top + 1, c.width, shallow)
+        // Choppy dashes that get sparser and darker with depth.
         var y = top + 3
         var band = 0
         while y < c.height {
             var x = rng.int(0..<6)
             while x < c.width {
-                let len = 5 + rng.int(0..<8)
-                c.hLine(x, y, len, band % 2 == 0 ? mid : deep)
-                if band < 2 && rng.chance(0.35) { c.hLine(x, y - 1, len / 2, RGBA.rgb(150, 160, 170)) }
-                x += len + 3 + rng.int(0..<5)
+                let len = 4 + rng.int(0..<7)
+                let tint = band < 2 ? RGBA.rgb(Int(glint.r), Int(glint.g), Int(glint.b), 150) : RGBA.rgb(Int(surface.r), Int(surface.g), Int(surface.b), 90)
+                c.hLine(x, y, len, tint)
+                if band < 3 { c.set(x + len, y + 1, RGBA.rgb(Int(surface.r), Int(surface.g), Int(surface.b), 80)) }
+                x += len + 3 + band * 2 + rng.int(0..<5)
             }
-            y += 4
+            y += 3 + band / 2
             band += 1
         }
-        // Whitecaps: short broken crests.
-        for _ in 0..<10 {
-            let x = rng.int(0..<c.width - 8)
-            let yy = top + 5 + rng.int(0..<max(1, c.height - top - 10))
-            c.line(x, yy, x + 3, yy - 2, RGBA.rgb(190, 196, 204))
-            c.line(x + 3, yy - 2, x + 7, yy, RGBA.rgb(190, 196, 204))
+        // Foam flecks near the surface and a soft dither in the deep band.
+        for _ in 0..<12 {
+            let x = rng.int(0..<c.width - 3)
+            let yy = top + 2 + rng.int(0..<4)
+            c.hLine(x, yy, 2 + rng.int(0..<2), RGBA.rgb(Int(glint.r), Int(glint.g), Int(glint.b), 170))
         }
-        // Danger line: bright hazard stripe right at the surface, broken by foam.
-        for x in stride(from: 0, to: c.width, by: 6) {
-            c.hLine(x, top, 3, RGBA.rgb(236, 92, 64))
-            c.hLine(x + 3, top, 3, RGBA.rgb(250, 214, 96))
+        for yy in stride(from: top + rows / 2, to: c.height, by: 2) {
+            for xx in stride(from: (yy / 2) % 2, to: c.width, by: 4) where rng.chance(0.3) {
+                c.set(xx, yy, mid)
+            }
         }
-        c.hLine(0, top + 1, c.width, RGBA.rgb(8, 10, 14))
-        // Downward chevrons under the surface: the water pulls down.
-        for x in stride(from: 12, to: c.width - 8, by: 34) {
-            let cy = c.height - 12 + rng.int(-2..<3)
-            c.line(x, cy, x + 4, cy + 4, RGBA.rgb(236, 92, 64))
-            c.line(x + 4, cy + 4, x + 8, cy, RGBA.rgb(236, 92, 64))
-        }
+    }
+
+    static func blend(_ a: RGBA, _ b: RGBA, _ t: Double) -> RGBA {
+        func ch(_ x: UInt8, _ y: UInt8) -> Int { Int(Double(x) + (Double(y) - Double(x)) * t) }
+        return RGBA.rgb(ch(a.r, b.r), ch(a.g, b.g), ch(a.b, b.b), Int(a.a))
     }
 }
 
@@ -1051,6 +1352,68 @@ enum CityArtPixels {
         guard x >= 0, y >= 0, x < width, y < height else { return }
         let i = (y * width + x) * 4
         pixels[i] = color.r; pixels[i + 1] = color.g; pixels[i + 2] = color.b; pixels[i + 3] = color.a
+    }
+
+    private static func rgba(_ pixels: [UInt8], width: Int, _ x: Int, _ y: Int) -> (Int, Int, Int, Int) {
+        let i = (y * width + x) * 4
+        return (Int(pixels[i]), Int(pixels[i + 1]), Int(pixels[i + 2]), Int(pixels[i + 3]))
+    }
+
+    private static func differs(_ a: (Int, Int, Int, Int), _ b: (Int, Int, Int, Int)) -> Bool {
+        abs(a.0 - b.0) + abs(a.1 - b.1) + abs(a.2 - b.2) > 48
+    }
+
+    /// Darkens the pixel on the right or below side of a material boundary, so overlapping
+    /// shapes of similar value still separate. Only opaque pixels are touched.
+    static func formLines(_ pixels: inout [UInt8], width: Int, height: Int) {
+        let source = pixels
+        for y in 0..<height {
+            for x in 0..<width {
+                let me = rgba(source, width: width, x, y)
+                guard me.3 > 200 else { continue }
+                var edge = false
+                if x > 0 {
+                    let left = rgba(source, width: width, x - 1, y)
+                    if left.3 > 200 && differs(left, me) && (left.0 + left.1 + left.2) > (me.0 + me.1 + me.2) { edge = true }
+                }
+                if y > 0 {
+                    let up = rgba(source, width: width, x, y - 1)
+                    if up.3 > 200 && differs(up, me) && (up.0 + up.1 + up.2) > (me.0 + me.1 + me.2) { edge = true }
+                }
+                if edge {
+                    let i = (y * width + x) * 4
+                    pixels[i] = UInt8(me.0 * 72 / 100)
+                    pixels[i + 1] = UInt8(me.1 * 72 / 100)
+                    pixels[i + 2] = UInt8(me.2 * 72 / 100)
+                }
+            }
+        }
+    }
+
+    /// Upper-left light: pixels whose top or left neighbour is transparent get a highlight,
+    /// pixels whose bottom or right neighbour is transparent get a shadow.
+    static func shade(_ pixels: inout [UInt8], width: Int, height: Int) {
+        let source = pixels
+        func clear(_ x: Int, _ y: Int) -> Bool {
+            guard x >= 0, y >= 0, x < width, y < height else { return true }
+            return source[(y * width + x) * 4 + 3] < 128
+        }
+        for y in 0..<height {
+            for x in 0..<width {
+                let me = rgba(source, width: width, x, y)
+                guard me.3 > 200 else { continue }
+                let i = (y * width + x) * 4
+                if clear(x, y - 1) || clear(x - 1, y) {
+                    pixels[i] = UInt8(min(255, me.0 + (255 - me.0) * 28 / 100))
+                    pixels[i + 1] = UInt8(min(255, me.1 + (255 - me.1) * 28 / 100))
+                    pixels[i + 2] = UInt8(min(255, me.2 + (255 - me.2) * 28 / 100))
+                } else if clear(x, y + 1) || clear(x + 1, y) {
+                    pixels[i] = UInt8(me.0 * 70 / 100)
+                    pixels[i + 1] = UInt8(me.1 * 70 / 100)
+                    pixels[i + 2] = UInt8(me.2 * 70 / 100)
+                }
+            }
+        }
     }
 
     /// Paints `ink` on every transparent pixel that touches an opaque one (4-neighbourhood).

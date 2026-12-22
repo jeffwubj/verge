@@ -301,6 +301,8 @@ final class CanopyBounceSystem {
     private var gravity: CGFloat = GameConfig.gravity
     private var startX: CGFloat = 0
     private var lastPlacedIndex: Int?
+    /// A competing event owns the runner's attention. Pads stay drawn but disarmed.
+    private(set) var isSuspended = false
 
     var isEnabled: Bool { !isDaily }
     var activeCount: Int { active.count }
@@ -365,24 +367,22 @@ final class CanopyBounceSystem {
     }
 
     /// Tickets can outlast the generation exclusion zone on a late or fast approach.
+    /// Suspension disarms every canopy without hiding it: the pad and reward stay drawn
+    /// until the roof scrolls off and the chunk is recycled.
     func setSuspended(_ suspended: Bool, cameraRightX: CGFloat = -.infinity) {
-        for canopy in active.values where canopy.rewardNode.isHidden != suspended {
-            if !suspended && canopy.placement.rewardRect.minX < cameraRightX + 24 { continue }
-            canopy.padNode.isHidden = suspended
-            canopy.rewardNode.isHidden = suspended
-        }
+        isSuspended = suspended
     }
 
     /// Pads the runner may bounce from. A canopy arms only once and only while the run
     /// speed keeps the bounce on the roof.
     func armedPads(speed: CGFloat) -> [CanopyBouncePad] {
-        active.values.compactMap { canopy in
+        guard !isSuspended else { return [] }
+        return active.values.compactMap { canopy in
             guard !canopy.rewardNode.isHidden, !canopy.launched else { return nil }
             let placement = canopy.placement
-            // Keep the high pickup available to a double jump, but don't hint at
+            // Keep the high pickup available to a double jump, but don't offer
             // a launch when the runner has accelerated beyond its safe runway.
             let canLaunch = speed <= placement.maxSafeSpeed
-            canopy.padNode.isHidden = !canLaunch
             guard canLaunch else { return nil }
             return CanopyBouncePad(
                 id: placement.chunkIndex,
@@ -411,6 +411,7 @@ final class CanopyBounceSystem {
 
     /// Pays the high reward once when the runner touches it. Returns the base value and position.
     func collectReward(playerRect: CGRect, previous: CGRect? = nil) -> (value: Int, at: CGPoint)? {
+        guard !isSuspended else { return nil }
         for (index, var canopy) in active where !canopy.rewardNode.isHidden && !canopy.collected {
             guard PickupContact.intersects(canopy.placement.rewardRect.insetBy(dx: -4, dy: -4), from: previous ?? playerRect, to: playerRect) else { continue }
             canopy.collected = true
@@ -432,6 +433,7 @@ final class CanopyBounceSystem {
         }
         active.removeAll()
         decidedChunks.removeAll()
+        isSuspended = false
     }
 }
 

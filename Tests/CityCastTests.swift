@@ -26,9 +26,9 @@ final class CityCastTests: XCTestCase {
         for character in CityCast.all {
             XCTAssertFalse(bossTitles.contains(character.title), "\(character.title) must not reuse a boss title")
         }
-        // The boss keeps its own slot between the two introductions.
-        XCTAssertGreaterThan(CityCastRules.bossEncounterMeters, CityCastRules.leadIntroductionMeters)
-        XCTAssertLessThan(CityCastRules.bossEncounterMeters, CityCastRules.secondIntroductionMeters)
+        // The cast stays off the roofs until the first boss is behind the runner, and the second follows the lead.
+        XCTAssertGreaterThan(CityCastRules.leadIntroductionMeters, CityCastRules.bossEncounterMeters)
+        XCTAssertGreaterThan(CityCastRules.secondIntroductionMeters, CityCastRules.leadIntroductionMeters)
     }
 
     func testTitlesAreUniqueAcrossAllCities() {
@@ -66,23 +66,23 @@ final class CityCastTests: XCTestCase {
     }
 
     func testIntroductionDistances() {
-        XCTAssertEqual(CityCastRules.leadIntroductionMeters, 700)
+        XCTAssertEqual(CityCastRules.leadIntroductionMeters, 1_800)
         XCTAssertEqual(CityCastRules.secondIntroductionMeters, 2_400)
         for city in GameCity.allCases {
             let lead = city.cast[0]
             let second = city.cast[1]
-            XCTAssertEqual(lead.introductionMeters, 700)
+            XCTAssertEqual(lead.introductionMeters, 1_800)
             XCTAssertEqual(second.introductionMeters, 2_400)
 
-            XCTAssertTrue(CityCast.available(in: city, atMeters: 699).isEmpty)
-            XCTAssertEqual(CityCast.available(in: city, atMeters: 700), [lead])
-            XCTAssertEqual(CityCast.available(in: city, atMeters: 1_600), [lead], "the boss distance does not introduce the second character")
+            XCTAssertTrue(CityCast.available(in: city, atMeters: 1_799).isEmpty)
+            XCTAssertEqual(CityCast.available(in: city, atMeters: 1_800), [lead])
+            XCTAssertEqual(CityCast.available(in: city, atMeters: 1_600), [], "the first boss comes before any character")
             XCTAssertEqual(CityCast.available(in: city, atMeters: 2_399), [lead])
             XCTAssertEqual(CityCast.available(in: city, atMeters: 2_400), [lead, second])
 
             XCTAssertNil(CityCast.select(city: city, distanceMeters: 0, previous: nil, seed: 1))
-            XCTAssertNil(CityCast.select(city: city, distanceMeters: 699, previous: nil, seed: 1))
-            XCTAssertEqual(CityCast.select(city: city, distanceMeters: 700, previous: nil, seed: 1), lead)
+            XCTAssertNil(CityCast.select(city: city, distanceMeters: 1_799, previous: nil, seed: 1))
+            XCTAssertEqual(CityCast.select(city: city, distanceMeters: 1_800, previous: nil, seed: 1), lead)
         }
     }
 
@@ -104,7 +104,7 @@ final class CityCastTests: XCTestCase {
                     )
                 }
                 // Only the lead is available early, so repeating it is unavoidable.
-                XCTAssertEqual(CityCast.select(city: city, distanceMeters: 1_000, previous: lead, seed: seed), lead)
+                XCTAssertEqual(CityCast.select(city: city, distanceMeters: 2_000, previous: lead, seed: seed), lead)
                 // A previous character from another city never blocks either choice.
                 let otherCity = GameCity.allCases.first { $0 != city }!
                 let pick = CityCast.select(city: city, distanceMeters: 3_000, previous: otherCity.cast[0], seed: seed)
@@ -130,7 +130,7 @@ final class CityCastTests: XCTestCase {
     func testSelectionIsStableForTheSameSeedAndInputs() {
         for city in GameCity.allCases {
             for seed: UInt64 in [0, 3, 2_026, .max] {
-                for meters in [700, 1_200, 2_400, 2_750, 9_001] {
+                for meters in [1_800, 2_000, 2_400, 2_750, 9_001] {
                     for previous in [nil, city.cast[0], city.cast[1]] as [CityCastCharacter?] {
                         let first = CityCast.select(city: city, distanceMeters: meters, previous: previous, seed: seed)
                         let again = CityCast.select(city: city, distanceMeters: meters, previous: previous, seed: seed)

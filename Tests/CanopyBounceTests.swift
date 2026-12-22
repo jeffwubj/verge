@@ -291,8 +291,8 @@ final class CanopyBounceTests: XCTestCase {
         XCTAssertGreaterThan(CanopyTuning.rewardValue, 4, "high reward pays more than a featured roof pickup")
 
         live.system.setSuspended(true)
-        XCTAssertTrue(live.canopy.padNode.isHidden)
-        XCTAssertTrue(live.canopy.rewardNode.isHidden)
+        XCTAssertFalse(live.canopy.padNode.isHidden, "suspension disarms the canopy without hiding it")
+        XCTAssertFalse(live.canopy.rewardNode.isHidden, "suspension disarms the canopy without hiding it")
         XCTAssertTrue(live.system.armedPads(speed: 260).isEmpty)
         XCTAssertNil(live.system.collectReward(playerRect: placement.rewardRect))
         live.system.setSuspended(false)
@@ -300,7 +300,7 @@ final class CanopyBounceTests: XCTestCase {
         XCTAssertEqual(pads.map(\.id), [placement.chunkIndex])
         XCTAssertTrue(live.system.armedPads(speed: placement.maxSafeSpeed + 40).isEmpty, "a run too fast to land safely disarms the pad")
 
-        XCTAssertTrue(live.canopy.padNode.isHidden)
+        XCTAssertFalse(live.canopy.padNode.isHidden, "a disarmed pad stays drawn")
         XCTAssertEqual(live.system.armedPads(speed: 260), pads)
         XCTAssertFalse(live.canopy.padNode.isHidden)
         let latest = try XCTUnwrap(pads.first?.maxX)

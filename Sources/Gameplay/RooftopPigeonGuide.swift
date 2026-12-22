@@ -476,7 +476,10 @@ public final class RooftopPigeonGuide {
         }
         // The level recycled the roof: its flock goes with it.
         if let current = flock, reservedRoofs.contains(current.roof.index) || !frame.chunks.contains(where: { $0.index == current.roof.index }) {
-            dismiss()
+            // A recycled roof is already off screen; a roof another planner claimed keeps its birds until then.
+            if current.roof.maxX < frame.cameraLeftX - 60 || !frame.chunks.contains(where: { $0.index == current.roof.index }) {
+                dismiss()
+            }
         }
 
         if flock == nil, offerIfDue(frame, reservedRoofs: reservedRoofs) {

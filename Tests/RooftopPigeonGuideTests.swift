@@ -508,8 +508,9 @@ final class RooftopPigeonGuideRuntimeTests: XCTestCase {
         let alternative = try XCTUnwrap(guide.activeChunkIndex)
         XCTAssertNotEqual(alternative, reserved)
         guide.update(sample, reservedRoofs: Set(chunks.map(\.index)))
-        XCTAssertFalse(guide.hasActiveFlock)
-        XCTAssertTrue(guide.activeRewardRects.isEmpty)
+        // Reserving every roof stops new offers, but the perched flock stays drawn until its roof scrolls off.
+        XCTAssertEqual(guide.activeChunkIndex, alternative)
+        XCTAssertNotNil(world.childNode(withName: RooftopPigeonGuide.rootNodeName))
     }
 
     func testFlockThatOutrunsItsArcLeavesOnce() throws {

@@ -65,7 +65,8 @@ public struct GameOverView: View {
 
     public var body: some View {
         ZStack {
-            Color.black.opacity(0.52)
+            // Light dim only: the death scene stays readable behind the payslip.
+            Color.black.opacity(0.16)
                 .ignoresSafeArea()
 
             VStack(spacing: showsReplayStage ? 6 : 9) {
@@ -98,12 +99,27 @@ public struct GameOverView: View {
             .frame(maxWidth: showsReplayStage ? 760 : 600, maxHeight: showsReplayStage ? .infinity : nil)
             .animation(.spring(response: 0.3, dampingFraction: 0.82), value: hud.highlightCard)
             .background(
+                // Translucent card: a light frost plus a partial theme tint, so the frozen
+                // scene shows through while the text keeps its contrast.
                 RoundedRectangle(cornerRadius: 22, style: .continuous)
                     .fill(.ultraThinMaterial)
                     .overlay(
                         RoundedRectangle(cornerRadius: 22, style: .continuous)
-                            .fill(palette.hudBgColor.opacity(0.9))
+                            .fill(palette.hudBgColor.opacity(0.42))
                     )
+                    .overlay(
+                        // Text scrim: darkest behind the copy, fading toward the card edges.
+                        RoundedRectangle(cornerRadius: 22, style: .continuous)
+                            .fill(
+                                RadialGradient(
+                                    colors: [.black.opacity(0.42), .black.opacity(0.18)],
+                                    center: .center,
+                                    startRadius: 0,
+                                    endRadius: 320
+                                )
+                            )
+                    )
+                    .environment(\.colorScheme, .dark)
             )
             .overlay(
                 RoundedRectangle(cornerRadius: 22, style: .continuous)

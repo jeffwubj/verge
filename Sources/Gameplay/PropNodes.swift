@@ -1123,40 +1123,9 @@ public enum ObstacleNodeBuilder {
         coreBar.zPosition = 0.7
         container.addChild(coreBar)
 
-        let pulse = SKAction.repeatForever(SKAction.sequence([
-            SKAction.fadeAlpha(to: 0.45, duration: 0.36),
-            SKAction.fadeAlpha(to: 1.0, duration: 0.36)
-        ]))
-        glowBar.run(pulse)
-
-        // Crisp downward chevrons reading "SLIDE!" from far away.
-        var chevrons: [SKShapeNode] = []
-        let chevronCount = max(2, Int(width / 16))
-        let chevronSpan = width - 14
-        for i in 0..<chevronCount {
-            let cx = originX + 7 + (chevronCount > 1 ? chevronSpan * CGFloat(i) / CGFloat(chevronCount - 1) : chevronSpan / 2)
-            let cy = beamTopY - 6
-            let chevPath = CGMutablePath()
-            chevPath.move(to: CGPoint(x: cx - 3.5, y: cy + 2.5))
-            chevPath.addLine(to: CGPoint(x: cx, y: cy - 1.5))
-            chevPath.addLine(to: CGPoint(x: cx + 3.5, y: cy + 2.5))
-            let chev = SKShapeNode(path: chevPath)
-            chev.strokeColor = theme.accent
-            chev.lineWidth = 1.6
-            chev.lineCap = .round
-            chev.lineJoin = .round
-            chev.zPosition = 0.8
-            container.addChild(chev)
-            chevrons.append(chev)
-        }
-
-        let bob = SKAction.repeatForever(SKAction.sequence([
-            SKAction.moveBy(x: 0, y: -1.8, duration: 0.28),
-            SKAction.moveBy(x: 0, y: 1.8, duration: 0.28)
-        ]))
-        for chev in chevrons {
-            chev.run(bob)
-        }
+        // The lit housing, diffuser and louver ticks are the warning. The beam itself is the
+        // hazard, so no floating chevrons hang off it; `chevronNodes` stays empty for the record.
+        let chevrons: [SKShapeNode] = []
 
         let hitRect = CGRect(x: originX, y: beamBottomY, width: width, height: overheadBeamHeight)
         return ObstacleInstance(
@@ -1187,7 +1156,11 @@ public enum ObstacleNodeBuilder {
 
 // MARK: - Takeoff Edge Marker Builder
 
-/// Builds the glowing takeoff lip across the last `perfectEdgeWindow` points of a building roof.
+/// The perfect-edge jump window is no longer painted on the roof. The roof edge itself is the
+/// only cue; `perfectEdgeWindow` scoring is unchanged and lives in `LevelBuilder`.
+///
+/// The builder still returns the container, marker list and glow node that `SequenceChunk`
+/// stores and `LevelBuilder.applyTheme` retints, but nothing is drawn into them.
 @MainActor
 public enum TakeoffEdgeMarkerBuilder {
     public static func buildMarker(
@@ -1195,46 +1168,20 @@ public enum TakeoffEdgeMarkerBuilder {
         roofY: CGFloat,
         theme: ThemePalette
     ) -> (container: SKNode, markers: [SKShapeNode], glow: SKShapeNode) {
-        let windowW = GameConfig.perfectEdgeWindow
         let container = SKNode()
         container.zPosition = 7
-
-        let startX = edgeX - windowW
-        let glow = SKShapeNode(rectOf: CGSize(width: windowW + 4, height: 6), cornerRadius: 3)
-        glow.position = CGPoint(x: startX + windowW / 2, y: roofY + 0.5)
-        glow.fillColor = theme.accent.withAlphaComponent(0.46)
+        container.name = "takeoffEdge"
+        // Kept for the chunk record and theme retint; fully transparent and never pulsed.
+        let glow = SKShapeNode(rectOf: CGSize(width: 1, height: 1))
+        glow.fillColor = .clear
         glow.strokeColor = .clear
         glow.lineWidth = 0
-        glow.blendMode = .add
+        glow.alpha = 0
+        glow.isHidden = true
+        glow.position = CGPoint(x: edgeX, y: roofY)
         container.addChild(glow)
-
-        let strip = SKShapeNode(rectOf: CGSize(width: windowW, height: 2.2), cornerRadius: 1)
-        strip.position = CGPoint(x: startX + windowW / 2, y: roofY + 0.5)
-        strip.fillColor = theme.accent
-        strip.strokeColor = .clear
-        strip.lineWidth = 0
-        container.addChild(strip)
-
-        // Small crisp upward lip tick at the exact right corner.
-        let tickPath = CGMutablePath()
-        tickPath.move(to: CGPoint(x: edgeX - 5, y: roofY + 2))
-        tickPath.addLine(to: CGPoint(x: edgeX - 1, y: roofY + 6))
-        tickPath.addLine(to: CGPoint(x: edgeX + 1, y: roofY + 2))
-        let tick = SKShapeNode(path: tickPath)
-        tick.strokeColor = theme.accent
-        tick.fillColor = .clear
-        tick.lineWidth = 1.4
-        tick.lineCap = .round
-        tick.lineJoin = .round
-        container.addChild(tick)
-
-        let pulse = SKAction.repeatForever(SKAction.sequence([
-            SKAction.fadeAlpha(to: 0.45, duration: 0.55),
-            SKAction.fadeAlpha(to: 1.0, duration: 0.55)
-        ]))
-        glow.run(pulse)
-
-        return (container, [strip, tick], glow)
+        _ = theme
+        return (container, [], glow)
     }
 }
 

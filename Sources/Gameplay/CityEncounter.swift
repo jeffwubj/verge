@@ -70,14 +70,14 @@ final class CityEncounter {
         if let reservedCrane, !chunks.contains(where: { $0.index == reservedCrane }) {
             self.reservedCrane = nil
         }
-        if suspended || runner.isDead || runner.isFlying {
-            dismiss()
-            return nil
-        }
+        if runner.isDead { return nil }
         if let root, let index, let kind {
             let point = root.position
-            guard point.x + 84 >= camera.lowerBound, chunks.contains(where: { $0.index == index }),
-                  !reserved(index) else { dismiss(); return nil }
+            guard point.x + 84 >= camera.lowerBound, chunks.contains(where: { $0.index == index })
+            else { dismiss(); return nil }
+            // Suspension, flight or a later claim stops the payout, not the drawing:
+            // the gate stays on its roof until it has scrolled off screen.
+            guard !suspended, !runner.isFlying, !reserved(index) else { return nil }
             if !seen && point.x - 84 <= camera.upperBound {
                 seen = true
                 recent = kind
@@ -93,6 +93,7 @@ final class CityEncounter {
             root.childNode(withName: "prize")?.removeFromParent()
             return kind == .tunnel ? 45 : 75
         }
+        guard !suspended, !runner.isFlying else { return nil }
 
         guard runner.distanceMeters >= 400, camera.upperBound + 460 >= nextX,
               runner.velocity.x <= 480 else { return nil }

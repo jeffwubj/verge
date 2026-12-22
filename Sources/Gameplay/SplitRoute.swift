@@ -118,7 +118,6 @@ final class SplitRoute {
         let descent = min(1, max(0, (pressProgress - 0.24) / 0.23))
         lift = min(1, max(0, (pressProgress - 0.75) / 0.25))
         platform.alpha = 0.35 + lift * 0.65
-        approach.isHidden = descent >= 1
         return descent * descent
     }
 
@@ -255,13 +254,6 @@ final class SplitRoute {
                 if kind == .vent { block(approach, x, floor + 2, 2, 16, mint) }
             }
             for x in [entry.minX, entry.maxX - 3] { block(approach, x, floor, 3, 12, paint) }
-            for i in 0...6 {
-                let t = CGFloat(i) / 6
-                let x = entry.midX + (deck.minX + 22 - entry.midX) * t
-                let y = floor + 12 + (top - floor) * t + 76 * t * (1 - t)
-                block(approach, x - 4, y - 4, 8, 8, dark)
-                block(approach, x - 2, y - 2, 4, 4, gold)
-            }
             func icon(_ parent: SKNode, _ texture: SKTexture, _ x: CGFloat, _ y: CGFloat,
                       angle: CGFloat = 0, scale: CGFloat = 2) {
                 let sprite = SKSpriteNode(texture: texture)
@@ -270,42 +262,12 @@ final class SplitRoute {
                 sprite.setScale(scale)
                 parent.addChild(sprite)
             }
-            let arrow = ["....#...", "....##..", "....###.", "########", "########", "....###.", "....##..", "....#..."]
-            let up = glyph(arrow, color: gold)
-            let low = glyph(arrow, color: mint)
-            let white = glyph(arrow, color: .white)
-            let hand = glyph(["..##......", "..##......", "..##......", "..##.#....", "..######..",
-                              "..#######.", "#.########", "##########", ".#########", "..#######.", "...######."], color: .white)
-            // A fork with a straight through-lane and an explicit gesture above it.
-            icon(gesture, low, 0, -12)
-            icon(gesture, up, 0, 10, angle: .pi / 4)
-            if kind == .canopy {
-                icon(gesture, white, -24, 0, angle: -.pi / 2, scale: 3)
-            } else {
-                icon(gesture, hand, -24, -2)
-                if kind == .vent {
-                    icon(gesture, white, -40, 4, angle: .pi / 2, scale: 1.5)
-                } else {
-                    // A sustained press fills the three ticks as the finger stays down.
-                    gesture.addChild(holdTicks)
-                    for i in 0..<3 {
-                        block(holdTicks, -33 + CGFloat(i * 6), 13, 5, 4, gold)
-                    }
-                }
-            }
+            // No floating hands, arrows, hold ticks or dotted jump arcs: the painted launch pad and
+            // the deck itself show the route. Only the reward sign keeps its small marker.
             takeoff.isHidden = true
             approach.addChild(takeoff)
-            for x in [entry.minX, entry.maxX] { icon(takeoff, white, x, floor - 20, angle: .pi / 2) }
-            icon(approach, up, deck.minX + 38, top + 15)
-            icon(platform, low, deck.minX + 24, floor - 16)
-            icon(platform, up, deck.maxX + 8, top + 5, angle: -.pi / 4)
-            icon(platform, low, deck.maxX + 8, floor - 16)
-            icon(platform, white, deck.maxX + 78, floor - 12)
             if kind == .wall || kind == .skylight {
-                let angle: CGFloat = kind == .wall ? 0 : -.pi / 2
-                icon(followUp, white, -10, 0, angle: angle, scale: 3)
-                icon(followUp, up, kind == .wall ? 12 : -10, kind == .wall ? 0 : -19, angle: angle)
-                icon(sign, up, panel.minX - 20, top + 16, angle: angle)
+                // The breakable panel is the hazard; its own lit edge is the warning.
             } else if perks == nil {
                 let token = glyph(["..##..", ".####.", "######", "######", ".####.", "..##.."], color: gold)
                 for i in -1...1 { icon(sign, token, deck.midX + CGFloat(i * 20), top + 14) }

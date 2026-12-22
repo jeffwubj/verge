@@ -21,13 +21,18 @@ final class CityCastEncounterTests: XCTestCase {
         return builder
     }
 
-    func testEveryCityFieldsItsLeadCharacterAfterSevenHundredMeters() {
+    func testEveryCityFieldsItsLeadCharacterAfterTheFirstBoss() {
         for city in GameCity.allCases {
-            let builder = build(city: city, seed: 3, mode: .endless, untilX: 16_000)
+            let builder = build(city: city, seed: 3, mode: .endless, untilX: 32_000)
+            let firstBoss = builder.chunks.first { $0.bossState != nil }
+            XCTAssertNotNil(firstBoss, "\(city) never reached the first boss")
             let casts = builder.chunks.compactMap(\.cityCast)
             XCTAssertFalse(casts.isEmpty, "\(city) placed no character")
             let lead = CityCast.characters(for: city).first { $0.billing == .lead }
             XCTAssertEqual(casts.first?.character.id, lead?.id, "\(city)")
+            if let firstBoss {
+                XCTAssertGreaterThan(casts.first?.figure.position.x ?? 0, firstBoss.frame.maxX, "\(city) showed a character before the first boss was passed")
+            }
             for cast in casts {
                 XCTAssertEqual(cast.character.city, city)
                 XCTAssertGreaterThanOrEqual(cast.telegraphSeconds, 0.8)
@@ -37,7 +42,7 @@ final class CityCastEncounterTests: XCTestCase {
     }
 
     func testDailyModeDoesNotGainCharacters() {
-        let builder = build(city: .beijing, seed: 3, mode: .legacy, untilX: 16_000)
+        let builder = build(city: .beijing, seed: 3, mode: .legacy, untilX: 32_000)
         XCTAssertTrue(builder.chunks.allSatisfy { $0.cityCast == nil })
     }
 
@@ -45,7 +50,7 @@ final class CityCastEncounterTests: XCTestCase {
         let roof: CGFloat = 100
         let standing = CGRect(x: 0, y: roof, width: GameConfig.playerWidth, height: GameConfig.playerHeight)
         for city in [GameCity.beijing, .newYork, .losAngeles] {
-            let builder = build(city: city, seed: 5, mode: .endless, untilX: 16_000)
+            let builder = build(city: city, seed: 5, mode: .endless, untilX: 32_000)
             guard let chunk = builder.chunks.first(where: { $0.cityCast != nil }),
                   var cast = chunk.cityCast else {
                 XCTFail("\(city) missing character")

@@ -96,8 +96,8 @@ public final class LevelBuilder {
     var lastCitySetPiece: CitySetPieceKind?
     /// Step chosen for the chunk under construction.
     var pendingSetPieceStep: CitySetPieceStep?
-    /// Ordinary roofs still required before another iconic character may appear.
-    var cityCastCooldown = 0
+    /// World X of the last iconic character. Nil until the lead appears.
+    var lastCityCastX: CGFloat?
     var lastCityCast: CityCastCharacter?
     /// Pieces already announced, so the enter cue plays once per stretch.
     var announcedSetPieceIndex: Int?
@@ -241,7 +241,7 @@ public final class LevelBuilder {
         citySetPiecesIntroduced = []
         lastCitySetPiece = nil
         pendingSetPieceStep = nil
-        cityCastCooldown = 0
+        lastCityCastX = nil
         lastCityCast = nil
         announcedSetPieceIndex = nil
         curIndex = 0
@@ -913,8 +913,12 @@ public final class LevelBuilder {
             title = L10n.epitaphBossTitle
             flavor = L10n.epitaphBossFlavor
         } else if key == "citycast" {
-            title = nearest?.cityCast?.character.title ?? L10n.epitaphBossTitle
-            flavor = nearest?.cityCast?.character.attack.summary ?? L10n.epitaphBossFlavor
+            let copy = cityCastEpitaph(nearX: nearX, nearest: nearest)
+            title = copy.title
+            flavor = copy.flavor
+        } else if key == "bosscatch" {
+            title = L10n.epitaphBossCatchTitle
+            flavor = L10n.epitaphBossCatchFlavor
         } else if key == "wall" {
             switch seqType {
             case .hallway:
@@ -942,6 +946,10 @@ public final class LevelBuilder {
                 title = L10n.epitaphWallTitle
                 flavor = L10n.epitaphWallFlavor
             }
+        } else if hitsWater(CGRect(x: nearX - 10, y: -10_000, width: 20, height: 20_000)) {
+            // "fall" into the water of a set piece crossing, not a plain gap.
+            title = L10n.epitaphWaterTitle
+            flavor = L10n.epitaphWaterFlavor
         } else {
             // "fall" or default
             switch lastPassedType {
@@ -967,6 +975,18 @@ public final class LevelBuilder {
         }
 
         return (title, "\(flavor) · \(distanceMeters)m")
+    }
+
+    /// Localized city cast death line. The nearest roof may be a neighbour of the one that
+    /// carried the character, so the character closest to the runner is preferred.
+    private func cityCastEpitaph(nearX: CGFloat, nearest: SequenceChunk?) -> (title: String, flavor: String) {
+        let cast = nearest?.cityCast ?? chunks.compactMap(\.cityCast).min {
+            abs($0.figure.position.x - nearX) < abs($1.figure.position.x - nearX)
+        }
+        guard let character = cast?.character else {
+            return L10n.genericCityCastEpitaph(dodge: .slide)
+        }
+        return L10n.cityCastEpitaph(for: character)
     }
 
     // MARK: - Chunk Generation
@@ -1615,6 +1635,7 @@ public final class LevelBuilder {
             chunk.citySetPiece = plan.kind
             chunk.forcesDownhillSlide = step.role == .slope && plan.kind.forcesSlide
             chunk.isSetPieceBoat = step.role == .deck && plan.kind == .waterCrossing
+            chunk.isSetPieceExit = step.role == .exit
             if let water = step.water {
                 chunk.waterRects = [water]
             }
@@ -1995,13 +2016,10 @@ public final class LevelBuilder {
                 events.append(.stampInkCollected(at: CGPoint(x: plan.rect.midX, y: plan.rect.minY + 8)))
                 return
             }
-            // Passed it, or left the roof, without sliding or dashing. No penalty.
+            // Passed it, or left the roof, without sliding or dashing. No penalty. The dry
+            // imprint stays painted on the roof until the chunk scrolls off and is recycled.
             if playerRect.minX > plan.rect.maxX || playerX > chunk.baseFrame.maxX + 24 {
                 ink.phase = .expired
-                if let node = ink.imprintNode {
-                    StampInkVisualBuilder.playExpire(node)
-                }
-                ink.imprintNode = nil
             }
 
         case .claimed, .expired:

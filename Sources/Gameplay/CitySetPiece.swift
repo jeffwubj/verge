@@ -520,30 +520,25 @@ enum CitySetPiecePlanner {
 
 /// Original pixel dressing for the set pieces. No bundled images.
 enum CitySetPieceVisuals {
+    /// The downhill lip is the only place a jump is legal, so it stays identifiable, but as roof
+    /// art rather than a painted cue: the coping along the marked stretch is a course of worn,
+    /// lighter stone with a chipped corner block, the way a real parapet weathers at its end.
     @MainActor
     static func addDownhillMarks(to root: SKNode, roof: CGRect, theme: ThemePalette) {
-        // Wide painted lip. The ordinary edge marker stays; this band is the only jump cue.
-        let band = SKSpriteNode(
-            color: theme.accent.withAlphaComponent(0.92),
-            size: CGSize(width: CitySetPiecePlanner.markedTakeoffWidth, height: 6)
-        )
-        band.anchorPoint = CGPoint(x: 1, y: 1)
-        band.position = CGPoint(x: roof.maxX, y: roof.maxY)
-        band.zPosition = 6
-        band.name = "setPieceTakeoff"
-        root.addChild(band)
-        for i in 0..<3 {
-            let chevron = SKSpriteNode(
-                color: UIColor(white: 0.95, alpha: 0.9),
-                size: CGSize(width: 10, height: 3)
-            )
-            chevron.position = CGPoint(x: roof.maxX - 18 - CGFloat(i) * 16, y: roof.maxY + 8)
-            chevron.zRotation = -0.5
-            chevron.zPosition = 6
-            root.addChild(chevron)
-        }
+        let width = CitySetPiecePlanner.markedTakeoffWidth
+        let image = SetPieceRaster.downhillLip(width: Int(width), theme: theme)
+        let lip = sprite(image, size: CGSize(width: width, height: CGFloat(image.cgImage?.height ?? 12)))
+        lip.anchorPoint = CGPoint(x: 1, y: 1)
+        // Two points of the coping rise above the roof line so the end block reads in silhouette.
+        lip.position = CGPoint(x: roof.maxX, y: roof.maxY + 2)
+        lip.zPosition = 5.5
+        lip.name = "setPieceTakeoff"
+        root.addChild(lip)
     }
 
+    /// Fail water under the crossing. The picture fills exactly the collision rect: the surface
+    /// row is `water.maxY`, and nothing is drawn above it, so the water never reads as a landing.
+    /// The surface itself is animated by two offset ripple strips scrolling in opposite directions.
     @MainActor
     static func addWater(
         to root: SKNode,
@@ -552,73 +547,116 @@ enum CitySetPieceVisuals {
         city: GameCity,
         theme: ThemePalette
     ) {
-        let deep: UIColor
-        let shallow: UIColor
-        switch city {
-        case .barcelona:
-            deep = UIColor(red: 0.05, green: 0.38, blue: 0.48, alpha: 1)
-            shallow = UIColor(red: 0.18, green: 0.62, blue: 0.68, alpha: 1)
-        case .bangkok:
-            deep = UIColor(red: 0.08, green: 0.28, blue: 0.26, alpha: 1)
-            shallow = UIColor(red: 0.20, green: 0.48, blue: 0.40, alpha: 1)
-        default:
-            deep = UIColor(red: 0.04, green: 0.22, blue: 0.38, alpha: 1)
-            shallow = UIColor(red: 0.12, green: 0.46, blue: 0.62, alpha: 1)
-        }
-        let body = SKSpriteNode(color: deep, size: water.size)
+        let palette = WaterPalette(city: city)
+        let w = Int(ceil(water.width)), h = Int(ceil(water.height))
+        let body = sprite(SetPieceRaster.water(width: w, height: h, palette: palette), size: water.size)
         body.position = CGPoint(x: water.midX, y: water.midY)
         body.zPosition = 3
         body.name = "setPieceWater"
         root.addChild(body)
-        let line = SKSpriteNode(color: shallow, size: CGSize(width: water.width, height: 4))
-        line.position = CGPoint(x: water.midX, y: water.maxY - 2)
-        line.zPosition = 3.1
-        root.addChild(line)
+
+        // Two ripple layers drift across the surface; the lower one runs against the current.
+        for (i, speed) in [CGFloat(14), CGFloat(-9)].enumerated() {
+            let strip = SetPieceRaster.ripples(width: w, palette: palette, phase: i)
+            let period = CGFloat(SetPieceRaster.ripplePeriod)
+            let holder = SKNode()
+            holder.zPosition = 3.1 + CGFloat(i) * 0.05
+            root.addChild(holder)
+            var x = water.minX - period
+            while x < water.maxX + period {
+                let tile = sprite(strip, size: CGSize(width: period, height: 6))
+                tile.position = CGPoint(x: x + period / 2, y: water.maxY - 3 - CGFloat(i) * 5)
+                holder.addChild(tile)
+                x += period
+            }
+            let travel = period * (speed > 0 ? 1 : -1)
+            let drift = SKAction.sequence([
+                SKAction.moveBy(x: travel, y: 0, duration: TimeInterval(period / abs(speed))),
+                SKAction.moveBy(x: -travel, y: 0, duration: 0)
+            ])
+            if !MotionEffectsPolicy.prefersReducedMotion { holder.run(SKAction.repeatForever(drift)) }
+        }
+        // The quay walls on both sides: water meets stone with a wet, dark line.
+        for x in [water.minX, water.maxX - 3] {
+            let wall = SKSpriteNode(color: palette.wetStone, size: CGSize(width: 3, height: water.height))
+            wall.position = CGPoint(x: x + 1.5, y: water.midY)
+            wall.zPosition = 3.3
+            root.addChild(wall)
+        }
         _ = theme
 
         guard let boat else { return }
-        let hullColor: UIColor
-        switch city {
-        case .barcelona: hullColor = UIColor(red: 0.86, green: 0.74, blue: 0.42, alpha: 1)
-        case .bangkok: hullColor = UIColor(red: 0.72, green: 0.42, blue: 0.22, alpha: 1)
-        default: hullColor = UIColor(red: 0.55, green: 0.32, blue: 0.18, alpha: 1)
-        }
-        let hull = SKSpriteNode(color: hullColor, size: CGSize(width: boat.width, height: 18))
-        hull.position = CGPoint(x: boat.midX, y: boat.maxY - 9)
+        // The hull is drawn below the deck line: the deck surface stays exactly on `boat.maxY`.
+        // It hangs into the water so the boat reads as floating, with a reflection under it.
+        let hullHeight: CGFloat = 30
+        let hullImage = SetPieceRaster.boat(width: Int(boat.width), height: Int(hullHeight), city: city)
+        let hull = sprite(hullImage, size: CGSize(width: boat.width, height: hullHeight))
+        hull.anchorPoint = CGPoint(x: 0.5, y: 1)
+        hull.position = CGPoint(x: boat.midX, y: boat.maxY)
         hull.zPosition = 4
         hull.name = "setPieceBoat"
         root.addChild(hull)
-        let deck = SKSpriteNode(
-            color: UIColor(red: 0.82, green: 0.66, blue: 0.40, alpha: 1),
-            size: CGSize(width: boat.width - 16, height: 4)
-        )
-        deck.position = CGPoint(x: boat.midX, y: boat.maxY - 2)
-        deck.zPosition = 4.1
-        root.addChild(deck)
-        // A short cabin so the pontoon reads as a boat, kept below the runner's silhouette.
-        let cabin = SKSpriteNode(
-            color: UIColor(red: 0.90, green: 0.90, blue: 0.86, alpha: 1),
-            size: CGSize(width: 28, height: 14)
-        )
-        cabin.position = CGPoint(x: boat.midX - boat.width * 0.22, y: boat.maxY + 7)
-        cabin.zPosition = 3.5
-        root.addChild(cabin)
+        let reflection = sprite(hullImage, size: CGSize(width: boat.width, height: hullHeight * 0.5))
+        reflection.anchorPoint = CGPoint(x: 0.5, y: 1)
+        reflection.position = CGPoint(x: boat.midX + 2, y: boat.maxY - hullHeight)
+        reflection.yScale = -0.5
+        reflection.alpha = 0.28
+        reflection.zPosition = 3.4
+        root.addChild(reflection)
+        if !MotionEffectsPolicy.prefersReducedMotion {
+            let bob = SKAction.repeatForever(SKAction.sequence([
+                SKAction.moveBy(x: 0, y: 1, duration: 0.9),
+                SKAction.moveBy(x: 0, y: -1, duration: 0.9)
+            ]))
+            reflection.run(bob)
+        }
+        // A mooring line from the bow to the exit quay, sagging, drawn behind the hull.
+        let rope = CGMutablePath()
+        rope.move(to: CGPoint(x: boat.maxX - 6, y: boat.maxY - 6))
+        rope.addQuadCurve(to: CGPoint(x: water.maxX, y: boat.maxY - 2),
+                          control: CGPoint(x: (boat.maxX + water.maxX) / 2, y: boat.maxY - 14))
+        let line = SKShapeNode(path: rope)
+        line.strokeColor = UIColor(red: 0.78, green: 0.70, blue: 0.52, alpha: 0.9)
+        line.lineWidth = 1
+        line.zPosition = 3.6
+        root.addChild(line)
     }
 
     /// Procedural dressing for the stretch. Collision stays on the chunk; this is only the picture.
+    ///
+    /// Water crossings draw their own hull, water and quays (`addWater`), and car decks draw a
+    /// full car (`addCar`), so those two kinds carry no extra backdrop. Every other piece hangs
+    /// its pixel art under the roof line and repeats it across the whole roof width, so a long
+    /// roof never ends in a bare stretch after a 160 pt stamp.
     @MainActor
     static func addArt(to root: SKNode, kind: CitySetPieceKind, city: GameCity, roof: CGRect, seed: UInt64) {
+        guard kind != .waterCrossing, kind != .carRoofs else { return }
         let piece = artPiece(kind: kind, city: city)
         let image = CitySetPieceArt.image(city: city, piece: piece, seed: seed)
         let texture = SKTexture(image: image)
         texture.filteringMode = .nearest
         let size = CitySetPieceArt.canvas(for: piece)
-        let sprite = SKSpriteNode(texture: texture, size: size)
-        sprite.anchorPoint = CGPoint(x: 0, y: 1)
-        sprite.position = CGPoint(x: roof.minX, y: roof.maxY)
-        sprite.zPosition = 2
-        sprite.name = "setPieceArt"
-        root.addChild(sprite)
+        let holder = SKNode()
+        holder.name = "setPieceArt"
+        holder.zPosition = 2
+        root.addChild(holder)
+        var x = roof.minX
+        while x < roof.maxX - 0.5 {
+            let w = min(size.width, roof.maxX - x)
+            let sprite: SKSpriteNode
+            if w < size.width - 0.5 {
+                // Crop the last repeat instead of squashing it.
+                let crop = SKTexture(rect: CGRect(x: 0, y: 0, width: w / size.width, height: 1), in: texture)
+                crop.filteringMode = .nearest
+                sprite = SKSpriteNode(texture: crop, size: CGSize(width: w, height: size.height))
+            } else {
+                sprite = SKSpriteNode(texture: texture, size: size)
+            }
+            sprite.anchorPoint = CGPoint(x: 0, y: 1)
+            sprite.position = CGPoint(x: x, y: roof.maxY)
+            holder.addChild(sprite)
+            x += size.width
+        }
     }
 
     static func artPiece(kind: CitySetPieceKind, city: GameCity) -> CitySetPiece {
@@ -648,46 +686,396 @@ enum CitySetPieceVisuals {
         }
     }
 
-    /// A stopped car whose roof is the deck. Drawn below the deck line so the landing stays readable.
+    /// A stopped car whose roof is the deck. The car roof sits exactly on the deck line so the
+    /// landing stays readable; the cabin glass, sills and wheels hang below it in side view.
+    /// A miss drops to the street, so the road is drawn under the wheels.
     @MainActor
     static func addCar(to root: SKNode, deck: CGRect, theme: ThemePalette) {
-        let body = SKSpriteNode(
-            color: UIColor(red: 0.30, green: 0.32, blue: 0.38, alpha: 1),
-            size: CGSize(width: deck.width, height: deck.height)
-        )
-        body.position = CGPoint(x: deck.midX, y: deck.midY)
-        body.zPosition = 4
-        body.name = "setPieceCar"
-        root.addChild(body)
-        let cabin = SKSpriteNode(
-            color: UIColor(red: 0.55, green: 0.70, blue: 0.78, alpha: 1),
-            size: CGSize(width: deck.width * 0.45, height: 8)
-        )
-        cabin.position = CGPoint(x: deck.midX, y: deck.maxY - 6)
-        cabin.zPosition = 4.1
-        root.addChild(cabin)
-        _ = theme
+        let height: CGFloat = 44
+        let image = SetPieceRaster.car(width: Int(deck.width), height: Int(height), paint: carPaint(deck: deck), theme: theme)
+        let car = sprite(image, size: CGSize(width: deck.width, height: height))
+        car.anchorPoint = CGPoint(x: 0.5, y: 1)
+        car.position = CGPoint(x: deck.midX, y: deck.maxY)
+        car.zPosition = 4
+        car.name = "setPieceCar"
+        root.addChild(car)
+        // Road under the jam: asphalt with a kerb line, running past the car on both sides.
+        let roadTop = deck.maxY - height + 6
+        let road = SKSpriteNode(color: UIColor(white: 0.16, alpha: 1), size: CGSize(width: deck.width + 48, height: 40))
+        road.position = CGPoint(x: deck.midX, y: roadTop - 20)
+        road.zPosition = 3.2
+        root.addChild(road)
+        let kerb = SKSpriteNode(color: UIColor(white: 0.42, alpha: 1), size: CGSize(width: deck.width + 48, height: 2))
+        kerb.position = CGPoint(x: deck.midX, y: roadTop - 1)
+        kerb.zPosition = 3.3
+        root.addChild(kerb)
     }
 
-    /// Broken lips on both sides of the wide gap.
+    /// Deterministic paint choice from the deck position, so a jam shows mixed traffic.
+    private static func carPaint(deck: CGRect) -> UIColor {
+        let paints: [UIColor] = [
+            UIColor(red: 0.62, green: 0.16, blue: 0.14, alpha: 1),
+            UIColor(red: 0.20, green: 0.30, blue: 0.48, alpha: 1),
+            UIColor(red: 0.82, green: 0.80, blue: 0.74, alpha: 1),
+            UIColor(red: 0.22, green: 0.24, blue: 0.26, alpha: 1),
+            UIColor(red: 0.84, green: 0.64, blue: 0.18, alpha: 1),
+        ]
+        return paints[Int(abs(deck.minX).rounded()) / 7 % paints.count]
+    }
+
+    /// Broken lips on both sides of the wide gap: the deck slab ends in a jagged fracture with
+    /// exposed aggregate, bent rebar poking out, and a chunk missing from the parapet.
     @MainActor
     static func addBrokenLip(to root: SKNode, x: CGFloat, roofY: CGFloat, facingRight: Bool, theme: ThemePalette) {
+        let width = 28, height = 40
+        let image = SetPieceRaster.brokenLip(width: width, height: height, facingRight: facingRight, theme: theme)
+        let lip = sprite(image, size: CGSize(width: CGFloat(width), height: CGFloat(height)))
+        lip.anchorPoint = CGPoint(x: facingRight ? 1 : 0, y: 1)
+        lip.position = CGPoint(x: x, y: roofY)
+        lip.zPosition = 5
+        lip.name = "setPieceBrokenLip"
+        root.addChild(lip)
+    }
+
+    /// The corridor beam is the hazard itself and already carries the same lit housing as every
+    /// other overhead beam. Instead of a floating bar, the hall floor under the approach gets a
+    /// worn painted band and the ceiling a cable tray, so the warning belongs to the room.
+    @MainActor
+    static func addCorridorBeamCue(to root: SKNode, beamX: CGFloat, roofY: CGFloat, theme: ThemePalette) {
+        let band = SKSpriteNode(color: theme.accent.withAlphaComponent(0.32), size: CGSize(width: 44, height: 2))
+        band.position = CGPoint(x: beamX - 70, y: roofY + 1)
+        band.zPosition = 2.5
+        band.name = "setPieceSlideCue"
+        root.addChild(band)
         for i in 0..<3 {
-            let shard = SKSpriteNode(color: theme.buildingTint, size: CGSize(width: 8, height: CGFloat(6 + i * 4)))
-            let dx = CGFloat(i) * 8 * (facingRight ? -1 : 1)
-            shard.position = CGPoint(x: x + dx, y: roofY - shard.size.height / 2)
-            shard.zPosition = 5
-            shard.name = "setPieceBrokenLip"
-            root.addChild(shard)
+            let tick = SKSpriteNode(color: theme.accent.withAlphaComponent(0.22), size: CGSize(width: 6, height: 2))
+            tick.position = CGPoint(x: beamX - 96 + CGFloat(i) * 9, y: roofY + 1)
+            tick.zPosition = 2.5
+            root.addChild(tick)
         }
     }
 
     @MainActor
-    static func addCorridorBeamCue(to root: SKNode, beamX: CGFloat, roofY: CGFloat, theme: ThemePalette) {
-        let cue = SKSpriteNode(color: theme.accent.withAlphaComponent(0.85), size: CGSize(width: 36, height: 4))
-        cue.position = CGPoint(x: beamX - 70, y: roofY + 6)
-        cue.zPosition = 6
-        cue.name = "setPieceSlideCue"
-        root.addChild(cue)
+    private static func sprite(_ image: UIImage, size: CGSize) -> SKSpriteNode {
+        let texture = SKTexture(image: image)
+        texture.filteringMode = .nearest
+        return SKSpriteNode(texture: texture, size: size)
+    }
+}
+
+/// City colours for the fail water. Dark and cold: nothing here says "safe to enter".
+struct WaterPalette {
+    let surface: UIColor
+    let shallow: UIColor
+    let mid: UIColor
+    let deep: UIColor
+    let glint: UIColor
+    let wetStone: UIColor
+
+    init(city: GameCity) {
+        switch city {
+        case .barcelona:
+            // Harbour: slate blue with a cold green cast.
+            surface = UIColor(red: 0.36, green: 0.58, blue: 0.66, alpha: 1)
+            shallow = UIColor(red: 0.10, green: 0.34, blue: 0.46, alpha: 1)
+            mid = UIColor(red: 0.06, green: 0.24, blue: 0.36, alpha: 1)
+            deep = UIColor(red: 0.03, green: 0.14, blue: 0.24, alpha: 1)
+            glint = UIColor(red: 0.70, green: 0.86, blue: 0.90, alpha: 1)
+        case .bangkok:
+            // Canal: murky green-brown.
+            surface = UIColor(red: 0.40, green: 0.52, blue: 0.40, alpha: 1)
+            shallow = UIColor(red: 0.16, green: 0.30, blue: 0.24, alpha: 1)
+            mid = UIColor(red: 0.10, green: 0.22, blue: 0.18, alpha: 1)
+            deep = UIColor(red: 0.06, green: 0.13, blue: 0.11, alpha: 1)
+            glint = UIColor(red: 0.72, green: 0.78, blue: 0.62, alpha: 1)
+        default:
+            // River: dark brown-grey.
+            surface = UIColor(red: 0.40, green: 0.50, blue: 0.56, alpha: 1)
+            shallow = UIColor(red: 0.12, green: 0.28, blue: 0.38, alpha: 1)
+            mid = UIColor(red: 0.08, green: 0.20, blue: 0.30, alpha: 1)
+            deep = UIColor(red: 0.04, green: 0.11, blue: 0.18, alpha: 1)
+            glint = UIColor(red: 0.74, green: 0.84, blue: 0.88, alpha: 1)
+        }
+        wetStone = UIColor(red: 0.12, green: 0.12, blue: 0.14, alpha: 1)
+    }
+}
+
+/// Small pixel rasters for the set-piece dressing, drawn at 1 pt per pixel with nearest filtering.
+/// Kept apart from `CitySetPieceArt` because these are sized to the live collision rects.
+enum SetPieceRaster {
+    static let ripplePeriod = 32
+
+    private static func rgba(_ color: UIColor) -> RGBA {
+        var r: CGFloat = 0, g: CGFloat = 0, b: CGFloat = 0, a: CGFloat = 1
+        color.getRed(&r, green: &g, blue: &b, alpha: &a)
+        return RGBA.rgb(Int(r * 255), Int(g * 255), Int(b * 255), Int(a * 255))
+    }
+
+    private static func render(_ w: Int, _ h: Int, _ draw: (PixelCanvas) -> Void) -> UIImage {
+        let canvas = PixelCanvas(width: max(1, w), height: max(1, h))
+        draw(canvas)
+        return canvas.image() ?? UIImage()
+    }
+
+    private static func mix(_ a: UIColor, _ b: UIColor, _ t: CGFloat) -> UIColor {
+        var r1: CGFloat = 0, g1: CGFloat = 0, b1: CGFloat = 0, a1: CGFloat = 1
+        var r2: CGFloat = 0, g2: CGFloat = 0, b2: CGFloat = 0, a2: CGFloat = 1
+        a.getRed(&r1, green: &g1, blue: &b1, alpha: &a1)
+        b.getRed(&r2, green: &g2, blue: &b2, alpha: &a2)
+        return UIColor(red: r1 + (r2 - r1) * t, green: g1 + (g2 - g1) * t, blue: b1 + (b2 - b1) * t, alpha: 1)
+    }
+
+    /// Layered water: bright surface line, then bands that darken with depth, broken wave dashes
+    /// that thin out toward the bottom, and sparse dither so the body never reads as a flat fill.
+    static func water(width: Int, height: Int, palette p: WaterPalette) -> UIImage {
+        render(width, height) { c in
+            var rng = CityArtRNG(seed: UInt64(width &* 31 &+ height))
+            for y in 0..<c.height {
+                let t = CGFloat(y) / CGFloat(max(1, c.height - 1))
+                let color: UIColor
+                if y == 0 { color = p.surface }
+                else if t < 0.22 { color = mix(p.shallow, p.mid, t / 0.22) }
+                else if t < 0.6 { color = mix(p.mid, p.deep, (t - 0.22) / 0.38) }
+                else { color = p.deep }
+                c.hLine(0, y, c.width, rgba(color))
+            }
+            // Wave dashes: short, offset per row, denser near the surface.
+            var y = 3
+            var row = 0
+            while y < c.height - 1 {
+                let density = max(1, 3 + row * 2)
+                var x = rng.int(0..<6)
+                while x < c.width {
+                    let len = 3 + rng.int(0..<5)
+                    let tint = row < 2 ? p.glint.withAlphaComponent(0.55) : p.surface.withAlphaComponent(0.35)
+                    c.hLine(x, y, len, rgba(tint))
+                    if row < 3 { c.set(x + len, y, rgba(p.glint.withAlphaComponent(0.3))) }
+                    x += len + density + rng.int(0..<4)
+                }
+                y += 3 + row / 2
+                row += 1
+            }
+            // Dither in the deep band.
+            for yy in stride(from: c.height / 2, to: c.height, by: 2) {
+                for xx in stride(from: (yy / 2) % 2, to: c.width, by: 4) where rng.chance(0.35) {
+                    c.set(xx, yy, rgba(p.mid.withAlphaComponent(0.5)))
+                }
+            }
+        }
+    }
+
+    /// One period of surface ripples, transparent between the crests, for the scrolling layers.
+    static func ripples(width: Int, palette p: WaterPalette, phase: Int) -> UIImage {
+        render(ripplePeriod, 6) { c in
+            let shift = phase * 7
+            let crest = rgba(p.glint.withAlphaComponent(phase == 0 ? 0.85 : 0.5))
+            let tail = rgba(p.surface.withAlphaComponent(0.6))
+            for (start, len) in [(2, 9), (17, 6)] {
+                let x = (start + shift) % ripplePeriod
+                for i in 0..<len {
+                    let px = (x + i) % ripplePeriod
+                    c.set(px, 1 + (i > len / 2 ? 1 : 0), crest)
+                    c.set(px, 3 + (i > len / 2 ? 1 : 0), tail)
+                }
+            }
+        }
+    }
+
+    /// Side view of the crossing boat for `city`. Row 0 is the deck the runner lands on.
+    static func boat(width: Int, height: Int, city: GameCity) -> UIImage {
+        let p = CityArtPalette.palette(for: city)
+        return render(width, height) { c in
+            let w = c.width, h = c.height
+            let ink = p.ink
+            switch city {
+            case .barcelona:
+                // Harbour pontoon: plank deck, worn fender, black floats just under the waterline.
+                let plank = RGBA.hex(0xB08A52), plankDark = RGBA.hex(0x8A6A3E), plankLit = RGBA.hex(0xD2AC70)
+                c.fillRect(0, 0, w, 5, plank)
+                c.hLine(0, 0, w, plankLit)
+                for x in stride(from: 0, to: w, by: 8) { c.vLine(x, 1, 4, plankDark) }
+                c.fillRect(0, 5, w, 3, RGBA.hex(0x3A3A40))
+                c.hLine(0, 5, w, RGBA.hex(0x5A5A62))
+                for x in stride(from: 6, to: w - 12, by: 26) {
+                    c.fillRect(x, 8, 16, 5, RGBA.hex(0x1C1C22))
+                    c.hLine(x + 1, 8, 14, RGBA.hex(0x3C3C46))
+                }
+                // Mooring posts at both ends, kept on the deck so the landing line stays flat.
+                c.fillRect(2, 0, 3, 5, RGBA.hex(0x4A3A2A))
+                c.fillRect(w - 5, 0, 3, 5, RGBA.hex(0x4A3A2A))
+                c.hLine(0, h - 1, w, ink)
+            case .bangkok:
+                // Canal longtail: narrow hull with a raised prow and stern, gold waterline stripe,
+                // and a striped canopy folded flat along the stern half of the deck.
+                let hull = RGBA.hex(0x8A4E26), hullDark = RGBA.hex(0x5E3418), hullLit = RGBA.hex(0xB8723C)
+                c.fillRect(6, 0, w - 12, 5, hull)
+                c.hLine(6, 0, w - 12, hullLit)
+                for x in stride(from: 6, to: w - 6, by: 9) { c.vLine(x, 1, 4, hullDark) }
+                c.fillRect(6, 5, w - 12, 9, hullDark)
+                c.hLine(6, 5, w - 12, hull)
+                c.hLine(6, 12, w - 12, RGBA.hex(0xE0B040))
+                // Raised ends curling up past the deck line.
+                for i in 0..<6 {
+                    c.vLine(5 - i, 0, 7 + i / 2, hull)
+                    c.vLine(w - 6 + i, 0, 7 + i / 2, hull)
+                    c.set(5 - i, 0, hullLit)
+                    c.set(w - 6 + i, 0, hullLit)
+                }
+                c.fillRect(0, 0, 2, 3, RGBA.hex(0xE0517A))
+                c.fillRect(w - 2, 0, 2, 3, RGBA.hex(0xE0517A))
+                // Folded canopy lying on the deck, striped, with its frame poles.
+                let cx = w / 2 - 22
+                for x in stride(from: cx, to: min(w - 14, cx + 44), by: 6) {
+                    c.fillRect(x, 1, 3, 3, ((x - cx) / 6) % 2 == 0 ? RGBA.hex(0xE0517A) : RGBA.hex(0xF8D67B))
+                }
+                c.vLine(cx - 1, 0, 5, RGBA.hex(0xD8C8A0))
+                c.vLine(min(w - 14, cx + 44), 0, 5, RGBA.hex(0xD8C8A0))
+                c.outlineHull(ink: ink)
+            default:
+                // River ferry: white hull with a green sheer stripe, dark boot topping, portholes,
+                // rubber fenders, and a low wheelhouse amidships under the deck line.
+                let hull = RGBA.hex(0xE4E8EA), hullShade = RGBA.hex(0xB8C2C8), stripe = RGBA.hex(0x2E8C62)
+                c.fillRect(0, 0, w, 4, RGBA.hex(0xC8B48A))
+                c.hLine(0, 0, w, RGBA.hex(0xE6D6AE))
+                for x in stride(from: 0, to: w, by: 10) { c.vLine(x, 1, 3, RGBA.hex(0xA89068)) }
+                c.fillRect(0, 4, w, 12, hull)
+                c.hLine(0, 4, w, stripe)
+                c.hLine(0, 5, w, stripe)
+                for x in stride(from: 12, to: w - 12, by: 22) {
+                    c.fillCircle(x, 10, 2, RGBA.hex(0x1D3348))
+                    c.set(x - 1, 9, RGBA.hex(0x9CC8E0))
+                }
+                c.fillRect(0, 16, w, 4, RGBA.hex(0x2A2E34))
+                c.hLine(0, 16, w, hullShade)
+                for x in stride(from: 18, to: w - 10, by: 40) {
+                    c.fillRect(x, 6, 4, 8, RGBA.hex(0x20242A))
+                }
+                // Bow taper at the right end.
+                for i in 0..<6 {
+                    c.vLine(w - 1 - i, 4 + i, 16 - i, hullShade)
+                }
+                c.outlineHull(ink: ink)
+            }
+            // Water lick along the bottom of the hull.
+            c.hLine(0, h - 1, w, RGBA.rgb(200, 220, 230, 120))
+        }
+    }
+
+    /// Side view of a stopped car. Row 0 is the roof the runner lands on.
+    static func car(width: Int, height: Int, paint: UIColor, theme: ThemePalette) -> UIImage {
+        render(width, height) { c in
+            let w = c.width, h = c.height
+            let body = rgba(paint)
+            let lit = rgba(mix(paint, .white, 0.35))
+            let shade = rgba(mix(paint, .black, 0.35))
+            let dark = rgba(mix(paint, .black, 0.6))
+            let ink = RGBA.hex(0x0E0E12)
+            let glass = RGBA.hex(0x6E8EA6), glassLit = RGBA.hex(0xB4D2E4)
+            // Roof panel with a lit crown and a drip rail.
+            c.fillRect(0, 0, w, 5, body)
+            c.hLine(0, 0, w, lit)
+            c.hLine(0, 4, w, shade)
+            // Cabin glass band with pillars.
+            c.fillRect(0, 5, w, 11, glass)
+            c.hLine(0, 5, w, glassLit)
+            for x in stride(from: 0, to: w, by: max(18, w / 5)) { c.fillRect(x, 5, 3, 11, body) }
+            c.fillRect(w / 2 - 1, 5, 3, 11, shade)
+            // Belt line, doors with handles and a shut line, sill.
+            c.fillRect(0, 16, w, 14, body)
+            c.hLine(0, 16, w, lit)
+            c.vLine(w / 2, 17, 12, shade)
+            c.fillRect(w / 2 - 8, 19, 4, 1, dark)
+            c.fillRect(w / 2 + 5, 19, 4, 1, dark)
+            c.fillRect(0, 30, w, 4, shade)
+            // Wheel arches and wheels sitting on the road.
+            for cx in [16, w - 17] {
+                c.fillCircle(cx, h - 8, 8, ink)
+                c.fillCircle(cx, h - 8, 4, RGBA.hex(0x9AA0A8))
+                c.fillCircle(cx, h - 8, 2, RGBA.hex(0x4A4E56))
+                c.strokeCircle(cx, h - 8, 9, shade)
+            }
+            // Lamps at both ends.
+            c.fillRect(0, 18, 3, 4, RGBA.hex(0xF4E8B0))
+            c.fillRect(w - 3, 18, 3, 4, RGBA.hex(0xC8302A))
+            // Outline.
+            c.hLine(0, h - 1, w, ink)
+            c.vLine(0, 0, h, ink)
+            c.vLine(w - 1, 0, h, ink)
+            _ = theme
+        }
+    }
+
+    /// Fractured deck end. The broken face is on the right when `facingRight`, else mirrored.
+    static func brokenLip(width: Int, height: Int, facingRight: Bool, theme: ThemePalette) -> UIImage {
+        render(width, height) { c in
+            let w = c.width, h = c.height
+            var rng = CityArtRNG(seed: UInt64(w &* 131 &+ h))
+            let concrete = rgba(theme.buildingTint.withAlphaComponent(1))
+            let lit = rgba(mix(theme.buildingTint, .white, 0.3))
+            let shade = rgba(mix(theme.buildingTint, .black, 0.4))
+            let ink = RGBA.hex(0x121216)
+            let rebar = RGBA.hex(0x8A4A2A)
+            // Draw with the break on the right, then mirror the canvas when the break faces left.
+            func px(_ x: Int) -> Int { facingRight ? x : w - 1 - x }
+            func row(_ x: Int, _ y: Int, _ len: Int, _ color: RGBA) {
+                for i in 0..<len { c.set(px(x + i), y, color) }
+            }
+            // Solid slab on the intact side, jagged bite on the broken side.
+            for y in 0..<h {
+                let bite = 4 + Int(6.0 * abs(sin(Double(y) * 0.55))) + rng.int(0..<3)
+                let solid = w - bite
+                row(0, y, solid, y < 3 ? lit : concrete)
+                c.set(px(solid - 1), y, shade)
+                c.set(px(solid), y, ink)
+                // Aggregate speckle along the fracture.
+                if rng.chance(0.4) { c.set(px(solid - 2), y, lit) }
+            }
+            row(0, 0, w - 6, lit)
+            row(0, 1, w - 6, rgba(mix(theme.buildingTint, .white, 0.12)))
+            // Bent rebar sticking out of the break.
+            for y in [8, 18, 29] {
+                let x0 = w - 9
+                row(x0, y, 6, rebar)
+                c.set(px(x0 + 6), y + 1, rebar)
+                c.set(px(x0 + 7), y + 2, rebar)
+                c.set(px(x0 + 5), y, RGBA.hex(0xC07A4A))
+            }
+            // Crack running back into the slab.
+            c.line(px(w - 14), 3, px(w - 18), 12, ink)
+            c.line(px(w - 18), 12, px(w - 15), 20, ink)
+        }
+    }
+
+    /// Worn coping along the downhill lip: lighter stone blocks with mortar joints and a chipped end.
+    static func downhillLip(width: Int, theme: ThemePalette) -> UIImage {
+        render(width, 12) { c in
+            let w = c.width
+            var rng = CityArtRNG(seed: UInt64(w))
+            let stone = RGBA.hex(0xC8BCA6), lit = RGBA.hex(0xE6DCC6), shade = RGBA.hex(0x8E8472)
+            let mortar = RGBA.hex(0x5E584C), ink = RGBA.hex(0x1A2030)
+            c.fillRect(0, 2, w, 8, stone)
+            c.hLine(0, 2, w, lit)
+            c.hLine(0, 9, w, shade)
+            for x in stride(from: 0, to: w, by: 12) {
+                c.vLine(x, 3, 6, mortar)
+                if rng.chance(0.5) { c.set(x + 4 + rng.int(0..<5), 5, shade) }
+            }
+            // Chipped end block at the lip.
+            c.fillRect(w - 6, 0, 6, 12, stone)
+            c.hLine(w - 6, 0, 6, lit)
+            c.vLine(w - 1, 0, 12, ink)
+            c.set(w - 6, 0, mortar)
+            c.set(w - 5, 1, mortar)
+            c.hLine(0, 10, w, ink)
+            _ = theme
+        }
+    }
+}
+
+private extension PixelCanvas {
+    /// Dark outline on the hull's outer edge so it separates from the water.
+    func outlineHull(ink: RGBA) {
+        vLine(0, 0, height, ink)
+        vLine(width - 1, 0, height, ink)
     }
 }

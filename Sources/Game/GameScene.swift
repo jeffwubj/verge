@@ -47,6 +47,8 @@ public final class GameScene: SKScene {
     private let controller = PlayerController()
     /// Optional rooftop canopy bounce and its high reward. Endless runs only.
     private let canopyBounce = CanopyBounceSystem()
+    /// The boss in a suit who chases a runner that stays slow. Endless runs only.
+    private let chaseBoss = ChaseBossSystem()
 
     // MARK: - Viewport & Camera State
 
@@ -74,6 +76,7 @@ public final class GameScene: SKScene {
     // MARK: - Input State
 
     private var jumpHeld = false
+    private var flightClimbHeld = false
     private var jumpQueued = false
     private var slideHeld = false
     private var slideQueued = false
@@ -356,7 +359,64 @@ public final class GameScene: SKScene {
         if args.contains("--autostart") {
             startRun()
         }
+        #if DEBUG
+        // `--death-demo=citycast|water` ends a staged run on that cause so the payslip can be captured.
+        if let flag = args.first(where: { $0.hasPrefix("--death-demo=") }) {
+            showDebugDeath(kind: String(flag.dropFirst("--death-demo=".count)))
+        }
+        #endif
     }
+
+    #if DEBUG
+    /// Screenshot hook: generates an endless stretch, stands the runner where the chosen cause
+    /// would strike, and ends the run through the normal death path. Gameplay is unchanged
+    /// unless the flag is passed.
+    private func showDebugDeath(kind: String) {
+        if hud.phase != .playing {
+            startRun()
+        }
+        var probe: CGFloat = 0
+        var deathPoint: CGPoint?
+        while probe < 30_000, deathPoint == nil {
+            _ = levelBuilder.update(dt: 1 / 60, playerPosition: CGPoint(x: probe, y: 220), playerVelocityX: 360,
+                                    isPlayerDashing: false, cameraLeftX: 0, cameraRightX: probe + 600)
+            if kind == "water", let water = levelBuilder.chunks.flatMap(\.waterRects).first {
+                deathPoint = CGPoint(x: water.midX, y: water.midY + GameConfig.playerHeight / 2)
+            } else if kind == "citycast", let cast = levelBuilder.chunks.compactMap(\.cityCast).first {
+                deathPoint = CGPoint(x: cast.hazardRect.midX, y: cast.figure.position.y + GameConfig.playerHeight / 2)
+            }
+            probe += 300
+        }
+        guard let point = deathPoint else { return }
+        // One more pass with the runner on the spot so the character's warning and strike play out.
+        for _ in 0..<90 {
+            let events = levelBuilder.update(dt: 1 / 60, playerPosition: point, playerVelocityX: 0,
+                                             isPlayerDashing: false, cameraLeftX: 0, cameraRightX: point.x + 600,
+                                             groundedFeetY: kind == "citycast" ? point.y - GameConfig.playerHeight / 2 : nil)
+            handleLevelEvents(events)
+        }
+        controller.reset(at: point)
+        let reason: DeathReason = kind == "citycast" ? .cityCast : .fall
+        if !controller.isDead {
+            handlePlayerEvents(controller.kill(reason: reason))
+        }
+        currentCameraX = computeTargetCameraX(for: point.x)
+        currentCameraY = computeTargetCameraY(for: point.y, isOnFloor: kind != "water")
+        applyCameraTransform()
+        refreshCameraOverlays()
+        // The staged run skipped the real distance counter; show the staged distance on the card.
+        lastDistanceMeters = max(0, Int((point.x / 10).rounded()))
+        pushHUDStats(force: true)
+        // Same card as a real death, but records and missions are left untouched.
+        let epitaph = levelBuilder.epitaph(for: controller.epitaphKey, distanceMeters: lastDistanceMeters, nearX: point.x)
+        var stats = currentStatsSnapshot()
+        stats.distanceMeters = lastDistanceMeters
+        stats.epitaph = epitaph.title
+        stats.epitaphSub = epitaph.subtitle
+        hud.stats = stats
+        hud.phase = .gameOver
+    }
+    #endif
 
     // MARK: - Viewport Sizing
 
@@ -405,6 +465,7 @@ public final class GameScene: SKScene {
     public func warmAudioAfterFirstFrame() {
         audio.warmUp()
         CitySetPieceSynth.shared.prepare()
+        ChaseBossSynth.shared.prepare()
         AssetManifest.shared.prewarmGameplayTextures()
         guard hud.phase == .menu else { return }
         audio.playMusic(track: hud.selectedTrack, isTitle: true)
@@ -440,6 +501,7 @@ public final class GameScene: SKScene {
         rooftopPigeonGuide.clear()
         cityEncounter.clear()
         citySignature.clear()
+        chaseBoss.reset()
         canopyBounce.removeAll()
         controller.setCanopyPads([])
         hud.phase = .menu
@@ -593,15 +655,29 @@ public final class GameScene: SKScene {
         dashQueued = true
     }
 
-    public func triggerFlight() {
-        guard hud.phase == .playing else { return }
+    /// Returns true when the flight was queued, so the touch view knows the held finger should steer.
+    @discardableResult
+    public func triggerFlight() -> Bool {
+        guard hud.phase == .playing else { return false }
         if controller.isFlightReady {
             flightQueued = true
+            return true
         } else {
             // Brief visual pulse on the surge gauge reminding player flight unlocks at 100%.
             hud.flightBlockedPulseID &+= 1
             lightHaptic.impactOccurred()
+            return false
         }
+    }
+
+    /// The finger that swiped up stayed down. While flying it climbs; otherwise nothing happens,
+    /// so a swipe up with too little energy never turns into a jump.
+    public func setFlightClimbHeld(_ held: Bool) {
+        guard hud.phase == .playing else {
+            flightClimbHeld = false
+            return
+        }
+        flightClimbHeld = held
     }
 
     /// Called by the touch view when a swipe matched neither slide, dash, nor flight. Shows the
@@ -618,6 +694,7 @@ public final class GameScene: SKScene {
 
     private func clearInputs() {
         jumpHeld = false
+        flightClimbHeld = false
         jumpQueued = false
         slideHeld = false
         slideQueued = false
@@ -723,6 +800,7 @@ public final class GameScene: SKScene {
         controller.reset(at: startPos)
         cityEncounter.reset(seed: telemetryRunSeed, mode: hud.runMode, startX: controller.startX)
         citySignature.reset(city: hud.selectedCity, mode: hud.runMode, startX: controller.startX)
+        chaseBoss.reset()
         workdayStory.reset(seed: telemetryRunSeed)
         canopyBounce.reset(
             seed: telemetryRunSeed,
@@ -959,7 +1037,7 @@ public final class GameScene: SKScene {
         }
         #endif
         var frameInput = PlayerInput(
-            jumpHeld: jumpHeld,
+            jumpHeld: jumpHeld || (flightClimbHeld && (controller.isFlying || flightQueued)),
             jumpJustPressed: jumpQueued,
             slideHeld: effectiveSlideHeld,
             slideJustPressed: slideQueued,
@@ -1009,7 +1087,8 @@ public final class GameScene: SKScene {
 
         let signatureCameraRight = currentCameraX + (viewportSize.width * currentZoom) * 0.5
         citySignature.sync(chunks: levelBuilder.chunks, cameraRight: signatureCameraRight, runner: controller,
-                           nextBossX: levelBuilder.nextBossWorldX, reserved: reservedRoofs(for: .signature).contains)
+                           nextBossX: levelBuilder.nextBossWorldX, reserved: reservedRoofs(for: .signature).contains,
+                           cameraLeft: currentCameraX - (viewportSize.width * currentZoom) * 0.5)
         controller.setCityPlatforms(citySignature.platforms(nearX: controller.position.x))
         controller.splitRoute = levelBuilder.splitRoute(nearX: controller.position.x)
         let previousHitbox = controller.hitbox
@@ -1052,6 +1131,7 @@ public final class GameScene: SKScene {
             lightHaptic.impactOccurred()
         }
         updateBossParryReturn(dt: dt)
+        updateChaseBoss(dt: dt, cameraLeft: camLeft)
         #if DEBUG
         let tAfterBuild = CACurrentMediaTime()
         #endif
@@ -1059,7 +1139,7 @@ public final class GameScene: SKScene {
         // Obstacle collisions & clean overhead slide rewards.
         if !controller.isDead {
             evaluateObstacles()
-            updateFlightPickups(dt: dt, previous: previousHitbox)
+            updateFlightPickups(dt: dt, previous: previousHitbox, cameraLeft: camLeft)
             updateRooftopEvents(dt: dt, cameraLeft: camLeft, previous: previousHitbox,
                                 playerEvents: playerEvents, previousGrounded: wasGrounded)
         }
@@ -1111,7 +1191,7 @@ public final class GameScene: SKScene {
 
         // Delayed transition into gameOver card so fall/impact reads dramatically.
         if controller.isDead {
-            workdayStory.clear()
+            workdayStory.clear(removeMarkers: false)
             if deathDelayTimer < 0 {
                 deathDelayTimer = (controller.deathReason == .fall) ? 0.35 : 0.62
             } else {
@@ -1311,7 +1391,7 @@ public final class GameScene: SKScene {
 
             case .flightStarted:
                 lastTrainEvent.cancel()
-                removeLastTrainTickets()
+                // Uncollected tickets stay drawn; the ticket update retires them off screen.
                 highlights.log(.flightStarted)
                 audio.playDash()
                 audio.playPerfect()
@@ -1328,7 +1408,6 @@ public final class GameScene: SKScene {
                 rigidHaptic.impactOccurred()
                 hud.isFlying = true
                 hud.isFlightWarning = false
-                clearFlightPickups()
                 if !coachFlightDone {
                     coachFlightDone = true
                     CoachStore.flightDone = true
@@ -1338,7 +1417,7 @@ public final class GameScene: SKScene {
                 pushHUDStats(force: true)
 
             case .flightEnded:
-                clearFlightPickups()
+                // Missed flight pickups stay drawn until they scroll off the left edge.
                 highlights.log(.flightEnded)
                 hud.isFlying = false
                 hud.isFlightWarning = false
@@ -1363,6 +1442,7 @@ public final class GameScene: SKScene {
                 pushHUDStats(force: true)
 
             case .shieldSaved:
+                chaseBoss.noteRevive()
                 highlights.log(.shieldSaved)
                 audio.playPerfect()
                 quake(0.032)
@@ -1605,6 +1685,40 @@ public final class GameScene: SKScene {
     }
 
     /// Flies a parried device back; the bonus was already paid once at the parry.
+    /// Steps the chasing boss. He holds off during encounters, set pieces, splits, and flight,
+    /// and a catch ends the run with the boss-catch epitaph.
+    private func updateChaseBoss(dt: TimeInterval, cameraLeft: CGFloat) {
+        let exclusion = ChaseBossSystem.exclusion(
+            isDaily: hud.runMode.isDaily, runner: controller, chunks: levelBuilder.chunks,
+            activeBoss: levelBuilder.activeBossState != nil, onSplit: controller.splitRoute != nil
+        )
+        let events = chaseBoss.update(
+            ChaseBossSceneState(
+                dt: dt, isEndless: !hud.runMode.isDaily, distanceMeters: controller.distanceMeters,
+                runnerX: controller.position.x, runnerSpeed: controller.isDead ? 0 : controller.velocity.x,
+                runnerFeetY: controller.hitbox.minY, runnerAlive: !controller.isDead, exclusion: exclusion
+            ),
+            levelBuilder: levelBuilder, worldLayer: worldLayer, cameraLeft: cameraLeft,
+            cameraY: currentCameraY, viewHeight: viewportSize.height * currentZoom
+        )
+        for event in events {
+            switch event {
+            case .warned:
+                hud.triggerCallout(L10n.chaseBossWarning, kind: .warning)
+                mediumHaptic.impactOccurred()
+            case .appeared:
+                hud.triggerCallout(L10n.chaseBossAppeared, kind: .warning)
+                quake(0.02)
+            case .caught:
+                guard !controller.isDead else { break }
+                quake(0.06)
+                handlePlayerEvents(controller.kill(reason: .bossCatch))
+            case .closing, .gaveUp, .warningCancelled, .calledOff:
+                break
+            }
+        }
+    }
+
     private func updateBossParryReturn(dt: TimeInterval) {
         guard bossParry.isReturning else { return }
         guard let boss = bossParry.boss, boss.bossNode.parent != nil else {
@@ -1941,8 +2055,17 @@ public final class GameScene: SKScene {
         flightPickupNodes.append(node)
     }
 
-    private func updateFlightPickups(dt: TimeInterval, previous: CGRect) {
-        guard controller.isFlying else { return }
+    private func updateFlightPickups(dt: TimeInterval, previous: CGRect, cameraLeft: CGFloat) {
+        // Pickups the flight left behind stay on screen, inert, until they scroll off.
+        guard controller.isFlying else {
+            flightPickupNodes.removeAll { node in
+                guard node.frame.maxX < cameraLeft else { return false }
+                node.removeAllActions()
+                node.removeFromParent()
+                return true
+            }
+            return
+        }
         flightPickupSpawnTimer -= dt
         if flightPickupSpawnTimer <= 0 {
             flightPickupSpawnTimer = max(0.14 / activeModifiers.flightPickupDensityScale,
@@ -1950,7 +2073,6 @@ public final class GameScene: SKScene {
             spawnFlightPickup()
         }
         guard !flightPickupNodes.isEmpty else { return }
-        let limit = controller.position.x + controller.velocity.x * CGFloat(controller.flightTimer)
         var remaining: [SKSpriteNode] = []
         remaining.reserveCapacity(flightPickupNodes.count)
 
@@ -1970,9 +2092,9 @@ public final class GameScene: SKScene {
                 )
                 node.removeAllActions()
                 node.run(.sequence([.group([.scale(to: 1.8, duration: 0.12), .fadeOut(withDuration: 0.12)]), .removeFromParent()]))
-            } else if node.position.x < controller.position.x - 36 || node.position.x > limit + 20 {
+            } else if node.frame.maxX < cameraLeft {
                 node.removeAllActions()
-                node.run(.sequence([.fadeOut(withDuration: 0.1), .removeFromParent()]))
+                node.removeFromParent()
             } else {
                 remaining.append(node)
             }
@@ -2003,10 +2125,11 @@ public final class GameScene: SKScene {
                                      playerEvents: [PlayerEvent] = [], previousGrounded: Bool = false) {
         guard !controller.isDead, !hud.runMode.isDaily else { return }
         if let ticketRoof, !levelBuilder.chunks.contains(where: { $0.index == ticketRoof }) {
+            // The roof is recycled, so anything still drawn is already off screen.
             removeLastTrainTickets()
         }
         let wasOnTrain = trainActive
-        updateLastTrainEvent(dt: dt, previous: previous)
+        updateLastTrainEvent(dt: dt, previous: previous, cameraLeft: cameraLeft)
         // Include the ticket payout frame. Synchronize new rails only after encounters
         // have had a chance to claim a newly generated crane.
         let busy = wasOnTrain || trainActive || levelBuilder.activeBossState != nil
@@ -2055,7 +2178,7 @@ public final class GameScene: SKScene {
                                     previousGrounded: Bool) {
         guard !controller.isDead else { return }
         if suspended || controller.isFlying || trainActive || hud.coachCue != nil || hud.districtBanner != nil {
-            workdayStory.clear()
+            workdayStory.clear(removeMarkers: false)
             return
         }
         let reserved = reservedRoofs(for: .story)
@@ -2151,7 +2274,7 @@ public final class GameScene: SKScene {
         lastTrainEvent.state == .warning || lastTrainEvent.state == .collecting
     }
 
-    private func updateLastTrainEvent(dt: TimeInterval, previous: CGRect) {
+    private func updateLastTrainEvent(dt: TimeInterval, previous: CGRect, cameraLeft: CGFloat) {
         let canStart = levelBuilder.activeBossState == nil && hud.coachCue == nil && !controller.isFlying && !controller.isDashing &&
             hud.districtBanner == nil && announcements.remaining <= 0
         let action = lastTrainEvent.update(distanceMeters: controller.distanceMeters, dt: dt, canStart: canStart)
@@ -2159,13 +2282,13 @@ public final class GameScene: SKScene {
         case .started:
             hud.triggerCallout(L10n.calloutSurge, kind: .warning)
         case .completed(let success, let bonus):
-            removeLastTrainTickets()
+            // Missed tickets stay drawn until they scroll off; only new collection stops.
             if success {
                 awardBonus(bonus)
                 hud.triggerCallout(L10n.salaryGainText(bonus), kind: .perfect)
             }
         case .skipped, .cancelled:
-            removeLastTrainTickets()
+            break
         case .none:
             break
         }
@@ -2173,10 +2296,11 @@ public final class GameScene: SKScene {
         if lastTrainEvent.state == .collecting && !lastTrainEvent.ticketsPlaced {
             spawnLastTrainTickets()
         }
-        guard lastTrainEvent.state == .collecting else { return }
+        guard !lastTrainTicketNodes.isEmpty else { return }
+        let collecting = lastTrainEvent.state == .collecting
         var remaining: [SKSpriteNode] = []
         for node in lastTrainTicketNodes {
-            if PickupContact.intersects(node.frame.insetBy(dx: -5, dy: -7), from: previous, to: controller.hitbox) {
+            if collecting, PickupContact.intersects(node.frame.insetBy(dx: -5, dy: -7), from: previous, to: controller.hitbox) {
                 if lastTrainEvent.collectTicket(0) {
                     score += 1
                     hud.addScorePopup(1, multiplier: 1)
@@ -2184,13 +2308,15 @@ public final class GameScene: SKScene {
                     node.removeAllActions()
                     node.run(.sequence([.group([.scale(to: 1.7, duration: 0.1), .fadeOut(withDuration: 0.1)]), .removeFromParent()]))
                 }
-            } else if node.position.x < controller.position.x - 36 {
+            } else if node.frame.maxX < cameraLeft {
+                node.removeAllActions()
                 node.removeFromParent()
             } else {
                 remaining.append(node)
             }
         }
         lastTrainTicketNodes = remaining
+        if !collecting, lastTrainTicketNodes.isEmpty { ticketRoof = nil }
     }
 
     private func spawnLastTrainTickets() {

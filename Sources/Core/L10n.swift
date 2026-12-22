@@ -772,6 +772,24 @@ public enum L10n {
         pick(zh: "老板扔出的设备命中", ja: "部長が投げた機器が命中", ko: "상사가 던진 기기에 명중", en: "Hit by What the Boss Threw", fr: "Touché par ce que le patron a lancé", es: "Alcanzado por lo que lanzó el jefe")
     }
 
+    /// Caught by the chasing boss in a suit.
+    public static var epitaphBossCatchTitle: String {
+        pick(zh: "被西服老板抓住，押回公司上班", ja: "スーツの部長に捕まり、会社へ連れ戻された", ko: "양복 입은 상사에게 잡혀 회사로 끌려갔다", en: "Caught by the Boss and Taken Back to Work", fr: "Rattrapé par le patron et ramené au travail", es: "Atrapado por el jefe y devuelto al trabajo")
+    }
+
+    public static var epitaphBossCatchFlavor: String {
+        pick(zh: "老爸在天台上追上了你：今天的班，还没上完", ja: "屋上で父さん部長に追いつかれた。今日の仕事はまだ終わっていない", ko: "옥상에서 아버지 같은 상사가 따라잡았다. 오늘 업무는 아직 끝나지 않았다", en: "Dad caught up with you on the roof. Today's shift isn't over", fr: "Le patron vous a rattrapé sur le toit. La journée n'est pas finie", es: "El jefe te alcanzó en la azotea. La jornada de hoy no ha terminado")
+    }
+
+    /// Warning shown while the chasing boss is about to appear.
+    public static var chaseBossWarning: String {
+        pick(zh: "老板追来了！快跑", ja: "部長が追ってくる！走れ", ko: "상사가 쫓아온다! 달려", en: "THE BOSS IS COMING! RUN", fr: "LE PATRON ARRIVE ! COUREZ", es: "¡VIENE EL JEFE! CORRE")
+    }
+
+    public static var chaseBossAppeared: String {
+        pick(zh: "加速甩掉老板", ja: "加速して振り切れ", ko: "가속해서 따돌려라", en: "SPEED UP TO SHAKE HIM", fr: "ACCÉLÉREZ POUR LE SEMER", es: "ACELERA PARA DESPISTARLO")
+    }
+
     public static var epitaphBombFlavor: String {
         pick(zh: "这台电脑算工伤吗？", ja: "このパソコン、労災になる？", ko: "이 노트북, 산재 처리 되나요?", en: "Does this count as workers' comp?", fr: "Ça compte comme accident du travail ?", es: "¿Esto cuenta como accidente laboral?")
     }

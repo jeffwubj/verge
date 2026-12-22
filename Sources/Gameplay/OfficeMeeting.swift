@@ -18,19 +18,20 @@ final class OfficeMeeting {
     private(set) var envelope: Mark?
     private(set) var declined = false
     private(set) var finished = false
-    var reservedRoofs: Set<Int> { Set([declined ? nil : invitation?.index, envelope?.index].compactMap { $0 }) }
+    var reservedRoofs: Set<Int> { finished ? [] : Set([declined ? nil : invitation?.index, envelope?.index].compactMap { $0 }) }
 
     func reset() {
-        finish()
-        declined = false
-        finished = false
-    }
-
-    func finish() {
         invitation?.node.removeFromParent()
         envelope?.node.removeFromParent()
         invitation = nil
         envelope = nil
+        declined = false
+        finished = false
+    }
+
+    /// Ends the encounter. Spent markers stay on their roofs until those chunks scroll off
+    /// and are recycled; only `reset` removes them early. A skipped invitation is simply passed.
+    func finish() {
         finished = true
     }
 
@@ -88,13 +89,14 @@ final class OfficeMeeting {
     }
 
     func advance(previous: CGRect, player: CGRect, grounded: Bool, sliding: Bool) -> Event? {
-        guard let invitation else { return nil }
+        guard !finished, let invitation else { return nil }
         let p = invitation.point
         if !declined {
             if player.maxX >= p.x - 48, previous.minX <= p.x + 48,
                grounded, sliding, abs(player.minY - p.y) < 2 {
                 declined = true
                 envelope?.node.alpha = 1
+                // The runner slid through the invitation, so it is spent like a collected pickup.
                 invitation.node.removeFromParent()
                 return .declined
             }
@@ -105,6 +107,7 @@ final class OfficeMeeting {
         } else if let envelope {
             let target = CGRect(x: envelope.point.x - 12, y: envelope.point.y + 1, width: 24, height: 18)
             if PickupContact.intersects(target, from: previous, to: player) {
+                envelope.node.removeFromParent()
                 finish()
                 return .paid
             }

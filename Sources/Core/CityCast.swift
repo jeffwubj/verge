@@ -3,8 +3,9 @@ import Foundation
 // MARK: - City Cast
 //
 // Pure, deterministic catalog of the iconic characters that identify each city on the
-// rooftops. Seeing one of them should name the city: landmarks, animals, and city icons,
-// never workers, staff, or job props. No SpriteKit dependency so the catalog can be
+// rooftops. Seeing one of them should name the city. Every character is a person or an
+// animal that belongs to that city, never a building, statue, tree, star, or tower.
+// No SpriteKit dependency so the catalog can be
 // unit-tested and consumed later by spawning, visuals, and the asset manifest alike.
 //
 // The computer-throwing boss is a separate encounter (see `BossCityStyle`) and is not
@@ -69,8 +70,8 @@ public enum CityCastBilling: Int, CaseIterable, Sendable, Comparable {
 public enum CityCastRules {
     /// Every attack warns the runner for at least this long.
     public static let minimumTelegraphSeconds: Double = 0.8
-    /// The lead character of every city may first appear here.
-    public static let leadIntroductionMeters = 700
+    /// The lead character of every city may first appear here, once the first boss is behind the runner.
+    public static let leadIntroductionMeters = 1_800
     /// The second character of every city may first appear here.
     public static let secondIntroductionMeters = 2_400
     /// Distance of the existing boss encounter. Kept here only so tests can prove the cast never
@@ -78,6 +79,18 @@ public enum CityCastRules {
     public static let bossEncounterMeters = 1_600
     /// How many iconic characters each city fields, not counting the boss.
     public static let charactersPerCity = 2
+    /// Shortest run between two characters. Counted in meters so wide roofs and set pieces,
+    /// which span many meters per chunk, cannot bunch the cast.
+    public static let minimumSpacingMeters = 600
+    /// Characters stop this far before a boss roof so the boss approach stays a clean read.
+    public static let bossApproachClearance: CGFloat = 600
+    /// Clear roof kept after the landing edge before a character's hazard, and past it before the lip.
+    public static let landingClearance: CGFloat = 48
+    public static let takeoffClearance: CGFloat = 16
+    /// Hazard clearance from the roof's other obstacles on an ordinary roof.
+    public static let obstacleClearance: CGFloat = 24
+    /// Wider obstacle clearance on a set piece roof, where the runner has just landed from the stretch.
+    public static let setPieceObstacleClearance: CGFloat = 48
 }
 
 /// One iconic character for one city.
@@ -153,22 +166,22 @@ public enum CityCast {
         case .losAngeles:
             return [
                 CityCastCharacter(
-                    id: "losAngeles.walkOfFameStar", city: city, billing: .lead,
-                    title: "Walk of Fame Star",
-                    silhouette: "Hollywood star silhouette in sunglasses and formal outline, no real person's face",
+                    id: "losAngeles.filmStar", city: city, billing: .lead,
+                    title: "Film Premiere Star",
+                    silhouette: "Star in dark sunglasses, wide-brim hat and long gown, camera flash in hand, no real person's face",
                     stance: .rooftop,
                     attack: CityCastAttack(
-                        id: "spotlightPatch", summary: "Large spotlight patch thrown onto the roof",
+                        id: "cameraFlashPatch", summary: "Camera flash burst lights a patch of roof",
                         dodge: .leaveMark, telegraphSeconds: 1.0
                     )
                 ),
                 CityCastCharacter(
-                    id: "losAngeles.palmGiant", city: city, billing: .second,
-                    title: "Sunset Palm Giant",
-                    silhouette: "Palm giant with fronds for a head",
-                    stance: .giant,
+                    id: "losAngeles.coyote", city: city, billing: .second,
+                    title: "Hollywood Hills Coyote",
+                    silhouette: "Lean coyote with pointed ears, narrow muzzle and a bushy tail held low",
+                    stance: .rooftop,
                     attack: CityCastAttack(
-                        id: "frondSweepLow", summary: "One huge frond sweeps low across the roof",
+                        id: "coyotePounceLow", summary: "Coyote pounces low across the roof",
                         dodge: .jump, telegraphSeconds: 0.9
                     )
                 ),
@@ -186,12 +199,12 @@ public enum CityCast {
                     )
                 ),
                 CityCastCharacter(
-                    id: "sanFrancisco.bridgeGiant", city: city, billing: .second,
-                    title: "Golden Gate Giant",
-                    silhouette: "Giant whose shoulders read as the two red bridge towers",
-                    stance: .giant,
+                    id: "sanFrancisco.gripman", city: city, billing: .second,
+                    title: "Cable Car Gripman",
+                    silhouette: "Gripman in a flat cap and waistcoat, both hands on the tall grip lever",
+                    stance: .rooftop,
                     attack: CityCastAttack(
-                        id: "cableAtStandingHeight", summary: "Suspension cable held at standing height",
+                        id: "gripLeverAtStandingHeight", summary: "Grip lever swung out at standing height",
                         dodge: .slide, telegraphSeconds: 0.9
                     )
                 ),
@@ -232,12 +245,12 @@ public enum CityCast {
                     )
                 ),
                 CityCastCharacter(
-                    id: "london.clockTowerGiant", city: city, billing: .second,
-                    title: "Clock Tower Giant",
-                    silhouette: "Giant with a clock face for a chest and a spired tower for a head",
-                    stance: .giant,
+                    id: "london.ravenKeeper", city: city, billing: .second,
+                    title: "Tower Raven Keeper",
+                    silhouette: "Yeoman Warder in a dark red tunic and Tudor bonnet, a black raven on the forearm",
+                    stance: .rooftop,
                     attack: CityCastAttack(
-                        id: "pendulumSweepLow", summary: "Pendulum sweeps low across the roof",
+                        id: "ravenSweepLow", summary: "Raven flies low across the roof",
                         dodge: .jump, telegraphSeconds: 0.95
                     )
                 ),
@@ -255,12 +268,12 @@ public enum CityCast {
                     )
                 ),
                 CityCastCharacter(
-                    id: "barcelona.basilicaGiant", city: city, billing: .second,
-                    title: "Basilica Stone Giant",
-                    silhouette: "Giant carved from basilica stone with tapering spire shoulders",
-                    stance: .giant,
+                    id: "barcelona.casteller", city: city, billing: .second,
+                    title: "Casteller Tower",
+                    silhouette: "Human tower in red shirts, white trousers and black waist sashes, a small child at the top",
+                    stance: .rooftop,
                     attack: CityCastAttack(
-                        id: "stoneBlockDrop", summary: "Large stone block lands on a marked patch",
+                        id: "sashDrop", summary: "Black sash dropped from the top of the tower onto a marked patch",
                         dodge: .leaveMark, telegraphSeconds: 1.05
                     )
                 ),
@@ -278,12 +291,12 @@ public enum CityCast {
                     )
                 ),
                 CityCastCharacter(
-                    id: "beijing.templeOfHeavenGiant", city: city, billing: .second,
-                    title: "Temple of Heaven Giant",
-                    silhouette: "Giant wearing the round triple-tiered blue roof of the Hall of Prayer",
-                    stance: .giant,
+                    id: "beijing.hutongLocal", city: city, billing: .second,
+                    title: "Hutong Local",
+                    silhouette: "Hutong neighbour in a padded cotton jacket and flat cap, shoulder pole with two baskets",
+                    stance: .rooftop,
                     attack: CityCastAttack(
-                        id: "gateBeamDrop", summary: "Gate beam drops to standing height",
+                        id: "shoulderPoleAtStandingHeight", summary: "Shoulder pole swung out at standing height",
                         dodge: .slide, telegraphSeconds: 0.95
                     )
                 ),
@@ -301,12 +314,12 @@ public enum CityCast {
                     )
                 ),
                 CityCastCharacter(
-                    id: "shanghai.pearlTowerGiant", city: city, billing: .second,
-                    title: "Pearl Tower Giant",
-                    silhouette: "Giant built from the pearl tower's stacked spheres and spire",
-                    stance: .giant,
+                    id: "shanghai.dockWorker", city: city, billing: .second,
+                    title: "Huangpu Dock Worker",
+                    silhouette: "Dock worker in a blue work jacket, flat cap and gloves, cargo crate on the shoulder",
+                    stance: .rooftop,
                     attack: CityCastAttack(
-                        id: "lightOrbDrop", summary: "Large light orb lands on a marked patch",
+                        id: "crateDrop", summary: "Cargo crate dropped onto a marked patch",
                         dodge: .leaveMark, telegraphSeconds: 1.0
                     )
                 ),
@@ -324,13 +337,13 @@ public enum CityCast {
                     )
                 ),
                 CityCastCharacter(
-                    id: "bangkok.templeGiant", city: city, billing: .second,
-                    title: "Temple Giant",
-                    silhouette: "Giant crowned with a tiered temple spire and gilded shoulders",
-                    stance: .giant,
+                    id: "bangkok.tukTukDriver", city: city, billing: .second,
+                    title: "Tuk-Tuk Driver",
+                    silhouette: "Driver in a bright shirt and cap holding the tuk-tuk's striped canopy frame",
+                    stance: .rooftop,
                     attack: CityCastAttack(
-                        id: "lotusDrop", summary: "Large lotus lands on a marked patch",
-                        dodge: .leaveMark, telegraphSeconds: 1.0
+                        id: "canopyFrameAtStandingHeight", summary: "Canopy frame swung out at standing height",
+                        dodge: .slide, telegraphSeconds: 1.0
                     )
                 ),
             ]

@@ -33,6 +33,10 @@ public enum TouchGestureAction: Equatable, Sendable {
     case dash(TouchID)
     /// Swipe up recognised. Trigger flight.
     case flight(TouchID)
+    /// The swipe-up finger stayed down. While flying, hold climbs; the scene ignores it otherwise.
+    case flightHoldBegan(TouchID)
+    /// The swipe-up finger lifted, or reversed into a downward swipe.
+    case flightHoldEnded(TouchID)
     /// The finger travelled far enough to be a swipe but matched neither direction.
     /// No gameplay effect; the HUD uses it for a one-time directional hint.
     case ambiguousSwipe(TouchID)
@@ -83,6 +87,12 @@ public struct TouchGestureRecognizer {
     public static let flightFlickMinSpeed: CGFloat = 340
     /// Travel (either axis) past which an unclassified swipe is reported as ambiguous.
     public static let ambiguousMinTravel: CGFloat = 22
+    /// Upward travel that marks a pending touch as a possible flight swipe, so a slow swipe-up
+    /// does not commit a jump before it reaches the flight threshold.
+    public static let flightIntentMinUp: CGFloat = 8
+    /// While the swipe-up finger stays down, this much downward travel from its highest point
+    /// counts as a swipe down (dive out of flight).
+    public static let flightHoldDiveDown: CGFloat = 22
     /// How much further back than a window samples are kept.
     private static let historySlack: TimeInterval = 0.06
 
@@ -95,6 +105,8 @@ public struct TouchGestureRecognizer {
         case jumping
         /// Swipe slide fired; finger still down and below the origin.
         case slideHolding
+        /// Swipe up fired; finger still down and steering flight.
+        case flightHolding
         /// Swipe fired and nothing more will come from this touch.
         case spent
     }
@@ -107,6 +119,9 @@ public struct TouchGestureRecognizer {
         /// Recent samples, oldest first, trimmed to the longest window plus slack.
         var samples: [TouchSample]
         var reportedAmbiguous = false
+        /// Highest (smallest UIKit y) point reached while holding after a swipe up.
+        var flightHoldPeakY: CGFloat = 0
+        var flightHoldPeakX: CGFloat = 0
     }
 
     private var touches: [TouchID: TouchState] = [:] // keyed by TouchID
@@ -188,13 +203,31 @@ public struct TouchGestureRecognizer {
                     state.phase = .spent
                 case .flight:
                     actions.append(.flight(id))
-                    // Spent so a swipe-up never queues a jump for that touch.
-                    state.phase = .spent
+                    // Held so the same finger climbs while it stays down. It never queues a jump.
+                    actions.append(.flightHoldBegan(id))
+                    state.phase = .flightHolding
+                    state.flightHoldPeakY = location.y
+                    state.flightHoldPeakX = location.x
                 }
-            } else if state.phase == .pending && time - state.startTime >= Self.jumpCommitDelay {
+            } else if state.phase == .pending && time - state.startTime >= Self.jumpCommitDelay && !isRisingTowardFlight(state) {
                 // Still not a swipe after the commit window: this is a jump (possibly a held one).
+                // A finger travelling upward waits: it may still become a flight swipe.
                 actions.append(.jumpPressed(id))
                 state.phase = .jumping
+            }
+
+        case .flightHolding:
+            if location.y < state.flightHoldPeakY {
+                state.flightHoldPeakY = location.y
+                state.flightHoldPeakX = location.x
+            }
+            // Pulling back down from the top of the swipe dives, the same as a fresh swipe down.
+            let down = location.y - state.flightHoldPeakY
+            if down >= Self.flightHoldDiveDown && down >= abs(location.x - state.flightHoldPeakX) * Self.slideVerticalDominance {
+                actions.append(.flightHoldEnded(id))
+                actions.append(.slide(id))
+                actions.append(.slideHoldBegan(id))
+                state.phase = .slideHolding
             }
 
         case .slideHolding:
@@ -236,6 +269,9 @@ public struct TouchGestureRecognizer {
                 appendAmbiguousIfNeeded(&state, id: id, into: &actions)
             }
 
+        case .flightHolding:
+            actions.append(.flightHoldEnded(id))
+
         case .jumping:
             actions.append(.jumpReleased(id))
             if !cancelled {
@@ -269,15 +305,25 @@ public struct TouchGestureRecognizer {
                     state.phase = .spent
                 case .flight:
                     actions.append(.flight(id))
-                    state.phase = .spent
+                    actions.append(.flightHoldBegan(id))
+                    state.phase = .flightHolding
+                    state.flightHoldPeakY = state.last.y
+                    state.flightHoldPeakX = state.last.x
                 }
-            } else {
+            } else if !isRisingTowardFlight(state) {
                 actions.append(.jumpPressed(id))
                 state.phase = .jumping
             }
             touches[id] = state
         }
         return actions
+    }
+
+    /// True while a pending touch is moving up and may still classify as a flight swipe.
+    private func isRisingTowardFlight(_ state: TouchState) -> Bool {
+        let up = state.origin.y - state.last.y
+        let dx = state.last.x - state.origin.x
+        return up >= Self.flightIntentMinUp && up >= abs(dx)
     }
 
     /// Drops every touch and returns the release actions needed to leave gameplay input clean
@@ -288,6 +334,7 @@ public struct TouchGestureRecognizer {
             switch state.phase {
             case .jumping: actions.append(.jumpReleased(id))
             case .slideHolding: actions.append(.slideHoldEnded(id))
+            case .flightHolding: actions.append(.flightHoldEnded(id))
             case .pending, .spent: break
             }
         }

@@ -305,6 +305,8 @@ public final class SequenceChunk {
     public var forcesDownhillSlide = false
     /// Boat decks are thin solids. A miss falls past them into the water instead of hitting a wall.
     public var isSetPieceBoat = false
+    /// The ordinary roof a city set piece leaves onto. Endless runs may stand a character here.
+    public var isSetPieceExit = false
     /// Iconic city character on this ordinary roof. Nil outside endless encounters.
     var cityCast: CityCastEncounter?
 

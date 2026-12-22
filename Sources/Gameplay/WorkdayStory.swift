@@ -23,6 +23,7 @@ final class WorkdayStory {
     private(set) var settled = false
     private(set) var generatedCount = 0
     private var followupIndex: Int?
+    private var spentMarkers: [SKNode] = []
     private static let maximumStoriesPerRun = 3
     private static let cooldown: CGFloat = 2_600
     private var nextStartX: CGFloat = 0
@@ -34,8 +35,17 @@ final class WorkdayStory {
     func reset(seed: UInt64 = 0) {
         clear(); settled = false; generatedCount = 0; runSeed = seed; nextStartX = 0
     }
-    func clear() {
-        first?.removeFromParent(); followup?.removeFromParent()
+    /// Ends the current story. With `removeMarkers` false the markers stay drawn on their
+    /// roofs until those chunks scroll off; only a restart removes them early.
+    func clear(removeMarkers: Bool = true) {
+        if removeMarkers {
+            first?.removeFromParent(); followup?.removeFromParent()
+            spentMarkers.forEach { $0.removeFromParent() }
+            spentMarkers.removeAll()
+        } else {
+            // Left on their roofs until the chunks scroll off; a restart still removes them.
+            spentMarkers += [first, followup].compactMap { $0 }
+        }
         first = nil; followup = nil; story = nil; branch = nil
         reservedIndex = nil; followupIndex = nil
     }
@@ -106,7 +116,7 @@ final class WorkdayStory {
             let point = first.position
             if player.minX > point.x + 50 {
                 settled = true; nextStartX = player.maxX + Self.cooldown
-                clear(); return .missed
+                clear(removeMarkers: false); return .missed
             }
             guard grounded, player.maxX >= point.x - 40, previous.minX <= point.x + 40 else { return nil }
             let choice: Branch?
@@ -116,7 +126,7 @@ final class WorkdayStory {
             guard let choice else { return nil }
             if let story { defaults.set(story.rawValue, forKey: "verge.endless.lastWorkdayStory") }
             branch = choice
-            first.removeFromParent(); self.first = nil
+            // The marker stays on its roof after the choice and leaves with the chunk.
             return .branchChosen(choice)
         }
         if let followup, let story, let branch {
@@ -126,11 +136,14 @@ final class WorkdayStory {
                actionWasPerformed(Self.requiredAction(story: story, branch: branch), actions: actions) {
                 let pay = Self.reward(story: story, branch: branch)
                 settled = true; nextStartX = player.maxX + Self.cooldown
-                clear(); return .paid(pay)
+                // Paid like a pickup: the follow-up marker goes, the first one leaves with its chunk.
+                followup.removeFromParent()
+                self.followup = nil
+                clear(removeMarkers: false); return .paid(pay)
             }
             if player.minX > target.maxX {
                 settled = true; nextStartX = player.maxX + Self.cooldown
-                clear(); return .missed
+                clear(removeMarkers: false); return .missed
             }
         }
         return nil

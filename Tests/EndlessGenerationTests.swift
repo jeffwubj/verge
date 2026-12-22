@@ -158,6 +158,50 @@ final class EndlessGenerationTests: XCTestCase {
 
     // MARK: - Real variety
 
+    func testFirstTwoKilometersActionReport() {
+        for city in GameCity.allCases {
+            var adjacent = 0, pairs = 0, repeatedPairs = 0, repeatedTriples = 0, secondLapPairs = 0
+            var pairCount = 0, tripleCount = 0, secondLapCount = 0
+            var boxGaps: [CGFloat] = []
+            var actionCounts: [String: Int] = [:]
+            for seed: UInt64 in [11, 12, 13, 14] {
+                let chunks = generate(seed: seed, city: city, theme: .day, mode: .endless, untilX: 20_000)
+                    .filter { $0.index >= 2 && $0.minX < 20_000 && $0.record?.isSpecial == false }
+                let actions = chunks.map { String($0.token.split(separator: ":").last ?? "R") }
+                for action in actions { actionCounts[action, default: 0] += 1 }
+                adjacent += zip(actions, actions.dropFirst()).filter { $0 == $1 }.count
+                pairs += max(0, actions.count - 1)
+                var seenPairs = Set<String>(), seenTriples = Set<String>(), firstLapPairs = Set<String>()
+                for i in 0..<max(0, actions.count - 1) {
+                    let key = actions[i...i + 1].joined(separator: "|")
+                    if !seenPairs.insert(key).inserted { repeatedPairs += 1 }
+                    pairCount += 1
+                    if chunks[i].minX < 4_000 { firstLapPairs.insert(key) }
+                    else if chunks[i].minX >= 16_000 {
+                        secondLapPairs += firstLapPairs.contains(key) ? 1 : 0
+                        secondLapCount += 1
+                    }
+                }
+                for i in 0..<max(0, actions.count - 2) {
+                    let key = actions[i...i + 2].joined(separator: "|")
+                    if !seenTriples.insert(key).inserted { repeatedTriples += 1 }
+                    tripleCount += 1
+                }
+                let boxes = chunks.flatMap(\.lowBoxes).filter { $0 < 20_000 }.sorted()
+                boxGaps += zip(boxes, boxes.dropFirst()).map { ($1 - $0) / 10 }
+            }
+            boxGaps.sort()
+            let top = actionCounts.sorted { $0.value > $1.value }.prefix(3).map { "\($0.key)=\($0.value)" }.joined(separator: ",")
+            print("VARIETY \(city.rawValue) adjacent=\(adjacent)/\(pairs) pair=\(repeatedPairs)/\(pairCount) triple=\(repeatedTriples)/\(tripleCount) lap=\(secondLapPairs)/\(secondLapCount) boxP95=\(boxGaps[boxGaps.count * 95 / 100]) boxMax=\(boxGaps.last!) top=\(top)")
+            XCTAssertLessThan(Double(adjacent) / Double(pairs), 0.16, "\(city) repeated immediate actions")
+            XCTAssertLessThan(Double(repeatedPairs) / Double(pairCount), 0.38, "\(city) repeated action pairs")
+            XCTAssertLessThan(Double(repeatedTriples) / Double(tripleCount), 0.12, "\(city) repeated three-action phrases")
+            XCTAssertLessThan(Double(secondLapPairs) / Double(secondLapCount), 0.48, "\(city) second district lap repeats the first")
+            XCTAssertLessThan(boxGaps[boxGaps.count * 95 / 100], 320, "\(city) slowdown box P95")
+            XCTAssertLessThan(boxGaps.last!, 420, "\(city) longest slowdown box gap")
+        }
+    }
+
     func testEndlessRepeatsLessThanBaselineAcrossNineCities() {
         var report: [String] = []
         var endlessTotal = 0.0, legacyTotal = 0.0

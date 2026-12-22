@@ -1087,13 +1087,14 @@ public final class LevelBuilder {
 
         var splitKind: SplitRoute.Kind?
         var startsLongSplit = false
+        var longSplitEntryHasBox = false
         if generationMode == .endless {
             if seqType == .crane { width = max(width, 448) }
             if seqType == .roof, curIndex == 1 {
                 let openingRoutes: [SplitRoute.Kind] = [.gallery, .canopy, .vent]
                 splitKind = openingRoutes[openingRNG.int(in: 0...(openingRoutes.count - 1))]
             } else if seqType == .roof, curIndex - lastSplitIndex >= 2,
-                      let plan = activeEndlessPlan, plan.pattern.actions.count == 1,
+                      let plan = activeEndlessPlan, plan.pattern.actions == [.slide],
                       plan.pattern != .trafficJam, !plan.isTwoBeatFollowUp,
                       !plan.pattern.isShortRoof || curIndex - lastSplitIndex >= 5 {
                 // Draw without replacement so new routes surface before the last type repeats.
@@ -1111,10 +1112,28 @@ public final class LevelBuilder {
                 splitKind = upcomingSplits.remove(at: index)
                 width = max(width, 768, ceil((vx * 0.76 + 504) / tile) * tile)
                 if curIndex >= 6, splitRNG.bool(chance: 0.30) {
-                    splitKind = .gallery
-                    startsLongSplit = true
-                    activeEndlessPlan = nil
-                    endlessChunkIsSpecial = true
+                    let entryRoof = CGRect(x: originX, y: topY, width: width, height: 1)
+                    let endMeters = Int((LongSplitRoute.followingRoofsEndX(after: entryRoof) / 10).rounded())
+                    let firstBoundary = (CityDistrictCatalog.districtIndex(for: Int((originX / 10).rounded())) + 1)
+                        * CityDistrictCatalog.metersPerDistrict
+                    var boundary = firstBoundary
+                    var wouldDelayTraffic = false
+                    while boundary <= endMeters {
+                        let district = CityDistrictCatalog.district(for: modifiers.city, distanceMeters: boundary)
+                        if district.primaryStyle == .trafficOverpass, endMeters - boundary > 200,
+                           endlessDirector?.needsTraffic(at: boundary) == true {
+                            wouldDelayTraffic = true
+                            break
+                        }
+                        boundary += CityDistrictCatalog.metersPerDistrict
+                    }
+                    if !wouldDelayTraffic {
+                        splitKind = .gallery
+                        startsLongSplit = true
+                        longSplitEntryHasBox = true
+                        activeEndlessPlan = nil
+                        endlessChunkIsSpecial = true
+                    }
                 }
             }
         }
@@ -1346,7 +1365,7 @@ public final class LevelBuilder {
         } else if seqType == .roof, longSplitRemaining > 0 || startsLongSplit {
             // Optional slowdowns on the first two continuation roofs leave clear
             // landings and takeoffs, while the elevated route stays unobstructed.
-            if longSplitRemaining == 3 || longSplitRemaining == 2 {
+            if longSplitEntryHasBox || longSplitRemaining == 3 || longSplitRemaining == 2 {
                 let low = ObstacleNodeBuilder.makeLowObstacle(originX: originX + width * 0.5, roofY: topY, useAltSheet: true)
                 rootNode.addChild(low.node)
                 obstacles.append(low)

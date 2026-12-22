@@ -290,7 +290,7 @@ extension LevelBuilder {
         let fellBack = endlessFallbackReason != nil
         // Count only actual low boxes on ordinary roofs. Traffic, beams and special
         // encounters cannot substitute for a voluntary slowdown.
-        let lastBox = chunk.obstacles.last { $0.kind == .low }
+        let lastBox = chunk.obstacles.filter { $0.kind == .low }.max { $0.rect.midX < $1.rect.midX }
         let boxMeters = chunk.type == .roof && !isTraffic && !endlessChunkIsSpecial
             ? lastBox.map { Int($0.rect.midX / 10) } : nil
         endlessDirector?.recordBuilt(token: token, fellBack: fellBack, lastBoxMeters: boxMeters)

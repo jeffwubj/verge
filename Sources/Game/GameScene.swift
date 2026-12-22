@@ -160,6 +160,7 @@ public final class GameScene: SKScene {
     /// Optional rooftop pigeon reward arcs; endless runs only.
     private let rooftopPigeonGuide = RooftopPigeonGuide()
     private let cityEncounter = CityEncounter()
+    private let citySignature = CitySignatureTraversal()
     private var lastDistanceMeters = 0
     /// Dollars already paid for distance this run. $1 is awarded every `salaryMetersPerDollar`.
     private var paidDistanceSalary = 0
@@ -435,6 +436,7 @@ public final class GameScene: SKScene {
         officeMeeting.reset()
         rooftopPigeonGuide.clear()
         cityEncounter.clear()
+        citySignature.clear()
         canopyBounce.removeAll()
         controller.setCanopyPads([])
         hud.phase = .menu
@@ -716,6 +718,7 @@ public final class GameScene: SKScene {
         let startPos = levelBuilder.startingPlayerPosition
         controller.reset(at: startPos)
         cityEncounter.reset(seed: telemetryRunSeed, mode: hud.runMode, startX: controller.startX)
+        citySignature.reset(city: hud.selectedCity, mode: hud.runMode, startX: controller.startX)
         canopyBounce.reset(
             seed: telemetryRunSeed,
             isDaily: hud.runMode.isDaily,
@@ -988,6 +991,10 @@ public final class GameScene: SKScene {
         // Arm canopy pads for this step; a pad disarms itself when the run is too fast to land safely.
         controller.setCanopyPads(controller.isDead ? [] : canopyBounce.armedPads(speed: controller.velocity.x))
 
+        let signatureCameraRight = currentCameraX + (viewportSize.width * currentZoom) * 0.5
+        citySignature.sync(chunks: levelBuilder.chunks, cameraRight: signatureCameraRight, runner: controller,
+                           nextBossX: levelBuilder.nextBossWorldX, reserved: reservedRoofs(for: .signature).contains)
+        controller.setCityPlatforms(citySignature.platforms(nearX: controller.position.x))
         controller.splitRoute = levelBuilder.splitRoute(nearX: controller.position.x)
         let previousHitbox = controller.hitbox
         let playerEvents = controller.advance(
@@ -1018,6 +1025,10 @@ public final class GameScene: SKScene {
             isPlayerFlying: controller.isFlying
         )
         handleLevelEvents(levelEvents)
+        if citySignature.update(runner: controller, input: frameInput, cameraRight: camRight) {
+            audio.playPerfect()
+            lightHaptic.impactOccurred()
+        }
         updateBossParryReturn(dt: dt)
         #if DEBUG
         let tAfterBuild = CACurrentMediaTime()
@@ -1356,6 +1367,7 @@ public final class GameScene: SKScene {
                 officeMeeting.finish()
                 rooftopPigeonGuide.dismiss()
                 cityEncounter.clear()
+                citySignature.clear()
                 canopyBounce.removeAll()
                 controller.setCanopyPads([])
                 highlights.noteDeath(cause: HighlightDeathCause(rawValue: reason.rawValue) ?? .wall)
@@ -1929,12 +1941,13 @@ public final class GameScene: SKScene {
         flightPickupNodes = remaining
     }
 
-    private enum RoofUse { case tickets, canopy, meeting, flock, encounter, rail }
+    private enum RoofUse { case tickets, canopy, meeting, flock, encounter, rail, signature }
 
     // Re-read live owners after each planner. Existing offers keep priority across frames.
     private func reservedRoofs(for use: RoofUse) -> Set<Int> {
         var ids = Set<Int>()
         if use != .tickets, let ticketRoof { ids.insert(ticketRoof) }
+        if use != .signature, let index = citySignature.reservedIndex { ids.insert(index) }
         if use != .canopy { ids.formUnion(canopyBounce.active.keys) }
         if use != .meeting { ids.formUnion(officeMeeting.reservedRoofs) }
         if use != .flock, let flock = rooftopPigeonGuide.activeChunkIndex { ids.insert(flock) }

@@ -9,6 +9,8 @@ public enum ChaseBossPose: Hashable, Sendable {
     case run(Int)
     case jump
     case grab
+    /// Standing over the caught runner, laughing.
+    case laugh
     /// Arms up, out of breath, after giving up.
     case giveUp
 
@@ -64,6 +66,13 @@ public enum ChaseBossArt {
             // Both arms reach forward at chest height, hands open.
             drawArm(c, from: (34, 25), to: (44, 23), hand: (45, 20), tall: true)
             drawArm(c, from: (22, 25), to: (38, 29), hand: (40, 27), back: true, tall: true)
+        case .laugh:
+            // Head tipped back, one hand on the belly, the other up by the open mouth.
+            drawBody(c, bob: -1, lean: 0)
+            drawHead(c, x: 19, y: 3)
+            drawLegs(c, frontThigh: (30, 46, 5, 10), frontShin: (30, 55, 5, 8), backThigh: (18, 46, 5, 10), backShin: (18, 55, 5, 8))
+            drawArm(c, from: (32, 24), to: (36, 16), hand: (35, 13))
+            drawArm(c, from: (18, 24), to: (24, 32), hand: (26, 33), back: true)
         case .giveUp:
             drawBody(c, bob: 2, lean: 0)
             drawHead(c, x: 20, y: 9)
@@ -170,6 +179,7 @@ public enum ChaseBossArt {
         case .run(let frame): headX = 23; headY = 6 + (frame % 2 == 1 ? -1 : 0)
         case .jump: headX = 22; headY = 2
         case .grab: headX = 24; headY = 6
+        case .laugh: headX = 19; headY = 3
         }
         func block(_ x: Int, _ y: Int, _ w: Int, _ h: Int, _ color: RGBA) {
             for py in y..<(y + h) { for px in x..<(x + w) { CityArtPixels.put(&pixels, width: width, x: px, y: py, color: color) } }
@@ -179,8 +189,11 @@ public enum ChaseBossArt {
         block(headX + 6, headY + 5, 1, 3, RGBA.hex(0x5A6070))
         block(headX + 10, headY + 6, 2, 1, lens)
         block(headX + 4, headY + 4, 9, 1, hair)
-        // Frown, or an open shout while grabbing.
-        if pose == .grab {
+        // Frown, an open shout while grabbing, or a wide laugh.
+        if pose == .laugh {
+            block(headX + 6, headY + 9, 7, 4, ink)
+            block(headX + 7, headY + 9, 5, 1, lens)
+        } else if pose == .grab {
             block(headX + 8, headY + 10, 4, 3, ink)
         } else {
             block(headX + 8, headY + 11, 4, 1, ink)

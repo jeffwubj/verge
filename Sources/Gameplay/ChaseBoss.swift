@@ -250,7 +250,11 @@ final class ChaseBoss {
         cooldown = max(0, cooldown - dt)
 
         guard frame.runnerAlive, frame.isEndless else {
-            if phase != .idle { standDown() }
+            // A catch ends the run. He stays where he caught the runner and laughs; every other
+            // ending clears him.
+            if !(phase == .caught && frame.isEndless) {
+                if phase != .idle { standDown() }
+            }
             samples.removeAll()
             return events
         }

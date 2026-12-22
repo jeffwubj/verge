@@ -778,7 +778,7 @@ public enum L10n {
     }
 
     public static var epitaphBossCatchFlavor: String {
-        pick(zh: "老爸在天台上追上了你：今天的班，还没上完", ja: "屋上で父さん部長に追いつかれた。今日の仕事はまだ終わっていない", ko: "옥상에서 아버지 같은 상사가 따라잡았다. 오늘 업무는 아직 끝나지 않았다", en: "Dad caught up with you on the roof. Today's shift isn't over", fr: "Le patron vous a rattrapé sur le toit. La journée n'est pas finie", es: "El jefe te alcanzó en la azotea. La jornada de hoy no ha terminado")
+        pick(zh: "老板在天台上追上了你：今天的班，还没上完", ja: "屋上で部長に追いつかれた。今日の仕事はまだ終わっていない", ko: "옥상에서 상사가 따라잡았다. 오늘 업무는 아직 끝나지 않았다", en: "The boss caught up with you on the roof. Today's shift isn't over", fr: "Le patron vous a rattrapé sur le toit. La journée n'est pas finie", es: "El jefe te alcanzó en la azotea. La jornada de hoy no ha terminado")
     }
 
     /// Warning shown while the chasing boss is about to appear.

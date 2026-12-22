@@ -163,7 +163,7 @@ final class ChaseBossVisuals {
             let body = chase.boss
             let pose: ChaseBossPose
             switch chase.phase {
-            case .caught: pose = .grab
+            case .caught: pose = .laugh
             case .givingUp: pose = body.grounded ? .giveUp : .jump
             case .paused: pose = .idle
             default: pose = body.grounded ? .run(Int(body.stride / 22)) : .jump

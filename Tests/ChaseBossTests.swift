@@ -307,7 +307,29 @@ final class ChaseBossTests: XCTestCase {
         L10n.preferredLanguage = .zh
         XCTAssertTrue(L10n.epitaphBossCatchTitle.contains("老板"))
         XCTAssertTrue(L10n.epitaphBossCatchTitle.contains("上班") || L10n.epitaphBossCatchTitle.contains("工作"))
-        XCTAssertTrue(L10n.epitaphBossCatchFlavor.contains("老爸"))
+        XCTAssertTrue(L10n.epitaphBossCatchFlavor.contains("老板"))
+        XCTAssertFalse(L10n.epitaphBossCatchFlavor.contains("老爸"))
+        L10n.preferredLanguage = .en
+        XCTAssertTrue(L10n.epitaphBossCatchFlavor.contains("boss"))
+        XCTAssertFalse(L10n.epitaphBossCatchFlavor.contains("Dad"))
+    }
+
+    /// The catch ends the run. The boss stays on the roof instead of being cleared with the death.
+    func testCaughtBossStaysAfterTheRunEnds() {
+        let terrain = flatTerrain()
+        let (chase, x) = startedChase(terrain: terrain)
+        let result = run(chase, seconds: 15, startX: x, speed: { _ in 300 }, terrain: terrain, startMeters: 1200)
+        XCTAssertTrue(result.events.contains(.caught))
+        let caughtX = chase.boss.x
+        for _ in 0..<30 {
+            chase.update(ChaseBossFrame(
+                dt: dt, isEndless: true, distanceMeters: 1200, runnerX: result.runnerX, runnerSpeed: 0,
+                runnerFeetY: 200, runnerAlive: false, exclusion: nil, terrain: terrain
+            ))
+        }
+        XCTAssertEqual(chase.phase, .caught)
+        XCTAssertTrue(chase.isVisible)
+        XCTAssertEqual(chase.boss.x, caughtX)
     }
 
     // MARK: - Fairness
@@ -388,7 +410,7 @@ final class ChaseBossTests: XCTestCase {
     // MARK: - Art and sound
 
     func testArtPosesAreDrawnAndDistinct() {
-        let poses: [ChaseBossPose] = [.idle, .run(0), .run(1), .run(2), .run(3), .jump, .grab, .giveUp]
+        let poses: [ChaseBossPose] = [.idle, .run(0), .run(1), .run(2), .run(3), .jump, .grab, .laugh, .giveUp]
         var images: [Data] = []
         for pose in poses {
             let image = ChaseBossArt.image(pose: pose)
@@ -404,7 +426,7 @@ final class ChaseBossTests: XCTestCase {
     /// Saves a sheet of the boss art to /tmp/verge-chase-dd/art.png for a visual check.
     func testRenderArtSheet() throws {
         let poses: [(String, ChaseBossPose)] = [("idle", .idle), ("run0", .run(0)), ("run1", .run(1)), ("run2", .run(2)),
-                                                ("run3", .run(3)), ("jump", .jump), ("grab", .grab), ("giveUp", .giveUp)]
+                                                ("run3", .run(3)), ("jump", .jump), ("grab", .grab), ("laugh", .laugh), ("giveUp", .giveUp)]
         let scale: CGFloat = 4
         let cell = CGSize(width: ChaseBossArt.canvas.width * scale, height: ChaseBossArt.canvas.height * scale)
         let size = CGSize(width: cell.width * CGFloat(poses.count), height: cell.height + 28)

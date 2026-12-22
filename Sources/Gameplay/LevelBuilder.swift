@@ -1093,7 +1093,9 @@ public final class LevelBuilder {
             if seqType == .roof, curIndex == 1 {
                 splitKind = .gallery
             } else if seqType == .roof, curIndex - lastSplitIndex >= 2,
-                      let plan = activeEndlessPlan, plan.pattern.actions == [.slide],
+                      let plan = activeEndlessPlan,
+                      plan.pattern.actions == [.slide]
+                        || [.openRun, .longRecovery, .shortRoofClean, .stepDownLanding].contains(plan.pattern),
                       plan.pattern != .trafficJam, !plan.isTwoBeatFollowUp,
                       !plan.pattern.isShortRoof || curIndex - lastSplitIndex >= 5 {
                 // Draw without replacement so new routes surface before the last type repeats.

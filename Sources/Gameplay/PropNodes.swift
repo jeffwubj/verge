@@ -633,7 +633,8 @@ public enum HallVisualBuilder {
         wallType: Int,
         windowType: Int,
         theme: ThemePalette,
-        isLaunchOffice: Bool = false
+        isLaunchOffice: Bool = false,
+        city: GameCity = .newYork
     ) -> BuildResult {
         let root = SKNode()
         var tintable: [SKSpriteNode] = []
@@ -714,6 +715,13 @@ public enum HallVisualBuilder {
                 named: name, frame: rowRect, zPosition: 1, theme: theme, tintCollector: &tintable
             ))
         }
+        root.addChild(CitySceneBuilders.buildHallUpperExterior(
+            frame: CGRect(x: floorFrame.minX, y: ceilingY, width: floorFrame.width, height: facadeHeight), city: city, theme: theme
+        ))
+        root.addChild(CitySpecialArt.hallInterior(
+            frame: CGRect(x: floorFrame.minX, y: floorY, width: floorFrame.width, height: hallHeight),
+            city: city, launch: isLaunchOffice
+        ))
 
         // Crisp subtle ceiling lip so the runner easily reads hallway clearance height.
         let lip = SKSpriteNode(
@@ -828,7 +836,8 @@ public enum CraneVisualBuilder {
 
     public static func buildCrane(
         frame: CGRect,
-        theme: ThemePalette
+        theme: ThemePalette,
+        city: GameCity = .newYork
     ) -> BuildResult {
         let root = SKNode()
         var tintable: [SKSpriteNode] = []
@@ -924,13 +933,14 @@ public enum CraneVisualBuilder {
             ))
         }
 
+        root.addChild(CitySpecialArt.crane(frame: frame, city: city))
         return BuildResult(node: root, tintableSprites: tintable)
     }
 }
 
 // MARK: - Billboard Visual Builder
 
-/// Builds rooftop billboards with steel post, catwalk, framed face, and random damage decals.
+/// Draws a city-specific sign and support over the unchanged billboard collision slab.
 @MainActor
 public enum BillboardVisualBuilder {
     public struct BuildResult {
@@ -941,137 +951,12 @@ public enum BillboardVisualBuilder {
     public static func buildBillboard(
         frame: CGRect,
         panelHeight: CGFloat,
-        theme: ThemePalette
+        theme: ThemePalette,
+        city: GameCity = .newYork
     ) -> BuildResult {
-        let root = SKNode()
-        var tintable: [SKSpriteNode] = []
-
-        let tile = GameConfig.tileSize
-        let topY = frame.maxY
-        let width = frame.width
-        let safePanelH = max(tile * 4, panelHeight)
-
-        // Support post extending downward below catwalk.
-        let postWidth = tile * 2 - 6
-        let post = SKSpriteNode(
-            color: PropPalette.roofSilhouette,
-            size: CGSize(width: postWidth, height: frame.height)
-        )
-        post.position = CGPoint(x: frame.midX, y: frame.midY)
-        post.zPosition = -2
-        PropPalette.applyTint(to: post, theme: theme)
-        tintable.append(post)
-        root.addChild(post)
-
-        // Bracket collar just below catwalk.
-        root.addChild(PropPalette.makePixelSprite(
-            texture: AssetManifest.shared.texture(named: "billboard_post2"),
-            frame: CGRect(x: frame.midX - tile, y: topY - 12 - 16, width: 32, height: 16),
-            zPosition: 1, theme: theme, tintCollector: &tintable
-        ))
-
-        // Billboard face center backing (`0x868696`).
-        let centerRect = CGRect(
-            x: frame.minX + tile * 2 - 1,
-            y: topY + tile * 2,
-            width: max(tile * 2, width - tile * 4 + 2),
-            height: max(0, safePanelH - tile * 4)
-        )
-        if centerRect.height > 0 {
-            let center = SKSpriteNode(color: PropPalette.billboardFace, size: centerRect.size)
-            center.position = CGPoint(x: centerRect.midX, y: centerRect.midY)
-            center.zPosition = -3
-            PropPalette.applyTint(to: center, theme: theme)
-            tintable.append(center)
-            root.addChild(center)
-        }
-
-        // Bottom frame row: [topY, topY + 32].
-        root.addChild(PropPalette.makePixelSprite(
-            texture: AssetManifest.shared.texture(named: "billboard_bottom-left"),
-            frame: CGRect(x: frame.minX + 1, y: topY, width: 31, height: 32),
-            zPosition: -2, theme: theme, tintCollector: &tintable
-        ))
-        let midSpanW = max(tile * 2, width - tile * 4)
-        root.addChild(PropPalette.makeTiledSprite(
-            named: "billboard_bottom-middle",
-            frame: CGRect(x: frame.minX + tile * 2, y: topY, width: midSpanW, height: 32),
-            zPosition: -2, theme: theme, tintCollector: &tintable
-        ))
-        root.addChild(PropPalette.makePixelSprite(
-            texture: AssetManifest.shared.texture(named: "billboard_bottom-right"),
-            frame: CGRect(x: frame.maxX - 31, y: topY, width: 31, height: 32),
-            zPosition: -2, theme: theme, tintCollector: &tintable
-        ))
-
-        // Side middle edges.
-        if centerRect.height > 0 {
-            root.addChild(PropPalette.makeTiledSprite(
-                named: "billboard_middle-left",
-                frame: CGRect(x: frame.minX + 1, y: topY + tile * 2, width: 32, height: centerRect.height),
-                zPosition: -2, theme: theme, tintCollector: &tintable
-            ))
-            root.addChild(PropPalette.makeTiledSprite(
-                named: "billboard_middle-right",
-                frame: CGRect(x: frame.maxX - 33, y: topY + tile * 2, width: 32, height: centerRect.height),
-                zPosition: -2, theme: theme, tintCollector: &tintable
-            ))
-        }
-
-        // Top frame row: [topY + safePanelH - 32, topY + safePanelH].
-        let panelTopBottomY = topY + safePanelH - 32
-        root.addChild(PropPalette.makePixelSprite(
-            texture: AssetManifest.shared.texture(named: "billboard_top-left"),
-            frame: CGRect(x: frame.minX + 1, y: panelTopBottomY, width: 31, height: 32),
-            zPosition: -2, theme: theme, tintCollector: &tintable
-        ))
-        root.addChild(PropPalette.makeTiledSprite(
-            named: "billboard_top-middle",
-            frame: CGRect(x: frame.minX + tile * 2, y: panelTopBottomY, width: midSpanW, height: 32),
-            zPosition: -2, theme: theme, tintCollector: &tintable
-        ))
-        root.addChild(PropPalette.makePixelSprite(
-            texture: AssetManifest.shared.texture(named: "billboard_top-right"),
-            frame: CGRect(x: frame.maxX - 31, y: panelTopBottomY, width: 31, height: 32),
-            zPosition: -2, theme: theme, tintCollector: &tintable
-        ))
-
-        // Random damage decals across the billboard face (64×64).
-        let decalNames = Bool.random()
-            ? ["billboard_dmg1-filled", "billboard_dmg2-filled", "billboard_dmg3-filled"]
-            : ["billboard_dmg3-filled", "billboard_dmg2-filled", "billboard_dmg1-filled"]
-        let third = max(24, (width - tile * 4) / 3)
-        let decalSpanY = max(1, safePanelH - 64 - tile)
-        for (i, name) in decalNames.enumerated() where CGFloat.random(in: 0...1) < (i == 1 ? 0.35 : 0.65) {
-            let dx = frame.minX + tile * 2 + CGFloat(i) * third + CGFloat.random(in: 0...max(1, third - 32))
-            let dy = topY + tile + CGFloat.random(in: 0...decalSpanY)
-            if dx + 64 <= frame.maxX - 6 && dy + 64 <= topY + safePanelH - 4 {
-                root.addChild(PropPalette.makePixelSprite(
-                    texture: AssetManifest.shared.texture(named: name),
-                    frame: CGRect(x: dx, y: dy, width: 64, height: 64),
-                    zPosition: -1, theme: theme, tintCollector: &tintable
-                ))
-            }
-        }
-
-        // Walkable catwalk flush with topY (extending downward).
-        root.addChild(PropPalette.makePixelSprite(
-            texture: AssetManifest.shared.texture(named: "billboard_catwalk-left"),
-            frame: CGRect(x: frame.minX, y: topY - 16, width: 16, height: 16),
-            zPosition: 2, theme: theme, tintCollector: &tintable
-        ))
-        root.addChild(PropPalette.makeTiledSprite(
-            named: "billboard_catwalk-middle",
-            frame: CGRect(x: frame.minX + tile, y: topY - 13, width: max(tile, width - tile * 2), height: 13),
-            zPosition: 2, theme: theme, tintCollector: &tintable
-        ))
-        root.addChild(PropPalette.makePixelSprite(
-            texture: AssetManifest.shared.texture(named: "billboard_catwalk-right"),
-            frame: CGRect(x: frame.maxX - 16, y: topY - 16, width: 16, height: 16),
-            zPosition: 2, theme: theme, tintCollector: &tintable
-        ))
-
-        return BuildResult(node: root, tintableSprites: tintable)
+        let height = max(GameConfig.tileSize * 4, panelHeight)
+        let art = CitySpecialArt.billboard(frame: frame, panelHeight: height, city: city, theme: theme)
+        return BuildResult(node: art, tintableSprites: [])
     }
 }
 

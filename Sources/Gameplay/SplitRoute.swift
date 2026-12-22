@@ -30,7 +30,7 @@ final class SplitRoute {
 
     @MainActor
     init(kind: Kind, roof: CGRect, id: Int, root: SKNode,
-         modifiers: RunModifiers? = nil, obstacles: [CGRect] = []) {
+         modifiers: RunModifiers? = nil, obstacles: [CGRect] = [], extendedEndX: CGFloat? = nil) {
         perks = modifiers.flatMap { RoutePerks(kind: kind, modifiers: $0) }
         self.kind = kind
         self.roof = roof
@@ -40,7 +40,9 @@ final class SplitRoute {
         let half: CGFloat = kind == .stamp ? 124 : 184
         let officeExit = id == 1 && kind == .gallery
         let extensionX: CGFloat = officeExit ? 56 : 0
-        deck = CGRect(x: roof.midX - half - extensionX, y: y + rise - 6, width: 2 * half + extensionX, height: 6)
+        let deckStart = roof.midX - half - extensionX
+        deck = CGRect(x: deckStart, y: y + rise - 6,
+                      width: max(2 * half + extensionX, (extendedEndX ?? 0) - deckStart), height: 6)
         // On the office exit the same hold clears the original box at +160.
         if officeExit {
             entry = CGRect(x: roof.minX + 50, y: y, width: 54, height: 20)
@@ -147,7 +149,8 @@ final class SplitRoute {
             reward = 18
         case .gallery, .vent, .canopy:
             guard !paid, let feet, rect.maxX >= deck.midX, rect.minX < deck.maxX else { return events }
-            if let perks, sliding, abs(feet - roof.maxY) < 0.5 {
+            if let perks, sliding,
+               abs(feet - roof.maxY) <= (deck.width > 1_000 ? GameConfig.tileSize + 0.5 : 0.5) {
                 closeReward()
                 return [.paidLeaveCollected(pay: perks.leavePay)]
             }
@@ -334,9 +337,10 @@ final class SplitRoute {
         if perks != nil {
             RooftopIcon.coffee.place(in: sign, x: deck.midX, y: top + 14)
             let obstacleX = obstacles.filter { $0.maxX > deck.minX }.map(\.minX).min() ?? deck.maxX
-            let x = min(deck.midX, obstacleX - 20)
-            RooftopIcon.leave.place(in: sign, x: x, y: floor + 12)
-            RooftopIcon.arrow.place(in: sign, x: x - 22, y: floor + 12, angle: -.pi / 2)
+            let x = deck.width > 1_000 ? deck.midX : min(deck.midX, obstacleX - 20)
+            let lowerRewardY = floor + 12 - (deck.width > 1_000 ? GameConfig.tileSize : 0)
+            RooftopIcon.leave.place(in: sign, x: x, y: lowerRewardY)
+            RooftopIcon.arrow.place(in: sign, x: x - 22, y: lowerRewardY, angle: -.pi / 2)
         }
     }
 }

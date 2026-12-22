@@ -157,9 +157,11 @@ public final class GameScene: SKScene {
     private var lastTrainTicketNodes: [SKSpriteNode] = []
     private var ticketRoof: Int?
     private let officeMeeting = OfficeMeeting()
+    private let workdayStory = WorkdayStory()
     /// Optional rooftop pigeon reward arcs; endless runs only.
     private let rooftopPigeonGuide = RooftopPigeonGuide()
     private let cityEncounter = CityEncounter()
+    private let citySignature = CitySignatureTraversal()
     private var lastDistanceMeters = 0
     /// Dollars already paid for distance this run. $1 is awarded every `salaryMetersPerDollar`.
     private var paidDistanceSalary = 0
@@ -433,8 +435,10 @@ public final class GameScene: SKScene {
         bossParry.reset()
         clearCraneRails()
         officeMeeting.reset()
+        workdayStory.reset()
         rooftopPigeonGuide.clear()
         cityEncounter.clear()
+        citySignature.clear()
         canopyBounce.removeAll()
         controller.setCanopyPads([])
         hud.phase = .menu
@@ -660,6 +664,7 @@ public final class GameScene: SKScene {
         bossParry.reset()
         clearCraneRails()
         officeMeeting.reset()
+        workdayStory.reset()
         rooftopPigeonGuide.clear()
         // The previous level's canopy nodes leave with the level reset below;
         // drop the bookkeeping now so nothing stale stays armed.
@@ -716,6 +721,8 @@ public final class GameScene: SKScene {
         let startPos = levelBuilder.startingPlayerPosition
         controller.reset(at: startPos)
         cityEncounter.reset(seed: telemetryRunSeed, mode: hud.runMode, startX: controller.startX)
+        citySignature.reset(city: hud.selectedCity, mode: hud.runMode, startX: controller.startX)
+        workdayStory.reset(seed: telemetryRunSeed)
         canopyBounce.reset(
             seed: telemetryRunSeed,
             isDaily: hud.runMode.isDaily,
@@ -988,8 +995,13 @@ public final class GameScene: SKScene {
         // Arm canopy pads for this step; a pad disarms itself when the run is too fast to land safely.
         controller.setCanopyPads(controller.isDead ? [] : canopyBounce.armedPads(speed: controller.velocity.x))
 
+        let signatureCameraRight = currentCameraX + (viewportSize.width * currentZoom) * 0.5
+        citySignature.sync(chunks: levelBuilder.chunks, cameraRight: signatureCameraRight, runner: controller,
+                           nextBossX: levelBuilder.nextBossWorldX, reserved: reservedRoofs(for: .signature).contains)
+        controller.setCityPlatforms(citySignature.platforms(nearX: controller.position.x))
         controller.splitRoute = levelBuilder.splitRoute(nearX: controller.position.x)
         let previousHitbox = controller.hitbox
+        let wasGrounded = controller.isOnFloor
         let playerEvents = controller.advance(
             dt: dt,
             input: frameInput,
@@ -1018,6 +1030,10 @@ public final class GameScene: SKScene {
             isPlayerFlying: controller.isFlying
         )
         handleLevelEvents(levelEvents)
+        if citySignature.update(runner: controller, input: frameInput, cameraRight: camRight) {
+            audio.playPerfect()
+            lightHaptic.impactOccurred()
+        }
         updateBossParryReturn(dt: dt)
         #if DEBUG
         let tAfterBuild = CACurrentMediaTime()
@@ -1027,7 +1043,8 @@ public final class GameScene: SKScene {
         if !controller.isDead {
             evaluateObstacles()
             updateFlightPickups(dt: dt, previous: previousHitbox)
-            updateRooftopEvents(dt: dt, cameraLeft: camLeft, previous: previousHitbox)
+            updateRooftopEvents(dt: dt, cameraLeft: camLeft, previous: previousHitbox,
+                                playerEvents: playerEvents, previousGrounded: wasGrounded)
         }
         #if DEBUG
         let tAfterObs = CACurrentMediaTime()
@@ -1077,6 +1094,7 @@ public final class GameScene: SKScene {
 
         // Delayed transition into gameOver card so fall/impact reads dramatically.
         if controller.isDead {
+            workdayStory.clear()
             if deathDelayTimer < 0 {
                 deathDelayTimer = (controller.deathReason == .fall) ? 0.35 : 0.62
             } else {
@@ -1356,6 +1374,7 @@ public final class GameScene: SKScene {
                 officeMeeting.finish()
                 rooftopPigeonGuide.dismiss()
                 cityEncounter.clear()
+                citySignature.clear()
                 canopyBounce.removeAll()
                 controller.setCanopyPads([])
                 highlights.noteDeath(cause: HighlightDeathCause(rawValue: reason.rawValue) ?? .wall)
@@ -1929,12 +1948,13 @@ public final class GameScene: SKScene {
         flightPickupNodes = remaining
     }
 
-    private enum RoofUse { case tickets, canopy, meeting, flock, encounter, rail }
+    private enum RoofUse { case tickets, canopy, meeting, flock, encounter, rail, signature, story }
 
     // Re-read live owners after each planner. Existing offers keep priority across frames.
     private func reservedRoofs(for use: RoofUse) -> Set<Int> {
         var ids = Set<Int>()
         if use != .tickets, let ticketRoof { ids.insert(ticketRoof) }
+        if use != .signature, let index = citySignature.reservedIndex { ids.insert(index) }
         if use != .canopy { ids.formUnion(canopyBounce.active.keys) }
         if use != .meeting { ids.formUnion(officeMeeting.reservedRoofs) }
         if use != .flock, let flock = rooftopPigeonGuide.activeChunkIndex { ids.insert(flock) }
@@ -1943,10 +1963,12 @@ public final class GameScene: SKScene {
             if let crane = cityEncounter.reservedCrane { ids.insert(crane) }
         }
         if use != .rail { ids.formUnion(craneRailNodes.keys) }
+        if use != .story, let story = workdayStory.reservedIndex { ids.insert(story) }
         return ids
     }
 
-    private func updateRooftopEvents(dt: TimeInterval, cameraLeft: CGFloat, previous: CGRect) {
+    private func updateRooftopEvents(dt: TimeInterval, cameraLeft: CGFloat, previous: CGRect,
+                                     playerEvents: [PlayerEvent] = [], previousGrounded: Bool = false) {
         guard !controller.isDead, !hud.runMode.isDaily else { return }
         if let ticketRoof, !levelBuilder.chunks.contains(where: { $0.index == ticketRoof }) {
             removeLastTrainTickets()
@@ -1958,6 +1980,8 @@ public final class GameScene: SKScene {
         let busy = wasOnTrain || trainActive || levelBuilder.activeBossState != nil
         updateCanopyBounce(suspended: busy, previous: previous)
         updateOfficeMeeting(previous: previous, suspended: busy)
+        updateWorkdayStory(previous: previous, suspended: busy, playerEvents: playerEvents,
+                           previousGrounded: previousGrounded)
         if busy {
             rooftopPigeonGuide.dismiss()
         } else {
@@ -1992,6 +2016,35 @@ public final class GameScene: SKScene {
                                  grounded: controller.isOnFloor, sliding: controller.isSliding) == .paid {
             awardBonus(OfficeMeeting.bonus)
             audio.playPerfect()
+        }
+    }
+
+    private func updateWorkdayStory(previous: CGRect, suspended: Bool, playerEvents: [PlayerEvent],
+                                    previousGrounded: Bool) {
+        guard !controller.isDead else { return }
+        if suspended || controller.isFlying || trainActive || hud.coachCue != nil || hud.districtBanner != nil {
+            workdayStory.clear()
+            return
+        }
+        let reserved = reservedRoofs(for: .story)
+        workdayStory.plan(chunks: levelBuilder.chunks, edge: rewardRightEdge, playerX: controller.position.x,
+                          nextBossX: levelBuilder.nextBossWorldX, city: hud.selectedCity, reserved: reserved,
+                          mode: hud.runMode)
+        let actions = WorkdayStory.performedActions(events: playerEvents, isSliding: controller.isSliding,
+                                                     isDashing: controller.isDashing)
+        if let result = workdayStory.advance(previous: previous, player: controller.hitbox,
+                                             grounded: previousGrounded, actions: actions) {
+            switch result {
+            case .branchChosen:
+                audio.playPerfect()
+                lightHaptic.impactOccurred()
+            case .paid(let bonus):
+                awardBonus(bonus)
+                audio.playPerfect()
+                lightHaptic.impactOccurred()
+            case .missed:
+                break
+            }
         }
     }
 

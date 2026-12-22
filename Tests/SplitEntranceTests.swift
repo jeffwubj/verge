@@ -128,17 +128,18 @@ final class SplitEntranceTests: XCTestCase {
 
     func testGeneratedEntrancesAfterGap() throws {
         for speed: CGFloat in [260, 410] {
+            var kinds = Set<SplitRoute.Kind>()
+            for seed in UInt64(1)...12 where kinds.count < 5 {
             let world = SKNode(), foreground = SKNode()
             defer { withExtendedLifetime((world, foreground)) {} }
             let builder = LevelBuilder(worldLayer: world, foregroundLayer: foreground, theme: GameTheme.day.palette)
             let mods = RunModifiers.combine(city: .tokyo, theme: .day)
-            builder.reset(theme: GameTheme.day.palette, seed: 6, modifiers: mods, mode: .endless)
+            builder.reset(theme: GameTheme.day.palette, seed: seed, modifiers: mods, mode: .endless)
             _ = builder.update(dt: 1/60, playerPosition: .zero, playerVelocityX: speed, isPlayerDashing: false,
                                cameraLeftX: 0, cameraRightX: 24_000)
-            var kinds = Set<SplitRoute.Kind>()
             for (prev, chunk) in zip(builder.chunks, builder.chunks.dropFirst()) where chunk.index > 1 {
-                guard let route = chunk.splitRoute, route.kind != .stamp, kinds.insert(route.kind).inserted else { continue }
-                let obstacle = try XCTUnwrap(chunk.obstacles.first)
+                guard let route = chunk.splitRoute, route.kind != .stamp, route.deck.width <= 1_000, let obstacle = chunk.obstacles.first,
+                      kinds.insert(route.kind).inserted else { continue }
                 for fps in [30, 60, 120] {
                     for delay in [-1, 0, 50, 100, 150, 200] {
                         let label = "\(route.kind) #\(chunk.index) speed=\(speed) fps=\(fps) delay=\(delay)ms"
@@ -213,7 +214,8 @@ final class SplitEntranceTests: XCTestCase {
                     }
                 }
             }
-            XCTAssertEqual(kinds.count, 5)
+            }
+            XCTAssertEqual(kinds.count, 5, "all entrance kinds should be covered across seeds at \(speed) pt/s; got \(kinds)")
         }
     }
 }

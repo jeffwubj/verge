@@ -20,7 +20,7 @@ final class RooftopIntegrationTests: XCTestCase {
             for seed in 1...runs {
                 let (runner, builder) = scene.startRoofSample(seed: UInt64(seed))
                 let runway = [CGRect(x: 0, y: 0, width: 50_000, height: runner.hitbox.minY)]
-                var seen = Set<Int>()
+                var seen = Set<String>()
                 for _ in 0..<3600 {
                     let previous = runner.hitbox
                     runner.advance(dt: 0.05, input: PlayerInput(), solidRects: runway, isNearTakeoffEdge: false)
@@ -35,7 +35,7 @@ final class RooftopIntegrationTests: XCTestCase {
                     XCTAssertTrue(Set(owners).isSubset(of: live))
                     for chunk in builder.chunks {
                         if chunk.type == .boss || chunk.splitRoute != nil { XCTAssertFalse(owners.contains(chunk.index)) }
-                        guard chunk.frame.minX <= right, chunk.frame.maxX >= left, !seen.contains(chunk.index) else { continue }
+                        guard chunk.frame.minX <= right, chunk.frame.maxX >= left else { continue }
                         var name: String?
                         if let route = chunk.splitRoute, route.perks != nil, route.deck.midX <= right {
                             XCTAssertTrue(route.platform.children.contains { $0.name?.hasPrefix("interior.") == true })
@@ -47,8 +47,7 @@ final class RooftopIntegrationTests: XCTestCase {
                             XCTAssertFalse(node.children.contains { $0 is SKLabelNode })
                             name = marker.hasPrefix("cityEncounter.") ? "encounter" : marker
                         }
-                        if let name {
-                            seen.insert(chunk.index)
+                        if let name, seen.insert("\(chunk.index):\(name)").inserted {
                             counts[name, default: 0] += 1
                             totals[name, default: 0] += 1
                         }

@@ -194,6 +194,28 @@ public enum EndlessPattern: String, CaseIterable, Equatable, Hashable, Sendable 
     case stepDownLanding
     /// Staircase of drop landings (realized across chunks by the builder).
     case stairDrop
+    /// Three-beat second-lap weave: hop, slide, then hop again on one long roof.
+    case longRunWeave
+    /// Rain-front route: slide, hop, then slide through three separated obstacle marks.
+    case rainFront
+    /// Snow drift route: hop, slide, then hop through three separated obstacle marks.
+    case snowDrift
+    /// Neon route: alternate slide and jump through four separated obstacle marks.
+    case neonRelay
+    /// Rare second-lap route: four alternating actions on one continuous roof.
+    case rareRelay
+    /// Rare city route: hop, slide, then a two-hop finish.
+    case rareHopRelay
+    /// Ash/ember updraft route: two hops, a beam, then a final hop.
+    case emberChain
+    /// Alternate rainy route: hop once, then pass two beams.
+    case rainBack
+    /// Alternate snow route: two hops into a final beam.
+    case snowTail
+    /// Alternate neon route: jump, slide, jump, then slide.
+    case neonMirror
+    /// Alternate ash route: hop, slide, then finish with two hops.
+    case emberBack
 
     /// Actions the runner must perform, in order.
     public var actions: [RouteAction] {
@@ -210,6 +232,15 @@ public enum EndlessPattern: String, CaseIterable, Equatable, Hashable, Sendable 
         // A stair step is one readable drop; the jump happens at the gap like any roof.
         case .stairDrop: return []
         case .lowHallway: return [.slide, .jump]
+        case .longRunWeave, .snowDrift: return [.jump, .slide, .jump]
+        case .rainFront: return [.slide, .jump, .slide]
+        case .neonRelay, .rareRelay: return [.slide, .jump, .slide, .jump]
+        case .rareHopRelay: return [.jump, .slide, .jump, .jump]
+        case .emberChain: return [.jump, .jump, .slide, .jump]
+        case .rainBack: return [.jump, .slide, .slide]
+        case .snowTail: return [.jump, .jump, .slide]
+        case .neonMirror: return [.jump, .slide, .jump, .slide]
+        case .emberBack: return [.slide, .jump, .jump, .slide]
         }
     }
 
@@ -219,6 +250,9 @@ public enum EndlessPattern: String, CaseIterable, Equatable, Hashable, Sendable 
         case .openRun, .longRecovery, .shortRoofClean, .stepDownLanding: return 0
         case .stepUpReward, .singleHop, .singleBeam, .shortRoofHop, .shortRoofBeam, .trafficJam: return 1
         case .doubleHop, .tripleHop, .slideHop, .hopSlide, .doubleBeam, .hutongHops, .lowHallway, .stairDrop: return 2
+        case .longRunWeave, .rainFront, .snowDrift: return 3
+        case .neonRelay, .rareRelay, .rareHopRelay, .emberChain, .neonMirror, .emberBack: return 4
+        case .rainBack, .snowTail: return 3
         }
     }
 
@@ -412,6 +446,10 @@ public struct EndlessPatternDirector {
     public private(set) var districtIndex = 0
     public private(set) var plannedCount = 0
     public private(set) var recentTokens: [String] = []
+    /// Actions actually built, including geometry fallbacks and special encounters.
+    private var builtActions: [String] = []
+    private var actionPairs: [String: Int] = [:]
+    private var actionTriples: [String: Int] = [:]
     public private(set) var pendingReliefChunks = 0
     public private(set) var fallbackCount = 0
 
@@ -420,6 +458,7 @@ public struct EndlessPatternDirector {
     private var twoBeatFollowUp: EndlessPattern?
     private var stairStepsRemaining = 0
     private var lastBoxMeters = 0
+    private var lastRecoveryMeters = 0
     private var lastTrafficDistrict: Int?
     private var chunksSinceSpecial = 0
     private var chunksUntilSpecial: Int
@@ -521,7 +560,7 @@ public struct EndlessPatternDirector {
                                     isOpening: isOpening, isTwoBeatFollowUp: false, stepsRemaining: 0)
         }
 
-        let boxDue = distanceMeters - lastBoxMeters >= 82
+        let boxDue = distanceMeters - lastBoxMeters >= 70
         // Keep the first quiet landing, but skip a second rest when a box is overdue.
         if boxDue && phase == .relax { phaseRemaining = 1 }
         advancePhaseIfNeeded()
@@ -532,11 +571,22 @@ public struct EndlessPatternDirector {
             // Introduce mixed low/overhead beats in the second district instead of
             // repeating the opening single hop every time a slowdown is due.
             let mixedBeat = phase == .peak || (districtIndex == 1 && phase == .buildUp)
-            let choices: [EndlessPattern] = mixedBeat && !isOpening
-                ? [.doubleHop, .hopSlide, .slideHop, .hutongHops, .tripleHop] : [.singleHop, .shortRoofHop]
-            let hop = select(from: choices, maxIntensity: 2, avoidCooldown: true) ?? .singleHop
+            let choices: [EndlessPattern] = isOpening
+                ? [.singleHop, .shortRoofHop]
+                : mixedBeat
+                    ? [.singleHop, .shortRoofHop, .doubleHop, .hopSlide, .slideHop, .hutongHops, .tripleHop, .lowHallway]
+                    : [.singleHop, .shortRoofHop, .doubleHop, .hopSlide, .slideHop, .hutongHops, .lowHallway]
+            let hop = select(from: choices, maxIntensity: isOpening ? 1 : 2, avoidCooldown: true)
+                ?? select(from: choices, maxIntensity: isOpening ? 1 : 2, avoidCooldown: false) ?? .singleHop
             return EndlessRoutePlan(pattern: hop, phase: phase, districtIndex: districtIndex,
                                     isOpening: isOpening, isTwoBeatFollowUp: false, stepsRemaining: 0)
+        }
+
+        // Keep a few wide, clean landings for optional arcs after slowdown debt is paid.
+        if city != .barcelona, !isOpening, (180...800).contains(distanceMeters), distanceMeters - lastRecoveryMeters >= 180 {
+            lastRecoveryMeters = distanceMeters
+            return EndlessRoutePlan(pattern: .longRecovery, phase: .relax, districtIndex: districtIndex,
+                                    isOpening: false, isTwoBeatFollowUp: false, stepsRemaining: 0)
         }
 
         var chosen: EndlessPattern
@@ -581,6 +631,17 @@ public struct EndlessPatternDirector {
         if fellBack { fallbackCount += 1 }
         recentTokens.append(token)
         if recentTokens.count > Self.cooldownLength { recentTokens.removeFirst(recentTokens.count - Self.cooldownLength) }
+        let action = token.split(separator: ":").last.map(String.init) ?? token
+        if let previous = builtActions.last {
+            let pair = previous + "|" + action
+            actionPairs[pair, default: 0] += 1
+        }
+        if builtActions.count >= 2 {
+            let triple = builtActions[builtActions.count - 2] + "|" + builtActions[builtActions.count - 1] + "|" + action
+            actionTriples[triple, default: 0] += 1
+        }
+        builtActions.append(action)
+        if builtActions.count > 4 { builtActions.removeFirst() }
     }
 
     /// Geometry rejected the plan. Returns the next bounded fallback, or nil when the caller
@@ -654,7 +715,14 @@ public struct EndlessPatternDirector {
         }
         let pool = pairs.isEmpty ? profile.twoBeats : pairs
         guard !pool.isEmpty else { return nil }
-        return pool[rng.int(in: 0...(pool.count - 1))]
+        let weights = pool.map { pair -> Double in
+            let first = actionWeight(for: pair.0)
+            let firstAction = pair.0.actions.isEmpty ? "R" : pair.0.actions.map(\.rawValue).joined()
+            let secondAction = pair.1.actions.isEmpty ? "R" : pair.1.actions.map(\.rawValue).joined()
+            let repeatCost = firstAction == secondAction ? 2.0 : 0.0
+            return first / (1 + repeatCost + Double(actionPairs[firstAction + "|" + secondAction, default: 0]) * 1.5)
+        }
+        return pool[weightedIndex(weights)]
     }
 
     private mutating func select(
@@ -672,19 +740,35 @@ public struct EndlessPatternDirector {
             return weight(for: pattern, district: district) > 0
         }
         guard !eligible.isEmpty else { return nil }
-        for _ in 0..<Self.maxSelectionAttempts {
-            let total = eligible.reduce(0.0) { $0 + weight(for: $1, district: district) }
-            var roll = rng.unit() * total
-            var pick = eligible[eligible.count - 1]
-            for pattern in eligible {
-                roll -= weight(for: pattern, district: district)
-                if roll < 0 { pick = pattern; break }
-            }
-            // Immediately repeating the previous built token is never allowed while alternatives exist.
-            if eligible.count > 1, pick.actionToken == recentTokens.last { continue }
-            return pick
+        let weights = eligible.map { weight(for: $0, district: district) * actionWeight(for: $0) }
+        return eligible[weightedIndex(weights)]
+    }
+
+    private func actionWeight(for pattern: EndlessPattern) -> Double {
+        let action = pattern.actions.map(\.rawValue).joined()
+        let actual = action.isEmpty ? "R" : action
+        var penalty = 0.0
+        if builtActions.last == actual { penalty += 5 }
+        if builtActions.suffix(4).contains(actual) { penalty += 1.5 }
+        if let previous = builtActions.last {
+            penalty += 1.8 * Double(actionPairs[previous + "|" + actual, default: 0])
         }
-        return eligible.first { $0.actionToken != recentTokens.last } ?? eligible.first
+        if builtActions.count >= 2 {
+            let triple = builtActions[builtActions.count - 2] + "|" + builtActions[builtActions.count - 1] + "|" + actual
+            penalty += 3.0 * Double(actionTriples[triple, default: 0])
+        }
+        return 1 / (1 + penalty)
+    }
+
+    private mutating func weightedIndex(_ weights: [Double]) -> Int {
+        let total = weights.reduce(0, +)
+        guard total > 0 else { return 0 }
+        var roll = rng.unit() * total
+        for (index, weight) in weights.enumerated() {
+            roll -= weight
+            if roll < 0 { return index }
+        }
+        return weights.count - 1
     }
 
     private func weight(for pattern: EndlessPattern, district: CityGameplayDistrict) -> Double {
@@ -697,6 +781,8 @@ public struct EndlessPatternDirector {
         guard w > 0 else { return 0 }
         w *= CityPacingProfile.districtMultiplier(for: pattern, family: district.primaryPatternFamily)
         w *= 1.0 + (CityPacingProfile.districtMultiplier(for: pattern, family: district.secondaryPatternFamily) - 1.0) * 0.5
+        // The long clear roof is the safe window for optional jump arcs after a peak.
+        if phase == .relax && pattern == .longRecovery { w *= 4 }
         if plannedCount <= Self.openingChunkCount {
             // Opening: prefer the city's signature family so the first buildings already read as this city.
             w *= CityPacingProfile.districtMultiplier(for: pattern, family: city.gameplayProfile.primaryPatternFamily)

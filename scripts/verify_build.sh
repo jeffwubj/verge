@@ -13,6 +13,11 @@ set -euo pipefail
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 PROJECT_DIR="$(cd "${SCRIPT_DIR}/.." && pwd)"
 SIM_NAME="${SIM_NAME:-iPhone 17 Pro}"
+SIM_ID="${SIM_ID:-}"
+DESTINATION="platform=iOS Simulator,name=${SIM_NAME}"
+if [[ -n "${SIM_ID}" ]]; then
+  DESTINATION="platform=iOS Simulator,id=${SIM_ID}"
+fi
 BUNDLE_ID="net.hyperpurity.offtheclock"
 OUT_DIR="${OUT_DIR:-/tmp/verge-verify}"
 SHOTS=1
@@ -37,8 +42,9 @@ echo "==> xcodebuild (simulator: ${SIM_NAME})"
 if ! xcodebuild -project Verge.xcodeproj \
   -scheme Verge \
   -configuration Debug \
-  -destination "platform=iOS Simulator,name=${SIM_NAME}" \
+  -destination "${DESTINATION}" \
   -derivedDataPath DerivedData \
+  -jobs 2 \
   CODE_SIGNING_ALLOWED=NO \
   build >"${LOG}" 2>&1; then
   echo "BUILD FAILED — errors:"
@@ -61,7 +67,9 @@ fi
 
 # Several devices can share a name across runtimes; prefer one that is already booted.
 extract_id() { sed -E 's/.*\(([0-9A-F-]{36})\).*/\1/'; }
-SIM_ID="$(xcrun simctl list devices booted | grep -F "${SIM_NAME} (" | head -1 | extract_id)"
+if [[ -z "${SIM_ID}" ]]; then
+  SIM_ID="$(xcrun simctl list devices booted | grep -F "${SIM_NAME} (" | head -1 | extract_id)"
+fi
 if [[ -z "${SIM_ID}" ]]; then
   SIM_ID="$(xcrun simctl list devices available | grep -F "${SIM_NAME} (" | head -1 | extract_id)"
 fi

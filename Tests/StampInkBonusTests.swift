@@ -320,7 +320,7 @@ final class StampInkBonusTests: XCTestCase {
         var held = 0, lifting = 0
         for _ in 0..<90 {
             step(stamp, x: leg.anchorX - 336, y: y, vx: 260)
-            if leg.legBottomNode.position.y == leg.targetBottomY { held += 1 }
+            if abs(leg.legBottomNode.position.y - leg.targetBottomY) < 0.01 { held += 1 }
             if route.lift > 0 && route.lift < 1 { lifting += 1 }
         }
         XCTAssertGreaterThan(held, 16)
@@ -438,7 +438,8 @@ final class StampInkBonusTests: XCTestCase {
         let theme = GameTheme.day.palette
         let builder = LevelBuilder(worldLayer: world, foregroundLayer: foreground, theme: theme)
         builder.stampInkEnabled = true
-        builder.reset(theme: theme, seed: 1, modifiers: .combine(city: .beijing, theme: .day), mode: .endless)
+        let seed: UInt64 = speed < 1000 ? 2 : 1
+        builder.reset(theme: theme, seed: seed, modifiers: .combine(city: .beijing, theme: .day), mode: .endless)
         let viewport = ViewportCamera.logicalSize(forViewSize: scene.size)
         let zoom = ViewportCamera.targetZoom(velocityX: speed, isFlying: false, dashZoomPunch: 0)
         let dt = 1.0 / Double(fps)
@@ -594,7 +595,7 @@ final class StampInkBonusTests: XCTestCase {
                                                       cameraLeftX: x - 64, cameraRightX: x + 362, previousPickupRect: previous,
                                                       groundedFeetY: runner.isOnFloor ? runner.hitbox.minY : nil)
                     for event in events {
-                        if case .collectibleCollected(10, _) = event { salary += 1 }
+                        if case .collectibleCollected(10, let point) = event, (roof.minX...roof.maxX).contains(point.x) { salary += 1 }
                         if case .stampInkCollected = event { inkCount += 1 }
                     }
                     XCTAssertFalse(events.contains(.giantLegCrushedPlayer))

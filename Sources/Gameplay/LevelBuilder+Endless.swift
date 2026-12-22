@@ -6,6 +6,7 @@ import UIKit
 /// What the endless director planned and what the builder actually produced for one chunk.
 public struct EndlessPlanRecord: Equatable, Sendable {
     public let chunkIndex: Int
+    public let distanceMeters: Int
     public let planned: EndlessPattern?
     public let phase: RhythmPhase?
     public let districtIndex: Int
@@ -96,7 +97,8 @@ extension LevelBuilder {
             default:
                 // Wide combination roofs need room for entry, spacing and exit at this speed.
                 nextWidth = max(width, requiredWidth(for: plan.pattern, vx: vx))
-                nextWidth = min(nextWidth, 52 * tile)
+                let widthCap = plan.pattern.actions.count >= 3 ? 68 * tile : 52 * tile
+                nextWidth = min(nextWidth, widthCap)
                 nextTop = clampEndlessTop(prev.frame.maxY + CGFloat(rng.int(in: -2...2)) * tile, hallway: false, hallHeight: 0)
                 if nextWidth < requiredWidth(for: plan.pattern, vx: vx) { reason = .tooNarrow }
             }
@@ -172,6 +174,9 @@ extension LevelBuilder {
         switch pattern {
         case .hutongHops: spacing = max(Self.endlessTightSpacing, vx * 0.46)
         case .doubleBeam: spacing = max(Self.endlessActionSpacing, vx * 0.26)
+        case .longRunWeave, .rainFront, .snowDrift, .neonRelay, .rareRelay, .rareHopRelay, .emberChain,
+             .rainBack, .snowTail, .neonMirror, .emberBack:
+            spacing = max(180, vx * 0.50)
         default: spacing = max(Self.endlessActionSpacing, vx * 0.50)
         }
         return entry + exit + CGFloat(actions - 1) * spacing + 48
@@ -290,12 +295,13 @@ extension LevelBuilder {
         let fellBack = endlessFallbackReason != nil
         // Count only actual low boxes on ordinary roofs. Traffic, beams and special
         // encounters cannot substitute for a voluntary slowdown.
-        let lastBox = chunk.obstacles.last { $0.kind == .low }
-        let boxMeters = chunk.type == .roof && !isTraffic && !endlessChunkIsSpecial
+        let lastBox = chunk.obstacles.filter { $0.kind == .low }.max { $0.rect.midX < $1.rect.midX }
+        let boxMeters = chunk.type == .roof && !isTraffic && (!endlessChunkIsSpecial || longSplitRemaining > 0)
             ? lastBox.map { Int($0.rect.midX / 10) } : nil
         endlessDirector?.recordBuilt(token: token, fellBack: fellBack, lastBoxMeters: boxMeters)
         endlessPlanRecords[chunk.index] = EndlessPlanRecord(
             chunkIndex: chunk.index,
+            distanceMeters: Int((chunk.frame.minX / 10).rounded()),
             planned: activeEndlessPlan?.pattern,
             phase: activeEndlessPlan?.phase ?? endlessDirector?.phase,
             districtIndex: activeEndlessPlan?.districtIndex ?? endlessDirector?.districtIndex ?? 0,

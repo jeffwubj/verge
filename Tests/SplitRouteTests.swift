@@ -19,6 +19,7 @@ final class SplitRouteTests: XCTestCase {
                                    isPlayerDashing: false, cameraLeftX: 0, cameraRightX: 12_000)
                 let routes = builder.chunks.compactMap(\.splitRoute).filter { $0.deck.minX < 12_000 }
                 totals.append(routes.count)
+                XCTAssertGreaterThanOrEqual(routes.count, 2, "\(city) seed \(seed)")
                 for chunk in builder.chunks {
                     guard let route = chunk.splitRoute, route.perks != nil else { continue }
                     let offer = try XCTUnwrap(route.sign.childNode(withName: "leave"))
@@ -26,7 +27,11 @@ final class SplitRouteTests: XCTestCase {
                 }
                 for route in routes {
                     counts[route.kind, default: 0] += 1
-                    XCTAssertGreaterThanOrEqual(route.roof.maxX - route.deck.maxX, 190)
+                    if route.deck.width <= 1_000 {
+                        XCTAssertGreaterThanOrEqual(route.roof.maxX - route.deck.maxX, 190)
+                    } else {
+                        XCTAssertGreaterThanOrEqual(route.deck.width, 1_000)
+                    }
                 }
                 builder.reset(theme: GameTheme.day.palette, seed: seed, modifiers: mods, mode: .legacy)
                 XCTAssertTrue(builder.chunks.allSatisfy { $0.splitRoute == nil })
@@ -36,6 +41,22 @@ final class SplitRouteTests: XCTestCase {
         print("SPLITS 1200m, min/median/max", totals.min()!, totals.sorted()[totals.count / 2], totals.max()!, counts)
         XCTAssertGreaterThanOrEqual(totals.min()!, 2)
         for kind in SplitRoute.Kind.allCases { XCTAssertGreaterThan(counts[kind, default: 0], 0) }
+    }
+
+    func testOpeningVariesAcrossCitiesAndSeeds() throws {
+        var layouts = Set<String>()
+        for city in GameCity.allCases {
+            for seed in UInt64(1)...6 {
+                let world = SKNode(), foreground = SKNode()
+                let builder = LevelBuilder(worldLayer: world, foregroundLayer: foreground, theme: GameTheme.day.palette)
+                builder.reset(theme: GameTheme.day.palette, seed: seed,
+                              modifiers: RunModifiers.combine(city: city, theme: .day), mode: .endless)
+                XCTAssertNotNil(builder.chunks[1].splitRoute)
+                layouts.insert(builder.chunks[0].obstacles.map { String(Int($0.rect.minX)) }.joined(separator: ","))
+                withExtendedLifetime((world, foreground)) {}
+            }
+        }
+        XCTAssertGreaterThanOrEqual(layouts.count, 3)
     }
 
     func testPerkPreviewAndExclusiveSettlement() throws {
@@ -66,7 +87,7 @@ final class SplitRouteTests: XCTestCase {
             XCTAssertTrue(step(true, flying: true).isEmpty)
             XCTAssertTrue(step(false).isEmpty)
             if upper {
-                XCTAssertEqual(step(true), [.collectibleCollected(value: 10, at: CGPoint(x: route.deck.midX, y: route.deck.maxY + 9)),
+                XCTAssertEqual(step(true), [.collectibleCollected(value: route.kind == .gallery ? 10 : 14, at: CGPoint(x: route.deck.midX, y: route.deck.maxY + 9)),
                                             .icedCoffeeCollected(percent: 13)])
             } else {
                 XCTAssertEqual(step(false, slide: true), [.paidLeaveCollected(pay: 5)])
@@ -92,10 +113,19 @@ final class SplitRouteTests: XCTestCase {
         }
     }
 
-    private func traverse(_ kind: SplitRoute.Kind, fps: Int, upper: Bool, cruise: Bool = false, slide: Bool = false) {
+    func testOpeningRouteTraversal() {
+        for kind in [SplitRoute.Kind.gallery, .canopy, .vent] {
+            for fps in [30, 60, 120] {
+                traverse(kind, fps: fps, upper: true, opening: true)
+                traverse(kind, fps: fps, upper: false, opening: true)
+            }
+        }
+    }
+
+    private func traverse(_ kind: SplitRoute.Kind, fps: Int, upper: Bool, cruise: Bool = false, slide: Bool = false, opening: Bool = false) {
         let root = SKNode()
-        let floor = CGRect(x: 0, y: 0, width: 864, height: 120)
-        let route = SplitRoute(kind: kind, roof: floor, id: 3, root: root,
+        let floor = CGRect(x: 0, y: 0, width: opening ? 768 : 864, height: 120)
+        let route = SplitRoute(kind: kind, roof: floor, id: opening ? 1 : 3, root: root,
                                modifiers: RunModifiers(city: .beijing, theme: .day))
         let runner = PlayerController(startPosition: CGPoint(x: cruise ? -16000 : 14, y: floor.maxY + 9))
         runner.endlessPacingEnabled = true

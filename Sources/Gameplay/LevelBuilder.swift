@@ -1041,7 +1041,7 @@ public final class LevelBuilder {
                 // The facade is solid up to the skyline. Size its opening from the
                 // takeoff roof too, including hallways drawn from the special pool.
                 topY = min(prev.frame.maxY + tile, max(prev.frame.maxY - tile, topY))
-                let entryClearance = (vx > 480 ? 8 : 6) * tile
+                let entryClearance = (vx > 480 ? 9 : 7) * tile
                 hallHeight = max(hallHeight, prev.frame.maxY + entryClearance - topY)
                 // A deep drop may have produced a gap too wide for the new floor.
                 originX = min(originX, prev.frame.maxX + max(4 * tile, vx * 0.30))
@@ -1090,16 +1090,14 @@ public final class LevelBuilder {
         if generationMode == .endless {
             if seqType == .crane { width = max(width, 448) }
             if seqType == .roof, curIndex == 1 {
-                let openingRoutes: [SplitRoute.Kind] = [.gallery, .canopy, .vent]
-                splitKind = openingRoutes[openingRNG.int(in: 0...(openingRoutes.count - 1))]
+                splitKind = .gallery
             } else if seqType == .roof, curIndex - lastSplitIndex >= 2,
                       let plan = activeEndlessPlan, plan.pattern.actions.count == 1,
                       plan.pattern != .trafficJam, !plan.isTwoBeatFollowUp,
                       !plan.pattern.isShortRoof || curIndex - lastSplitIndex >= 5 {
                 // Draw without replacement so new routes surface before the last type repeats.
                 if upcomingSplits.isEmpty {
-                    upcomingSplits = [.canopy, .vent, .skylight, .wall]
-                    if previousSplit != .gallery { upcomingSplits.append(.gallery) }
+                    upcomingSplits = [.gallery, .canopy, .vent, .skylight, .wall]
                 }
                 var candidates = upcomingSplits.indices.filter { upcomingSplits[$0] != previousSplit }
                 if candidates.isEmpty {

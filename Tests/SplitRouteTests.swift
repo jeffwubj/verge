@@ -14,7 +14,7 @@ final class SplitRouteTests: XCTestCase {
                 let mods = RunModifiers.combine(city: city, theme: .day)
                 builder.stampInkEnabled = true
                 builder.reset(theme: GameTheme.day.palette, seed: seed, modifiers: mods, mode: .endless)
-                XCTAssertTrue([SplitRoute.Kind.gallery, .canopy, .vent].contains(try XCTUnwrap(builder.chunks[1].splitRoute?.kind)))
+                XCTAssertEqual(builder.chunks[1].splitRoute?.kind, .gallery)
                 _ = builder.update(dt: 1/60, playerPosition: .zero, playerVelocityX: 400,
                                    isPlayerDashing: false, cameraLeftX: 0, cameraRightX: 12_000)
                 let routes = builder.chunks.compactMap(\.splitRoute).filter { $0.deck.minX < 12_000 }
@@ -43,7 +43,6 @@ final class SplitRouteTests: XCTestCase {
     }
 
     func testOpeningVariesAcrossCitiesAndSeeds() throws {
-        var routes = Set<String>()
         var layouts = Set<String>()
         for city in GameCity.allCases {
             for seed in UInt64(1)...6 {
@@ -51,12 +50,11 @@ final class SplitRouteTests: XCTestCase {
                 let builder = LevelBuilder(worldLayer: world, foregroundLayer: foreground, theme: GameTheme.day.palette)
                 builder.reset(theme: GameTheme.day.palette, seed: seed,
                               modifiers: RunModifiers.combine(city: city, theme: .day), mode: .endless)
-                routes.insert(String(describing: try XCTUnwrap(builder.chunks[1].splitRoute?.kind)))
+                XCTAssertNotNil(builder.chunks[1].splitRoute)
                 layouts.insert(builder.chunks[0].obstacles.map { String(Int($0.rect.minX)) }.joined(separator: ","))
                 withExtendedLifetime((world, foreground)) {}
             }
         }
-        XCTAssertEqual(routes.count, 3)
         XCTAssertGreaterThanOrEqual(layouts.count, 3)
     }
 

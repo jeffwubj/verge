@@ -64,62 +64,39 @@ public struct GameOverView: View {
     }
 
     public var body: some View {
-        ZStack {
-            // Light dim only: the death scene stays readable behind the payslip.
-            Color.black.opacity(0.16)
+        ZStack(alignment: showsReplayStage ? .center : .bottom) {
+            // No dim: the death stays visible around and through the payslip.
+            Color.clear
                 .ignoresSafeArea()
 
-            VStack(spacing: showsReplayStage ? 6 : 9) {
-                statusRow
+            VStack(spacing: 6) {
                 if showsReplayStage {
+                    statusRow
                     // Centre stage: the highlight replay is the biggest thing on the card.
                     replayStage
                         .frame(maxWidth: .infinity, maxHeight: .infinity)
                     compactResultRow
-                    if !stats.epitaph.isEmpty {
-                        causeLine
-                    }
                 } else {
-                    resultRow
-                    if !stats.epitaph.isEmpty {
-                        causeLine
-                    }
-                    minorStatsStrip
+                    // Short payslip at the bottom: the death stays in the open upper half.
+                    compactResultRow
+                }
+                if !stats.epitaph.isEmpty {
+                    causeLine
                 }
                 if hud.showSlideTipOnGameOver {
                     slideTipLine
                 }
-                if !showsReplayStage {
-                    footerRow
-                }
                 actionRow
             }
-            .padding(.horizontal, 20)
-            .padding(.vertical, showsReplayStage ? 10 : 12)
-            .frame(maxWidth: showsReplayStage ? 760 : 600, maxHeight: showsReplayStage ? .infinity : nil)
+            .padding(.horizontal, 16)
+            .padding(.vertical, showsReplayStage ? 10 : 8)
+            .frame(maxWidth: showsReplayStage ? 760 : 720, maxHeight: showsReplayStage ? .infinity : nil)
             .animation(.spring(response: 0.3, dampingFraction: 0.82), value: hud.highlightCard)
             .background(
-                // Translucent card: a light frost plus a partial theme tint, so the frozen
-                // scene shows through while the text keeps its contrast.
+                // Clear enough to read the death behind the card. No material blur, which
+                // frosted the scene. A light black fill and text shadows keep the copy readable.
                 RoundedRectangle(cornerRadius: 22, style: .continuous)
-                    .fill(.ultraThinMaterial)
-                    .overlay(
-                        RoundedRectangle(cornerRadius: 22, style: .continuous)
-                            .fill(palette.hudBgColor.opacity(0.42))
-                    )
-                    .overlay(
-                        // Text scrim: darkest behind the copy, fading toward the card edges.
-                        RoundedRectangle(cornerRadius: 22, style: .continuous)
-                            .fill(
-                                RadialGradient(
-                                    colors: [.black.opacity(0.42), .black.opacity(0.18)],
-                                    center: .center,
-                                    startRadius: 0,
-                                    endRadius: 320
-                                )
-                            )
-                    )
-                    .environment(\.colorScheme, .dark)
+                    .fill(.black.opacity(0.22))
             )
             .overlay(
                 RoundedRectangle(cornerRadius: 22, style: .continuous)
@@ -129,15 +106,17 @@ public struct GameOverView: View {
                     )
             )
             .shadow(
-                color: stats.isNewRecord ? palette.accentColor.opacity(0.24) : .black.opacity(0.48),
-                radius: 26,
+                color: stats.isNewRecord ? palette.accentColor.opacity(0.18) : .black.opacity(0.22),
+                radius: 16,
                 x: 0,
-                y: 12
+                y: 8
             )
+            .shadow(color: .black.opacity(0.55), radius: 2, x: 0, y: 1)
             .scaleEffect(appeared ? 1.0 : 0.92)
             .opacity(appeared ? 1.0 : 0.0)
             .padding(.horizontal, 16)
-            .padding(.vertical, 10)
+            .padding(.bottom, showsReplayStage ? 10 : 8)
+            .padding(.top, showsReplayStage ? 10 : 0)
         }
         .sheet(item: $systemShare, onDismiss: { replayController.play() }) { item in
             ActivityShareSheet(items: item.activityItems)

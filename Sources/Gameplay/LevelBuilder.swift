@@ -932,7 +932,8 @@ public final class LevelBuilder {
                     let plan = director.planNext(distanceMeters: meters)
                     activeEndlessPlan = LongRunEvolution.plan(
                         from: plan, meters: meters, city: modifiers.city,
-                        weather: theme.weatherKind, seed: currentSeed
+                        weather: theme.weatherKind, seed: currentSeed,
+                        recentTokens: director.recentTokens
                     )
                 }
                 endlessDirector = director

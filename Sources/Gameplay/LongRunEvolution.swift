@@ -3,36 +3,52 @@ import Foundation
 /// Adds new second-lap obstacle sequences to endless runs without changing the legacy or daily path.
 enum LongRunEvolution {
     static func plan(from base: EndlessRoutePlan, meters: Int, city: GameCity,
-                     weather: WeatherKind, seed: UInt64) -> EndlessRoutePlan {
+                     weather: WeatherKind, seed: UInt64, recentTokens: [String] = []) -> EndlessRoutePlan {
         guard meters >= 1_600, base.phase != .relax, base.pattern.intensity > 0,
               !base.isTwoBeatFollowUp else { return base }
         let roll = mixed(seed: seed, city: city, meters: meters / 40)
-        let pattern: EndlessPattern
+        let candidates: [EndlessPattern]
 
         if meters >= 3_200, roll % 4 == 0 {
-            // Rotate two distinct four-action phrases at low frequency after the first repeat.
-            pattern = roll & 0x100 == 0 ? .rareRelay : .rareHopRelay
+            // Rotate rare phrases while avoiding the last four built action strings.
+            candidates = [.rareRelay, .rareHopRelay, .neonRelay, .neonMirror, .emberChain, .emberBack]
         } else if meters >= 2_400 {
-            // Each weather front has its own obstacle order and consequently different input timing.
+            // Each weather front has distinct action orders and alternate variants for cooldowns.
             switch weather {
-            case .rain: pattern = .rainFront
-            case .snow: pattern = .snowDrift
-            case .neon: pattern = .neonRelay
-            case .embers: pattern = .emberChain
-            case .ash: pattern = .longRunWeave
+            case .rain: candidates = [.rainFront, .rainBack]
+            case .snow: candidates = [.snowDrift, .snowTail, .tripleHop]
+            case .neon: candidates = [.neonRelay, .neonMirror, .rareHopRelay, .emberBack]
+            case .embers: candidates = [.emberChain, .emberBack, .snowTail, .rainFront]
+            case .ash: candidates = [.longRunWeave, .rainFront, .snowTail]
             }
         } else {
-            // City preference changes the second-lap compound sequence while keeping the same safe vocabulary.
-            let preferences: [GameCity: EndlessPattern] = [
-                .newYork: .longRunWeave, .losAngeles: .snowDrift, .sanFrancisco: .longRunWeave,
-                .tokyo: .neonRelay, .london: .rainFront, .barcelona: .snowDrift,
-                .beijing: .longRunWeave, .shanghai: .rainFront, .bangkok: .neonRelay
+            // City preferences choose a local vocabulary of new compound sequences.
+            let preferences: [GameCity: [EndlessPattern]] = [
+                .newYork: [.longRunWeave, .rainFront, .snowTail],
+                .losAngeles: [.snowDrift, .emberChain, .rareHopRelay],
+                .sanFrancisco: [.longRunWeave, .snowTail, .rainBack],
+                .tokyo: [.neonRelay, .neonMirror, .rareRelay],
+                .london: [.rainFront, .rainBack, .longRunWeave],
+                .barcelona: [.snowDrift, .rainFront, .snowTail],
+                .beijing: [.longRunWeave, .emberChain, .rareHopRelay],
+                .shanghai: [.rainFront, .rainBack, .neonMirror],
+                .bangkok: [.neonRelay, .neonMirror, .emberBack]
             ]
-            pattern = preferences[city, default: .longRunWeave]
+            candidates = preferences[city, default: [.longRunWeave, .rainFront, .snowDrift]]
         }
 
-        return EndlessRoutePlan(pattern: pattern, phase: base.phase, districtIndex: base.districtIndex,
+        let recentActions = Set(recentTokens.compactMap { $0.split(separator: ":").last.map(String.init) })
+        let cooledCandidates = candidates.filter { recentActions.contains(actionToken(for: $0)) == false }
+        guard let selected = (cooledCandidates.isEmpty ? candidates : cooledCandidates)
+            .dropFirst(Int(roll % UInt64(cooledCandidates.isEmpty ? candidates.count : cooledCandidates.count))).first else {
+            return base
+        }
+        return EndlessRoutePlan(pattern: selected, phase: base.phase, districtIndex: base.districtIndex,
                                 isOpening: base.isOpening, isTwoBeatFollowUp: false, stepsRemaining: 0)
+    }
+
+    private static func actionToken(for pattern: EndlessPattern) -> String {
+        pattern.actions.map(\.rawValue).joined()
     }
 
     private static func mixed(seed: UInt64, city: GameCity, meters: Int) -> UInt64 {

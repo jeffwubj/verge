@@ -208,6 +208,14 @@ public enum EndlessPattern: String, CaseIterable, Equatable, Hashable, Sendable 
     case rareHopRelay
     /// Ash/ember updraft route: two hops, a beam, then a final hop.
     case emberChain
+    /// Alternate rainy route: hop once, then pass two beams.
+    case rainBack
+    /// Alternate snow route: two hops into a final beam.
+    case snowTail
+    /// Alternate neon route: jump, slide, jump, then slide.
+    case neonMirror
+    /// Alternate ash route: hop, slide, then finish with two hops.
+    case emberBack
 
     /// Actions the runner must perform, in order.
     public var actions: [RouteAction] {
@@ -229,6 +237,10 @@ public enum EndlessPattern: String, CaseIterable, Equatable, Hashable, Sendable 
         case .neonRelay, .rareRelay: return [.slide, .jump, .slide, .jump]
         case .rareHopRelay: return [.jump, .slide, .jump, .jump]
         case .emberChain: return [.jump, .jump, .slide, .jump]
+        case .rainBack: return [.jump, .slide, .slide]
+        case .snowTail: return [.jump, .jump, .slide]
+        case .neonMirror: return [.jump, .slide, .jump, .slide]
+        case .emberBack: return [.slide, .jump, .jump, .slide]
         }
     }
 
@@ -239,7 +251,8 @@ public enum EndlessPattern: String, CaseIterable, Equatable, Hashable, Sendable 
         case .stepUpReward, .singleHop, .singleBeam, .shortRoofHop, .shortRoofBeam, .trafficJam: return 1
         case .doubleHop, .tripleHop, .slideHop, .hopSlide, .doubleBeam, .hutongHops, .lowHallway, .stairDrop: return 2
         case .longRunWeave, .rainFront, .snowDrift: return 3
-        case .neonRelay, .rareRelay, .rareHopRelay, .emberChain: return 4
+        case .neonRelay, .rareRelay, .rareHopRelay, .emberChain, .neonMirror, .emberBack: return 4
+        case .rainBack, .snowTail: return 3
         }
     }
 

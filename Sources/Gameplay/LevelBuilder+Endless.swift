@@ -174,8 +174,9 @@ extension LevelBuilder {
         switch pattern {
         case .hutongHops: spacing = max(Self.endlessTightSpacing, vx * 0.46)
         case .doubleBeam: spacing = max(Self.endlessActionSpacing, vx * 0.26)
-        case .longRunWeave, .rainFront, .snowDrift, .neonRelay, .rareRelay, .rareHopRelay, .emberChain:
-            spacing = max(180, vx * 0.60)
+        case .longRunWeave, .rainFront, .snowDrift, .neonRelay, .rareRelay, .rareHopRelay, .emberChain,
+             .rainBack, .snowTail, .neonMirror, .emberBack:
+            spacing = max(180, vx * 0.50)
         default: spacing = max(Self.endlessActionSpacing, vx * 0.50)
         }
         return entry + exit + CGFloat(actions - 1) * spacing + 48

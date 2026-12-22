@@ -11,14 +11,16 @@ final class LongRunEvolutionTests: XCTestCase {
         XCTAssertEqual(LongRunEvolution.plan(from: base, meters: 1_599, city: .tokyo, weather: .rain, seed: 7), base)
         for city in GameCity.allCases {
             let first = LongRunEvolution.plan(from: base, meters: 1_600, city: city, weather: .ash, seed: 12)
-            XCTAssertTrue([EndlessPattern.longRunWeave, .snowDrift, .rainFront, .neonRelay].contains(first.pattern))
-            XCTAssertGreaterThanOrEqual(first.pattern.actions.count, 3, "1600m route must add a new compound action sequence")
+            XCTAssertTrue(first.pattern.actions.count >= 3 && first.pattern != base.pattern,
+                          "\(city) must keep a new compound route after 1600m")
             let rain = LongRunEvolution.plan(from: base, meters: 2_400, city: city, weather: .rain, seed: 12)
             let snow = LongRunEvolution.plan(from: base, meters: 2_400, city: city, weather: .snow, seed: 12)
-            XCTAssertEqual(rain.pattern, .rainFront)
-            XCTAssertEqual(snow.pattern, .snowDrift)
+            XCTAssertTrue([EndlessPattern.rainFront, .rainBack].contains(rain.pattern))
+            XCTAssertTrue([EndlessPattern.snowDrift, .snowTail, .tripleHop].contains(snow.pattern))
             XCTAssertNotEqual(rain.pattern.actions, snow.pattern.actions)
-            XCTAssertEqual(LongRunEvolution.plan(from: base, meters: 2_400, city: city, weather: .rain, seed: 12), rain)
+            let cooled = LongRunEvolution.plan(from: base, meters: 2_400, city: city, weather: .rain,
+                                               seed: 12, recentTokens: ["roof:\(rain.pattern.actions.map(\.rawValue).joined())"])
+            XCTAssertNotEqual(cooled.pattern.actions, rain.pattern.actions, "recent built sequences must cool long-run overrides")
         }
     }
 
@@ -26,7 +28,8 @@ final class LongRunEvolutionTests: XCTestCase {
         let weatherRuns: [(GameTheme, EndlessPattern)] = [
             (.day, .longRunWeave), (.rain, .rainFront), (.snow, .snowDrift), (.night, .neonRelay)
         ]
-        let targets: Set<EndlessPattern> = [.longRunWeave, .rainFront, .snowDrift, .neonRelay, .rareRelay, .rareHopRelay]
+        let targets: Set<EndlessPattern> = [.longRunWeave, .rainFront, .rainBack, .snowDrift, .snowTail,
+                                            .neonRelay, .neonMirror, .rareRelay, .rareHopRelay]
         var passed = Set<EndlessPattern>()
         for (theme, _) in weatherRuns {
             for seed: UInt64 in 1...12 {

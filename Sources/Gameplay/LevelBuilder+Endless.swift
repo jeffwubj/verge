@@ -6,6 +6,7 @@ import UIKit
 /// What the endless director planned and what the builder actually produced for one chunk.
 public struct EndlessPlanRecord: Equatable, Sendable {
     public let chunkIndex: Int
+    public let distanceMeters: Int
     public let planned: EndlessPattern?
     public let phase: RhythmPhase?
     public let districtIndex: Int
@@ -296,6 +297,7 @@ extension LevelBuilder {
         endlessDirector?.recordBuilt(token: token, fellBack: fellBack, lastBoxMeters: boxMeters)
         endlessPlanRecords[chunk.index] = EndlessPlanRecord(
             chunkIndex: chunk.index,
+            distanceMeters: Int((chunk.frame.minX / 10).rounded()),
             planned: activeEndlessPlan?.pattern,
             phase: activeEndlessPlan?.phase ?? endlessDirector?.phase,
             districtIndex: activeEndlessPlan?.districtIndex ?? endlessDirector?.districtIndex ?? 0,

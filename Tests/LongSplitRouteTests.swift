@@ -46,7 +46,10 @@ final class LongSplitRouteTests: XCTestCase {
                     let roofs = builder.chunks.filter { $0.splitRoute === route }
                     XCTAssertEqual(roofs.count, 4)
                     XCTAssertTrue(roofs.allSatisfy { $0.type == .roof && !$0.isTrafficOverpass })
-                    XCTAssertTrue(roofs.dropFirst().allSatisfy { $0.obstacles.isEmpty && $0.collectibles.isEmpty })
+                    XCTAssertTrue(roofs.dropFirst().allSatisfy { $0.collectibles.isEmpty })
+                    XCTAssertEqual(roofs.dropFirst().flatMap(\.obstacles).filter { $0.kind == .low }.count, 2)
+                    XCTAssertEqual(roofs[1].obstacles.count, 1)
+                    XCTAssertTrue(roofs[3].obstacles.isEmpty)
                     XCTAssertGreaterThan(roofs.last!.frame.maxX - route.deck.maxX, 100)
                     XCTAssertTrue(roofs.last!.frame.contains(CGPoint(x: route.deck.maxX, y: roofs.last!.frame.maxY - 1)))
                     XCTAssertNotNil(builder.splitRoute(nearX: roofs[1].frame.minX - 20))
@@ -79,22 +82,27 @@ final class LongSplitRouteTests: XCTestCase {
                         jumped = true
                         held = 8
                     }
-                } else if let roof = roofs.first(where: { $0.frame.minX <= x && x <= $0.frame.maxX }),
-                          x >= roof.frame.maxX - max(42, runner.velocity.x * 0.14),
-                          x < roof.frame.maxX - 8, runner.isOnFloor {
-                    input.jumpJustPressed = true
-                    held = 8
+                } else if let roof = roofs.first(where: { $0.frame.minX <= x && x <= $0.frame.maxX }), runner.isOnFloor {
+                    let boxAhead = roof.obstacles.contains { obstacle in
+                        obstacle.rect.minX - x <= max(42, runner.velocity.x * 0.14) && obstacle.rect.minX > x
+                    }
+                    let edgeAhead = x >= roof.frame.maxX - max(42, runner.velocity.x * 0.14) && x < roof.frame.maxX - 8
+                    if boxAhead || edgeAhead {
+                        input.jumpJustPressed = true
+                        held = boxAhead ? 1 : 8
+                    }
                 }
                 if held > 0 { input.jumpHeld = true; held -= 1 }
                 runner.splitRoute = builder.splitRoute(nearX: x)
                 runner.advance(dt: 1/60, input: input,
                                solidRects: builder.solidRects(nearX: x), isNearTakeoffEdge: false)
+                XCTAssertFalse(roofs.flatMap(\.obstacles).contains { $0.rect.intersects(runner.hitbox) }, "upper=\(upper) x=\(x)")
                 if x > roofs[1].frame.minX + 100 && x < roofs[2].frame.minX - 100 {
                     if abs(runner.hitbox.minY - route.deck.maxY) < 1 { upperTouched = true }
                     if abs(runner.hitbox.minY - roofs[1].frame.maxY) < 1 { lowerTouched = true }
                 }
-                if x > route.deck.maxX + 190 {
-                    merged = runner.isOnFloor && abs(runner.hitbox.minY - roofs.last!.frame.maxY) < 1
+                if x > route.deck.maxX + 190 && runner.isOnFloor {
+                    merged = abs(runner.hitbox.minY - roofs.last!.frame.maxY) < 1
                     break
                 }
                 if runner.isDead { break }

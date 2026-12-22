@@ -38,7 +38,7 @@ final class SplitRoute {
         let y = roof.maxY
         let rise: CGFloat = kind == .vent || kind == .canopy ? 76 : (kind == .stamp ? 40 : 48)
         let half: CGFloat = kind == .stamp ? 124 : 184
-        let officeExit = id == 1 && kind == .gallery
+        let officeExit = id == 1 && [.gallery, .canopy, .vent].contains(kind)
         let extensionX: CGFloat = officeExit ? 56 : 0
         let deckStart = roof.midX - half - extensionX
         deck = CGRect(x: deckStart, y: y + rise - 6,

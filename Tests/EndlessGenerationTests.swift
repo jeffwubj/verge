@@ -165,8 +165,8 @@ final class EndlessGenerationTests: XCTestCase {
             var boxGaps: [CGFloat] = []
             var actionCounts: [String: Int] = [:]
             for seed: UInt64 in [11, 12, 13, 14] {
-                let chunks = generate(seed: seed, city: city, theme: .day, mode: .endless, untilX: 20_000)
-                    .filter { $0.index >= 2 && $0.minX < 20_000 && $0.record?.isSpecial == false }
+                let generated = generate(seed: seed, city: city, theme: .day, mode: .endless, untilX: 20_000)
+                let chunks = generated.filter { $0.index >= 2 && $0.minX < 20_000 && $0.record?.isSpecial == false }
                 let actions = chunks.map { String($0.token.split(separator: ":").last ?? "R") }
                 for action in actions { actionCounts[action, default: 0] += 1 }
                 adjacent += zip(actions, actions.dropFirst()).filter { $0 == $1 }.count
@@ -187,7 +187,8 @@ final class EndlessGenerationTests: XCTestCase {
                     if !seenTriples.insert(key).inserted { repeatedTriples += 1 }
                     tripleCount += 1
                 }
-                let boxes = chunks.flatMap(\.lowBoxes).filter { $0 < 20_000 }.sorted()
+                let boxes = generated.filter { $0.index >= 2 && $0.type == .roof && $0.token != "jam:J" }
+                    .flatMap(\.lowBoxes).filter { $0 < 20_000 }.sorted()
                 boxGaps += zip(boxes, boxes.dropFirst()).map { ($1 - $0) / 10 }
             }
             boxGaps.sort()
@@ -363,7 +364,7 @@ final class EndlessGenerationTests: XCTestCase {
                 for seed: UInt64 in [17, 83] {
                     let chunks = generate(seed: seed, city: city, theme: .day, mode: .endless,
                                           untilX: 60_000, speed: speed)
-                    let boxes = chunks.filter { $0.type == .roof && $0.record?.isSpecial == false && $0.token != "jam:J" }
+                    let boxes = chunks.filter { $0.type == .roof && $0.token != "jam:J" }
                         .flatMap(\.lowBoxes).filter { $0 < 60_000 }.sorted()
                     // Include both ends and every special encounter in the measured distance.
                     let points = [CGFloat(0)] + boxes + [60_000]

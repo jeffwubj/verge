@@ -14,7 +14,7 @@ final class SplitRouteTests: XCTestCase {
                 let mods = RunModifiers.combine(city: city, theme: .day)
                 builder.stampInkEnabled = true
                 builder.reset(theme: GameTheme.day.palette, seed: seed, modifiers: mods, mode: .endless)
-                XCTAssertEqual(builder.chunks[1].splitRoute?.kind, .gallery)
+                XCTAssertTrue([SplitRoute.Kind.gallery, .canopy, .vent].contains(try XCTUnwrap(builder.chunks[1].splitRoute?.kind)))
                 _ = builder.update(dt: 1/60, playerPosition: .zero, playerVelocityX: 400,
                                    isPlayerDashing: false, cameraLeftX: 0, cameraRightX: 12_000)
                 let routes = builder.chunks.compactMap(\.splitRoute).filter { $0.deck.minX < 12_000 }
@@ -40,6 +40,24 @@ final class SplitRouteTests: XCTestCase {
         print("SPLITS 1200m, min/median/max", totals.min()!, totals.sorted()[totals.count / 2], totals.max()!, counts)
         XCTAssertGreaterThanOrEqual(totals.min()!, 2)
         for kind in SplitRoute.Kind.allCases { XCTAssertGreaterThan(counts[kind, default: 0], 0) }
+    }
+
+    func testOpeningVariesAcrossCitiesAndSeeds() throws {
+        var routes = Set<String>()
+        var layouts = Set<String>()
+        for city in GameCity.allCases {
+            for seed in UInt64(1)...6 {
+                let world = SKNode(), foreground = SKNode()
+                let builder = LevelBuilder(worldLayer: world, foregroundLayer: foreground, theme: GameTheme.day.palette)
+                builder.reset(theme: GameTheme.day.palette, seed: seed,
+                              modifiers: RunModifiers.combine(city: city, theme: .day), mode: .endless)
+                routes.insert(String(describing: try XCTUnwrap(builder.chunks[1].splitRoute?.kind)))
+                layouts.insert(builder.chunks[0].obstacles.map { String(Int($0.rect.minX)) }.joined(separator: ","))
+                withExtendedLifetime((world, foreground)) {}
+            }
+        }
+        XCTAssertEqual(routes.count, 3)
+        XCTAssertGreaterThanOrEqual(layouts.count, 3)
     }
 
     func testPerkPreviewAndExclusiveSettlement() throws {
@@ -70,7 +88,7 @@ final class SplitRouteTests: XCTestCase {
             XCTAssertTrue(step(true, flying: true).isEmpty)
             XCTAssertTrue(step(false).isEmpty)
             if upper {
-                XCTAssertEqual(step(true), [.collectibleCollected(value: 10, at: CGPoint(x: route.deck.midX, y: route.deck.maxY + 9)),
+                XCTAssertEqual(step(true), [.collectibleCollected(value: route.kind == .gallery ? 10 : 14, at: CGPoint(x: route.deck.midX, y: route.deck.maxY + 9)),
                                             .icedCoffeeCollected(percent: 13)])
             } else {
                 XCTAssertEqual(step(false, slide: true), [.paidLeaveCollected(pay: 5)])
@@ -96,10 +114,19 @@ final class SplitRouteTests: XCTestCase {
         }
     }
 
-    private func traverse(_ kind: SplitRoute.Kind, fps: Int, upper: Bool, cruise: Bool = false, slide: Bool = false) {
+    func testOpeningRouteTraversal() {
+        for kind in [SplitRoute.Kind.gallery, .canopy, .vent] {
+            for fps in [30, 60, 120] {
+                traverse(kind, fps: fps, upper: true, opening: true)
+                traverse(kind, fps: fps, upper: false, opening: true)
+            }
+        }
+    }
+
+    private func traverse(_ kind: SplitRoute.Kind, fps: Int, upper: Bool, cruise: Bool = false, slide: Bool = false, opening: Bool = false) {
         let root = SKNode()
-        let floor = CGRect(x: 0, y: 0, width: 864, height: 120)
-        let route = SplitRoute(kind: kind, roof: floor, id: 3, root: root,
+        let floor = CGRect(x: 0, y: 0, width: opening ? 768 : 864, height: 120)
+        let route = SplitRoute(kind: kind, roof: floor, id: opening ? 1 : 3, root: root,
                                modifiers: RunModifiers(city: .beijing, theme: .day))
         let runner = PlayerController(startPosition: CGPoint(x: cruise ? -16000 : 14, y: floor.maxY + 9))
         runner.endlessPacingEnabled = true

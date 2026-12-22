@@ -18,7 +18,7 @@ enum LongSplitRoute {
     }
 
     static func topY(entryTop: CGFloat, step: Int) -> CGFloat {
-        entryTop - (step.isMultiple(of: 2) ? 0 : GameConfig.tileSize)
+        max(38, entryTop - (step.isMultiple(of: 2) ? 0 : GameConfig.tileSize))
     }
 
     /// The gallery starts on the entry roof and leaves 340 points to descend

@@ -909,6 +909,8 @@ public final class LevelBuilder {
 
     private func spawnNextChunk(referenceVelocityX: CGFloat) {
         let tile = GameConfig.tileSize
+        let cityIndex = UInt64(GameCity.allCases.firstIndex(of: modifiers.city) ?? 0)
+        var openingRNG = SeededRNG(seed: currentSeed ^ 0x72A1_9EED ^ (cityIndex &* 0x9E37_79B9) ^ UInt64(curIndex))
         let wallType = rng.int(in: 0..<4)
         let windowType = rng.int(in: 0..<4)
         let prev = chunks.last
@@ -1034,7 +1036,7 @@ public final class LevelBuilder {
                 // The facade is solid up to the skyline. Size its opening from the
                 // takeoff roof too, including hallways drawn from the special pool.
                 topY = min(prev.frame.maxY + tile, max(prev.frame.maxY - tile, topY))
-                let entryClearance = (vx > 480 ? 9 : 7) * tile
+                let entryClearance = (vx > 480 ? 8 : 6) * tile
                 hallHeight = max(hallHeight, prev.frame.maxY + entryClearance - topY)
                 // A deep drop may have produced a gap too wide for the new floor.
                 originX = min(originX, prev.frame.maxX + max(4 * tile, vx * 0.30))
@@ -1083,7 +1085,8 @@ public final class LevelBuilder {
         if generationMode == .endless {
             if seqType == .crane { width = max(width, 448) }
             if seqType == .roof, curIndex == 1 {
-                splitKind = .gallery
+                let openingRoutes: [SplitRoute.Kind] = [.gallery, .canopy, .vent]
+                splitKind = openingRoutes[openingRNG.int(in: 0...(openingRoutes.count - 1))]
             } else if seqType == .roof, curIndex - lastSplitIndex >= 2,
                       let plan = activeEndlessPlan, plan.pattern.actions.count == 1,
                       plan.pattern != .trafficJam, !plan.isTwoBeatFollowUp,
@@ -1093,11 +1096,16 @@ public final class LevelBuilder {
                     upcomingSplits = [.canopy, .vent, .skylight, .wall]
                     if previousSplit != .gallery { upcomingSplits.append(.gallery) }
                 }
-                let candidates = upcomingSplits.indices.filter { upcomingSplits[$0] != previousSplit }
+                var candidates = upcomingSplits.indices.filter { upcomingSplits[$0] != previousSplit }
+                if candidates.isEmpty {
+                    upcomingSplits += [SplitRoute.Kind.gallery, .canopy, .vent, .skylight, .wall]
+                        .filter { $0 != previousSplit && !upcomingSplits.contains($0) }
+                    candidates = upcomingSplits.indices.filter { upcomingSplits[$0] != previousSplit }
+                }
                 let index = candidates[splitRNG.int(in: 0...(candidates.count - 1))]
                 splitKind = upcomingSplits.remove(at: index)
                 width = max(width, 768, ceil((vx * 0.76 + 504) / tile) * tile)
-                if curIndex >= 6, splitRNG.bool(chance: 0.12) {
+                if curIndex >= 6, splitRNG.bool(chance: 0.30) {
                     splitKind = .gallery
                     startsLongSplit = true
                     activeEndlessPlan = nil
@@ -1247,11 +1255,14 @@ public final class LevelBuilder {
         // Obstacles: classic low obstacles + modded overhead slide bars!
         if curIndex == 0 {
             // Launch office corridor: flat runway with 3 well-spaced office items to hop over.
-            let spots: [(CGFloat, Bool)] = [
-                (16 * tile, false),
-                (29 * tile, true),
-                (42 * tile, false)
+            let layouts: [[(CGFloat, Bool)]] = [
+                [(16, false), (29, true), (42, false)],
+                [(14, true), (27, false), (41, true)],
+                [(18, false), (34, true)],
+                [(13, true), (25, false), (39, true)]
             ]
+            let layout = generationMode == .endless ? openingRNG.int(in: 0...(layouts.count - 1)) : 0
+            let spots = layouts[layout].map { ($0.0 * tile, $0.1) }
             for (sx, alt) in spots {
                 let obs = ObstacleNodeBuilder.makeLowObstacle(originX: sx, roofY: topY, useAltSheet: alt)
                 rootNode.addChild(obs.node)
@@ -1328,8 +1339,13 @@ public final class LevelBuilder {
                 }
             }
         } else if seqType == .roof, longSplitRemaining > 0 || startsLongSplit {
-            // The ordinary lower roofs supply the safe jump route. Keep the
-            // span clear so a missed upper entrance remains recoverable.
+            // Optional slowdowns on the first two continuation roofs leave clear
+            // landings and takeoffs, while the elevated route stays unobstructed.
+            if longSplitRemaining == 3 || longSplitRemaining == 2 {
+                let low = ObstacleNodeBuilder.makeLowObstacle(originX: originX + width * 0.5, roofY: topY, useAltSheet: true)
+                rootNode.addChild(low.node)
+                obstacles.append(low)
+            }
         } else if seqType == .roof, generationMode == .endless, let plan = activeEndlessPlan {
             obstacles.append(contentsOf: placeEndlessObstacles(
                 pattern: plan.pattern,

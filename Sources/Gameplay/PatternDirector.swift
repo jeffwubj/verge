@@ -526,7 +526,7 @@ public struct EndlessPatternDirector {
                                     isOpening: isOpening, isTwoBeatFollowUp: false, stepsRemaining: 0)
         }
 
-        let boxDue = distanceMeters - lastBoxMeters >= 82
+        let boxDue = distanceMeters - lastBoxMeters >= 70
         // Keep the first quiet landing, but skip a second rest when a box is overdue.
         if boxDue && phase == .relax { phaseRemaining = 1 }
         advancePhaseIfNeeded()

@@ -19,6 +19,7 @@ final class SplitRouteTests: XCTestCase {
                                    isPlayerDashing: false, cameraLeftX: 0, cameraRightX: 12_000)
                 let routes = builder.chunks.compactMap(\.splitRoute).filter { $0.deck.minX < 12_000 }
                 totals.append(routes.count)
+                XCTAssertGreaterThanOrEqual(routes.count, 2, "\(city) seed \(seed)")
                 for chunk in builder.chunks {
                     guard let route = chunk.splitRoute, route.perks != nil else { continue }
                     let offer = try XCTUnwrap(route.sign.childNode(withName: "leave"))

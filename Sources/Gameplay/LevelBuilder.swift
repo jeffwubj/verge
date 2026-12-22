@@ -929,7 +929,11 @@ public final class LevelBuilder {
                     seqType = special
                     endlessChunkIsSpecial = true
                 } else {
-                    activeEndlessPlan = director.planNext(distanceMeters: meters)
+                    let plan = director.planNext(distanceMeters: meters)
+                    activeEndlessPlan = LongRunEvolution.plan(
+                        from: plan, meters: meters, city: modifiers.city,
+                        weather: theme.weatherKind, seed: currentSeed
+                    )
                 }
                 endlessDirector = director
             }

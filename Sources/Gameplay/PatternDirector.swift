@@ -194,6 +194,20 @@ public enum EndlessPattern: String, CaseIterable, Equatable, Hashable, Sendable 
     case stepDownLanding
     /// Staircase of drop landings (realized across chunks by the builder).
     case stairDrop
+    /// Three-beat second-lap weave: hop, slide, then hop again on one long roof.
+    case longRunWeave
+    /// Rain-front route: slide, hop, then slide through three separated obstacle marks.
+    case rainFront
+    /// Snow drift route: hop, slide, then hop through three separated obstacle marks.
+    case snowDrift
+    /// Neon route: alternate slide and jump through four separated obstacle marks.
+    case neonRelay
+    /// Rare second-lap route: four alternating actions on one continuous roof.
+    case rareRelay
+    /// Rare city route: hop, slide, then a two-hop finish.
+    case rareHopRelay
+    /// Ash/ember updraft route: two hops, a beam, then a final hop.
+    case emberChain
 
     /// Actions the runner must perform, in order.
     public var actions: [RouteAction] {
@@ -210,6 +224,11 @@ public enum EndlessPattern: String, CaseIterable, Equatable, Hashable, Sendable 
         // A stair step is one readable drop; the jump happens at the gap like any roof.
         case .stairDrop: return []
         case .lowHallway: return [.slide, .jump]
+        case .longRunWeave, .snowDrift: return [.jump, .slide, .jump]
+        case .rainFront: return [.slide, .jump, .slide]
+        case .neonRelay, .rareRelay: return [.slide, .jump, .slide, .jump]
+        case .rareHopRelay: return [.jump, .slide, .jump, .jump]
+        case .emberChain: return [.jump, .jump, .slide, .jump]
         }
     }
 
@@ -219,6 +238,8 @@ public enum EndlessPattern: String, CaseIterable, Equatable, Hashable, Sendable 
         case .openRun, .longRecovery, .shortRoofClean, .stepDownLanding: return 0
         case .stepUpReward, .singleHop, .singleBeam, .shortRoofHop, .shortRoofBeam, .trafficJam: return 1
         case .doubleHop, .tripleHop, .slideHop, .hopSlide, .doubleBeam, .hutongHops, .lowHallway, .stairDrop: return 2
+        case .longRunWeave, .rainFront, .snowDrift: return 3
+        case .neonRelay, .rareRelay, .rareHopRelay, .emberChain: return 4
         }
     }
 

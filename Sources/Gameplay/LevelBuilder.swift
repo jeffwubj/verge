@@ -77,8 +77,15 @@ public final class LevelBuilder {
     private var upcomingSplits: [SplitRoute.Kind] = []
     private var splitRNG = SeededRNG(seed: 1)
     private var previousSplit: SplitRoute.Kind?
+    var longSplitRoute: SplitRoute?
+    var longSplitRemaining = 0
+    var longSplitEntryTop: CGFloat = 0
 
     func splitRoute(nearX x: CGFloat) -> SplitRoute? {
+        for chunk in chunks {
+            if let route = chunk.splitRoute, route.deck.width > 1_000,
+               LongSplitRoute.reservedRange(route: route).contains(x) { return route }
+        }
         for chunk in chunks where chunk.frame.minX <= x && x <= chunk.frame.maxX {
             if let route = chunk.splitRoute, route.isOpen { return route }
         }
@@ -204,6 +211,8 @@ public final class LevelBuilder {
         upcomingSplits.removeAll()
         splitRNG = SeededRNG(seed: seed ^ 0x57A4_5EED)
         previousSplit = nil
+        longSplitRoute = nil
+        longSplitRemaining = 0
         curIndex = 0
         nextIndex = rng.int(in: 2...4)
         nextTypeIndex = pickWeightedSetPieceIndex()
@@ -654,10 +663,15 @@ public final class LevelBuilder {
         // Recycle chunks strictly behind camera left edge.
         let cullX = cameraLeftX - Self.recycleBehindMargin
         while let first = chunks.first, first.frame.maxX < cullX {
+            // The long gallery visuals belong to their entry chunk. Retain it
+            // until both routes have passed the common landing roof.
+            if let route = first.splitRoute, route.deck.width > 1_000,
+               first.frame.minX <= route.entry.minX, route.deck.maxX >= cullX { break }
             removeChunkNodes(first)
             endlessPlanRecords.removeValue(forKey: first.index)
             chunks.removeFirst()
         }
+        if let route = longSplitRoute, route.deck.maxX < cullX { longSplitRoute = nil }
 
         // Spawn ahead so wide landscape phones never see pop-in.
         let targetRightX = cameraRightX + Self.spawnAheadMargin
@@ -904,7 +918,10 @@ public final class LevelBuilder {
         endlessFallbackReason = nil
         endlessChunkIsSpecial = false
         if generationMode == .endless {
-            if curIndex >= 2, var director = endlessDirector {
+            if longSplitRemaining > 0 {
+                seqType = .roof
+                endlessChunkIsSpecial = true
+            } else if curIndex >= 2, var director = endlessDirector {
                 let meters = max(0, Int(((prev?.frame.maxX ?? 0) / 10.0).rounded()))
                 if !director.needsTraffic(at: meters), let special = director.nextSpecial(weights: modifiers.weights) {
                     seqType = special
@@ -1022,6 +1039,14 @@ public final class LevelBuilder {
                 // A deep drop may have produced a gap too wide for the new floor.
                 originX = min(originX, prev.frame.maxX + max(4 * tile, vx * 0.30))
             }
+            if longSplitRemaining > 0 {
+                let step = LongSplitRoute.followingRoofs - longSplitRemaining + 1
+                seqType = .roof
+                topY = LongSplitRoute.topY(entryTop: longSplitEntryTop, step: step)
+                originX = prev.frame.maxX + LongSplitRoute.gap
+                width = LongSplitRoute.roofWidth
+                activeEndlessPlan = nil
+            }
         }
 
         if seqType == .leg, generationMode == .endless, stampInkEnabled {
@@ -1029,7 +1054,7 @@ public final class LevelBuilder {
             width = max(width, 672, ceil(vx * 1.16 / tile) * tile)
         }
 
-        if originX >= nextBossWorldX {
+        if originX >= nextBossWorldX && longSplitRemaining == 0 {
             seqType = .boss
             width = max(width, 900)
             nextBossWorldX = originX + 14_000
@@ -1054,6 +1079,7 @@ public final class LevelBuilder {
         }
 
         var splitKind: SplitRoute.Kind?
+        var startsLongSplit = false
         if generationMode == .endless {
             if seqType == .crane { width = max(width, 448) }
             if seqType == .roof, curIndex == 1 {
@@ -1071,6 +1097,12 @@ public final class LevelBuilder {
                 let index = candidates[splitRNG.int(in: 0...(candidates.count - 1))]
                 splitKind = upcomingSplits.remove(at: index)
                 width = max(width, 768, ceil((vx * 0.76 + 504) / tile) * tile)
+                if curIndex >= 6, splitRNG.bool(chance: 0.12) {
+                    splitKind = .gallery
+                    startsLongSplit = true
+                    activeEndlessPlan = nil
+                    endlessChunkIsSpecial = true
+                }
             }
         }
         let bottomY = min(Self.buildingFloorBottomY, topY - 360)
@@ -1145,7 +1177,7 @@ public final class LevelBuilder {
             hallwayCeilingY = hallRes.ceilingRect.minY
 
         case .roof, .collapse, .bomb, .leg, .boss:
-            let style = chosenVisualStyle(
+            let style: ChunkVisualStyle = (longSplitRemaining > 0 || startsLongSplit) ? .cityAccent : chosenVisualStyle(
                 for: seqType,
                 district: currentDistrict,
                 chunkIndex: curIndex
@@ -1295,6 +1327,9 @@ public final class LevelBuilder {
                     }
                 }
             }
+        } else if seqType == .roof, longSplitRemaining > 0 || startsLongSplit {
+            // The ordinary lower roofs supply the safe jump route. Keep the
+            // span clear so a missed upper entrance remains recoverable.
         } else if seqType == .roof, generationMode == .endless, let plan = activeEndlessPlan {
             obstacles.append(contentsOf: placeEndlessObstacles(
                 pattern: plan.pattern,
@@ -1343,7 +1378,7 @@ public final class LevelBuilder {
         }
 
         // First-pass collectibles only appear on ordinary roofs and hallways.
-        if (seqType == .roof || seqType == .hallway) && !isTrafficChunk && splitKind == nil {
+        if (seqType == .roof || seqType == .hallway) && !isTrafficChunk && splitKind == nil && longSplitRemaining == 0 {
             let seed = currentSeed &+ UInt64(curIndex &* 7919)
             let obstacleRects = obstacles.map(\.rect)
             let rewardY = activeEndlessPlan?.pattern == .stepUpReward ? topY + Self.endlessStepHeight : topY
@@ -1406,14 +1441,28 @@ public final class LevelBuilder {
 
         if let kind = splitKind, !isTrafficChunk {
             let route = SplitRoute(kind: kind, roof: chunkFrame, id: curIndex, root: rootNode,
-                                   modifiers: modifiers, obstacles: obstacles.map(\.rect))
+                                   modifiers: modifiers, obstacles: obstacles.map(\.rect),
+                                   extendedEndX: startsLongSplit ? LongSplitRoute.endX(after: chunkFrame) : nil)
             chunk.splitRoute = route
             CityInterior.install(on: route, city: modifiers.city, district: currentDistrict, theme: theme)
             lastSplitIndex = curIndex
             previousSplit = kind
+            if startsLongSplit {
+                longSplitRoute = route
+                longSplitRemaining = LongSplitRoute.followingRoofs
+                longSplitEntryTop = topY
+            }
         } else if let route = legState?.ink?.route {
             chunk.splitRoute = route
             lastSplitIndex = curIndex
+        }
+        if longSplitRemaining > 0, splitKind == nil, let route = longSplitRoute {
+            chunk.splitRoute = route
+            if longSplitRemaining == 1 {
+                LongSplitRoute.addMergePaint(to: rootNode, roofY: topY,
+                                             x: route.deck.maxX - 55, city: modifiers.city)
+            }
+            longSplitRemaining -= 1
         }
         chunks.append(chunk)
         if generationMode == .endless, curIndex >= 2 {

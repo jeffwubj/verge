@@ -11,11 +11,96 @@ final class LongRunEvolutionTests: XCTestCase {
         XCTAssertEqual(LongRunEvolution.plan(from: base, meters: 1_599, city: .tokyo, weather: .rain, seed: 7), base)
         for city in GameCity.allCases {
             let first = LongRunEvolution.plan(from: base, meters: 1_600, city: city, weather: .ash, seed: 12)
-            XCTAssertNotEqual(first.pattern, base.pattern, "\(city) should shift to its preferred second-lap route after 1600m")
-            let weather = LongRunEvolution.plan(from: base, meters: 2_400, city: city, weather: .rain, seed: 12)
-            XCTAssertGreaterThanOrEqual(weather.pattern.intensity, 1)
-            XCTAssertEqual(weather, LongRunEvolution.plan(from: base, meters: 2_400, city: city, weather: .rain, seed: 12))
+            XCTAssertTrue([EndlessPattern.longRunWeave, .snowDrift, .rainFront, .neonRelay].contains(first.pattern))
+            XCTAssertGreaterThanOrEqual(first.pattern.actions.count, 3, "1600m route must add a new compound action sequence")
+            let rain = LongRunEvolution.plan(from: base, meters: 2_400, city: city, weather: .rain, seed: 12)
+            let snow = LongRunEvolution.plan(from: base, meters: 2_400, city: city, weather: .snow, seed: 12)
+            XCTAssertEqual(rain.pattern, .rainFront)
+            XCTAssertEqual(snow.pattern, .snowDrift)
+            XCTAssertNotEqual(rain.pattern.actions, snow.pattern.actions)
+            XCTAssertEqual(LongRunEvolution.plan(from: base, meters: 2_400, city: city, weather: .rain, seed: 12), rain)
         }
+    }
+
+    func testSecondLapNewPatternsPassWithPlayerController() throws {
+        let weatherRuns: [(GameTheme, EndlessPattern)] = [
+            (.day, .longRunWeave), (.rain, .rainFront), (.snow, .snowDrift), (.night, .neonRelay)
+        ]
+        let targets: Set<EndlessPattern> = [.longRunWeave, .rainFront, .snowDrift, .neonRelay, .rareRelay, .rareHopRelay]
+        var passed = Set<EndlessPattern>()
+        for (theme, _) in weatherRuns {
+            for seed: UInt64 in 1...12 {
+                let world = SKNode(), foreground = SKNode()
+                let city = GameCity.tokyo
+                let mods = RunModifiers.combine(city: city, theme: theme)
+                let builder = LevelBuilder(worldLayer: world, foregroundLayer: foreground, theme: theme.palette)
+                builder.reset(theme: theme.palette, seed: seed, modifiers: mods, mode: .endless)
+                _ = builder.update(dt: 1.0 / 60, playerPosition: .zero, playerVelocityX: 300, isPlayerDashing: false,
+                                   cameraLeftX: 0, cameraRightX: 42_000)
+                for chunk in builder.chunks where !passed.contains(builder.endlessPlanRecords[chunk.index]?.planned ?? .openRun) {
+                    guard let record = builder.endlessPlanRecords[chunk.index], targets.contains(record.planned ?? .openRun),
+                          record.distanceMeters >= 1_600, record.fallbackReason == nil,
+                          let previous = builder.chunks.first(where: { $0.index == chunk.index - 1 }),
+                          [.roof, .hallway].contains(previous.type), [.roof, .hallway].contains(chunk.type),
+                          !chunk.obstacles.isEmpty else { continue }
+                    XCTAssertEqual(chunk.obstacles.count, record.planned?.actions.count, "\(record.planned!) must build every required action")
+                    if traverse(previous, chunk, mods, 300) { passed.insert(record.planned!) }
+                }
+                withExtendedLifetime((world, foreground)) {}
+                if passed == targets { break }
+            }
+            if passed == targets { break }
+        }
+        XCTAssertEqual(passed, targets, "Every new sequence, including the rare relay, must pass with ordinary jump/slide input")
+    }
+
+    private func traverse(_ previous: SequenceChunk, _ chunk: SequenceChunk, _ mods: RunModifiers, _ speed: CGFloat) -> Bool {
+        let player = PlayerController()
+        player.modifiers = mods
+        player.reset(at: CGPoint(x: 0, y: previous.frame.maxY + GameConfig.playerHeight / 2))
+        let floor = [CGRect(x: -50, y: -500, width: 500_000, height: previous.frame.maxY + 500)]
+        for _ in 0..<4_000 {
+            if player.velocity.x >= speed { break }
+            let boost = player.isOnFloor && speed - player.velocity.x > 30
+            _ = player.advance(dt: 0.05, input: PlayerInput(jumpJustPressed: boost), solidRects: floor, isNearTakeoffEdge: boost)
+        }
+        guard abs(player.velocity.x - speed) < 1 else { return false }
+        player.endlessPacingEnabled = true
+        let offset = player.position.x - previous.frame.minX
+        let solids = (previous.solidRects + chunk.solidRects).map { $0.offsetBy(dx: offset, dy: 0) }
+        var actions: [(x: CGFloat, hold: Int?, release: CGFloat)] = [(previous.frame.maxX - 120, 6, -.infinity)]
+        for obstacle in chunk.obstacles.sorted(by: { $0.rect.minX < $1.rect.minX }) {
+            let lead = speed * (obstacle.kind == .low ? 0.21 : 0.08)
+            actions.append((obstacle.rect.minX - 8 - lead, obstacle.kind == .low ? 0 : nil,
+                            obstacle.kind == .overhead ? obstacle.rect.maxX + 8 : -.infinity))
+        }
+        var slideUntil: CGFloat = -.infinity
+        var jumpFrames = 0
+        for _ in 0..<500 {
+            let x = player.position.x - offset
+            var input = PlayerInput()
+            if let action = actions.first, x >= action.x, player.isOnFloor {
+                actions.removeFirst()
+                if let frames = action.hold {
+                    input.jumpJustPressed = true
+                    jumpFrames = frames
+                } else {
+                    input.slideJustPressed = true
+                    slideUntil = action.release
+                }
+            }
+            input.slideHeld = x < slideUntil
+            input.jumpHeld = jumpFrames > 0
+            jumpFrames -= 1
+            let events = player.advance(dt: 1.0 / 60, input: input, solidRects: solids, isNearTakeoffEdge: false)
+            if player.isDead || events.contains(.shieldSaved) || player.doubleJumpCounter > 0 { return false }
+            let box = player.hitbox.offsetBy(dx: -offset, dy: 0)
+            if chunk.obstacles.contains(where: { box.intersects($0.rect) }) { return false }
+            if box.midX >= chunk.frame.maxX - 40 {
+                return actions.isEmpty && abs(box.minY - chunk.frame.maxY) < 5 && !player.isDead
+            }
+        }
+        return false
     }
 
     func testActualGeneratedSecondLapHasCityAndWeatherRoutes() {

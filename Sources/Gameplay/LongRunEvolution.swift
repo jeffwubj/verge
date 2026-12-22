@@ -1,6 +1,6 @@
 import Foundation
 
-/// Adds second-lap route vocabulary to endless runs without changing the legacy or daily path.
+/// Adds new second-lap obstacle sequences to endless runs without changing the legacy or daily path.
 enum LongRunEvolution {
     static func plan(from base: EndlessRoutePlan, meters: Int, city: GameCity,
                      weather: WeatherKind, seed: UInt64) -> EndlessRoutePlan {
@@ -10,37 +10,25 @@ enum LongRunEvolution {
         let pattern: EndlessPattern
 
         if meters >= 3_200, roll % 4 == 0 {
-            // Rare, city-coded multi-action phrases rotate once a district has been repeated.
-            let rare: [GameCity: [EndlessPattern]] = [
-                .newYork: [.doubleHop, .hopSlide], .losAngeles: [.slideHop, .tripleHop],
-                .sanFrancisco: [.stepDownLanding, .shortRoofHop], .tokyo: [.doubleBeam, .slideHop],
-                .london: [.lowHallway, .hopSlide], .barcelona: [.shortRoofHop, .shortRoofBeam],
-                .beijing: [.hutongHops, .slideHop], .shanghai: [.lowHallway, .hopSlide],
-                .bangkok: [.doubleBeam, .hopSlide]
-            ]
-            pattern = rare[city, default: [.doubleHop, .slideHop]][Int(roll >> 8) % 2]
+            // Rotate two distinct four-action phrases at low frequency after the first repeat.
+            pattern = roll & 0x100 == 0 ? .rareRelay : .rareHopRelay
         } else if meters >= 2_400 {
-            // Weather changes the action sequence, so rain/snow/neon affect route reading and input.
-            let choices: [EndlessPattern]
+            // Each weather front has its own obstacle order and consequently different input timing.
             switch weather {
-            case .rain: choices = city == .tokyo || city == .bangkok ? [.doubleBeam, .slideHop] : [.slideHop, .hopSlide]
-            case .snow: choices = [.singleHop, .doubleHop, .shortRoofHop]
-            case .neon: choices = [.hopSlide, .doubleBeam, .slideHop]
-            case .embers: choices = [.doubleHop, .tripleHop, .slideHop]
-            case .ash: choices = [.hopSlide, .singleBeam, .doubleHop]
+            case .rain: pattern = .rainFront
+            case .snow: pattern = .snowDrift
+            case .neon: pattern = .neonRelay
+            case .embers: pattern = .emberChain
+            case .ash: pattern = .longRunWeave
             }
-            pattern = choices[Int(roll % UInt64(choices.count))]
         } else {
-            // First second-lap composites follow each city's established movement preference.
-            let choices: [GameCity: [EndlessPattern]] = [
-                .newYork: [.doubleHop, .hopSlide], .losAngeles: [.slideHop, .doubleHop],
-                .sanFrancisco: [.stepDownLanding, .shortRoofHop], .tokyo: [.doubleBeam, .hopSlide],
-                .london: [.lowHallway, .slideHop], .barcelona: [.shortRoofHop, .shortRoofBeam],
-                .beijing: [.hutongHops, .doubleHop], .shanghai: [.lowHallway, .hopSlide],
-                .bangkok: [.doubleBeam, .slideHop]
+            // City preference changes the second-lap compound sequence while keeping the same safe vocabulary.
+            let preferences: [GameCity: EndlessPattern] = [
+                .newYork: .longRunWeave, .losAngeles: .snowDrift, .sanFrancisco: .longRunWeave,
+                .tokyo: .neonRelay, .london: .rainFront, .barcelona: .snowDrift,
+                .beijing: .longRunWeave, .shanghai: .rainFront, .bangkok: .neonRelay
             ]
-            let preferred = choices[city, default: [.doubleHop, .slideHop]]
-            pattern = preferred[Int(roll % UInt64(preferred.count))]
+            pattern = preferences[city, default: .longRunWeave]
         }
 
         return EndlessRoutePlan(pattern: pattern, phase: base.phase, districtIndex: base.districtIndex,

@@ -97,7 +97,8 @@ extension LevelBuilder {
             default:
                 // Wide combination roofs need room for entry, spacing and exit at this speed.
                 nextWidth = max(width, requiredWidth(for: plan.pattern, vx: vx))
-                nextWidth = min(nextWidth, 52 * tile)
+                let widthCap = plan.pattern.actions.count >= 3 ? 68 * tile : 52 * tile
+                nextWidth = min(nextWidth, widthCap)
                 nextTop = clampEndlessTop(prev.frame.maxY + CGFloat(rng.int(in: -2...2)) * tile, hallway: false, hallHeight: 0)
                 if nextWidth < requiredWidth(for: plan.pattern, vx: vx) { reason = .tooNarrow }
             }
@@ -173,6 +174,8 @@ extension LevelBuilder {
         switch pattern {
         case .hutongHops: spacing = max(Self.endlessTightSpacing, vx * 0.46)
         case .doubleBeam: spacing = max(Self.endlessActionSpacing, vx * 0.26)
+        case .longRunWeave, .rainFront, .snowDrift, .neonRelay, .rareRelay, .rareHopRelay, .emberChain:
+            spacing = max(180, vx * 0.60)
         default: spacing = max(Self.endlessActionSpacing, vx * 0.50)
         }
         return entry + exit + CGFloat(actions - 1) * spacing + 48

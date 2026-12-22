@@ -1,11 +1,12 @@
 import SpriteKit
 
-/// A once-per-run, two-stop workplace story. Each first stop commits a branch;
-/// the second stop is placed only after that choice, so the consequence is visible and playable.
+/// A short sequence of two-stop workplace stories. Each first stop commits a gesture branch;
+/// the second stop requires a story-specific action after the cooldown.
 @MainActor
 final class WorkdayStory {
     enum Story: String, CaseIterable { case recoverFile, coverClockIn, catchLastTrain }
     enum Branch: Equatable { case careful, fast }
+    enum Action: Equatable { case jump, slide, dash }
     enum Result: Equatable { case branchChosen(Branch), paid(Int), missed }
 
     private(set) var story: Story?
@@ -50,7 +51,8 @@ final class WorkdayStory {
     }
 
     func plan(chunks: [SequenceChunk], edge: CGFloat, playerX: CGFloat, nextBossX: CGFloat,
-              city: GameCity, reserved: Set<Int>) {
+              city: GameCity, reserved: Set<Int>, mode: RunMode = .endless) {
+        guard !mode.isDaily else { clear(); return }
         if settled {
             guard generatedCount < Self.maximumStoriesPerRun, edge >= nextStartX else { return }
             settled = false
@@ -90,34 +92,56 @@ final class WorkdayStory {
         }
     }
 
-    func advance(previous: CGRect, player: CGRect, grounded: Bool, sliding: Bool, dashing: Bool) -> Result? {
+    func advance(previous: CGRect, player: CGRect, grounded: Bool, input: PlayerInput) -> Result? {
         guard !settled else { return nil }
         if let first, branch == nil {
             let point = first.position
-            guard player.maxX >= point.x - 40, previous.minX <= point.x + 40 else {
-                if player.minX > point.x + 50 {
-                    settled = true; nextStartX = player.maxX + Self.cooldown
-                    clear(); return .missed
-                }
-                return nil
+            if player.minX > point.x + 50 {
+                settled = true; nextStartX = player.maxX + Self.cooldown
+                clear(); return .missed
             }
-            let choice: Branch = (sliding || dashing) ? .fast : .careful
+            guard grounded, player.maxX >= point.x - 40, previous.minX <= point.x + 40 else { return nil }
+            let choice: Branch?
+            if input.jumpJustPressed { choice = .careful }
+            else if input.dashJustPressed { choice = .fast }
+            else { choice = nil }
+            guard let choice else { return nil }
             if let story { defaults.set(story.rawValue, forKey: "verge.endless.lastWorkdayStory") }
             branch = choice
             first.removeFromParent(); self.first = nil
             return .branchChosen(choice)
         }
-        if let followup, let branch {
+        if let followup, let story, let branch {
             let point = followup.position
             let target = CGRect(x: point.x - 38, y: point.y + 1, width: 76, height: 24)
-            if PickupContact.intersects(target, from: previous, to: player), grounded {
-                let pay = Self.reward(story: story!, branch: branch)
+            if PickupContact.intersects(target, from: previous, to: player),
+               inputMatches(Self.requiredAction(story: story, branch: branch), input: input) {
+                let pay = Self.reward(story: story, branch: branch)
                 settled = true; nextStartX = player.maxX + Self.cooldown
                 clear(); return .paid(pay)
             }
-            if player.minX > target.maxX { settled = true; clear(); return .missed }
+            if player.minX > target.maxX {
+                settled = true; nextStartX = player.maxX + Self.cooldown
+                clear(); return .missed
+            }
         }
         return nil
+    }
+
+    static func requiredAction(story: Story, branch: Branch) -> Action {
+        switch (story, branch) {
+        case (.recoverFile, .careful), (.catchLastTrain, .careful): return .jump
+        case (.recoverFile, .fast), (.coverClockIn, .careful): return .slide
+        case (.coverClockIn, .fast), (.catchLastTrain, .fast): return .dash
+        }
+    }
+
+    private func inputMatches(_ action: Action, input: PlayerInput) -> Bool {
+        switch action {
+        case .jump: return input.jumpJustPressed
+        case .slide: return input.slideJustPressed
+        case .dash: return input.dashJustPressed
+        }
     }
 
     private static func safeMarkerX(in chunk: SequenceChunk, margin: CGFloat) -> CGFloat? {
@@ -160,8 +184,21 @@ final class WorkdayStory {
         case .coverClockIn: icon = .meeting
         case .catchLastTrain: icon = .leave
         }
-        icon.place(in: root, x: 0, y: branch == nil ? 45 : 30)
-        RooftopIcon.arrow.place(in: root, x: 0, y: branch == nil ? 25 : 14, angle: -.pi / 2)
+        icon.place(in: root, x: 0, y: branch == nil ? 45 : 34)
+        if let branch {
+            let action = Self.requiredAction(story: story, branch: branch)
+            let angle: CGFloat = action == .jump ? .pi / 2 : (action == .slide ? -.pi / 2 : 0)
+            RooftopIcon.arrow.place(in: root, x: 0, y: 15, angle: angle)
+            for step in 0..<4 {
+                let height: CGFloat = action == .jump ? CGFloat(4 + step * 3) : (action == .slide ? 4 : 7)
+                let pixel = SKSpriteNode(color: color, size: CGSize(width: 8, height: height))
+                pixel.position = CGPoint(x: CGFloat(step - 2) * 12, y: -4 + (action == .jump ? CGFloat(step) * 4 : 0))
+                root.addChild(pixel)
+            }
+        } else {
+            RooftopIcon.arrow.place(in: root, x: -23, y: 22, angle: .pi / 2)
+            RooftopIcon.arrow.place(in: root, x: 23, y: 22)
+        }
         let bar = SKSpriteNode(color: color, size: CGSize(width: branch == nil ? 88 : 64, height: 4))
         root.addChild(bar)
         return root

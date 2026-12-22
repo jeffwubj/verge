@@ -4,6 +4,22 @@ import XCTest
 
 @MainActor
 final class WorkdayStoryTests: XCTestCase {
+    private func course(_ xPositions: [CGFloat] = [500, 4_000, 7_000]) -> [SequenceChunk] {
+        xPositions.enumerated().map { index, x in
+            let roof = CGRect(x: x, y: 0, width: 420, height: 140)
+            return SequenceChunk(type: .roof, index: index + 1, frame: roof, rootNode: SKNode(),
+                                 solidRects: [roof], takeoffEdge: TakeoffEdge(x: roof.maxX, y: roof.maxY))
+        }
+    }
+
+    private static func input(for action: WorkdayStory.Action) -> PlayerInput {
+        switch action {
+        case .jump: return PlayerInput(jumpHeld: true, jumpJustPressed: true)
+        case .slide: return PlayerInput(slideHeld: true, slideJustPressed: true)
+        case .dash: return PlayerInput(dashJustPressed: true)
+        }
+    }
+
     func testCityPreferencesAndDistributionCoverEveryStory() {
         XCTAssertEqual(WorkdayStory.preferredStory(city: .newYork), .catchLastTrain)
         XCTAssertEqual(WorkdayStory.preferredStory(city: .losAngeles), .coverClockIn)
@@ -15,16 +31,112 @@ final class WorkdayStoryTests: XCTestCase {
         }
     }
 
-    func testChoiceChangesRewardAndOneShotSettlement() {
-        XCTAssertNotEqual(WorkdayStory.reward(story: .recoverFile, branch: .careful),
-                          WorkdayStory.reward(story: .recoverFile, branch: .fast))
-        XCTAssertNotEqual(WorkdayStory.reward(story: .coverClockIn, branch: .careful),
-                          WorkdayStory.reward(story: .coverClockIn, branch: .fast))
-        XCTAssertNotEqual(WorkdayStory.reward(story: .catchLastTrain, branch: .careful),
-                          WorkdayStory.reward(story: .catchLastTrain, branch: .fast))
+    func testEveryStoryAndBranchUsesItsOwnFollowupAction() {
+        XCTAssertEqual(WorkdayStory.requiredAction(story: .recoverFile, branch: .careful), .jump)
+        XCTAssertEqual(WorkdayStory.requiredAction(story: .recoverFile, branch: .fast), .slide)
+        XCTAssertEqual(WorkdayStory.requiredAction(story: .coverClockIn, branch: .careful), .slide)
+        XCTAssertEqual(WorkdayStory.requiredAction(story: .coverClockIn, branch: .fast), .dash)
+        XCTAssertEqual(WorkdayStory.requiredAction(story: .catchLastTrain, branch: .careful), .jump)
+        XCTAssertEqual(WorkdayStory.requiredAction(story: .catchLastTrain, branch: .fast), .dash)
+        for story in WorkdayStory.Story.allCases {
+            XCTAssertNotEqual(WorkdayStory.reward(story: story, branch: .careful),
+                              WorkdayStory.reward(story: story, branch: .fast))
+        }
     }
 
-    func testNineCitiesGenerateStoryOnActualEndlessRoofs() throws {
+    func testActualPlayerJumpChoosesOnlyWhenGrounded() throws {
+        let chunks = course()
+        let story = WorkdayStory()
+        story.plan(chunks: chunks, edge: 200, playerX: 0, nextBossX: .infinity,
+                   city: .sanFrancisco, reserved: [])
+        let marker = try XCTUnwrap(story.first)
+        let floor = CGRect(x: 0, y: marker.position.y - 100, width: 5_000, height: 100)
+        let runner = PlayerController(startPosition: CGPoint(x: marker.position.x - 12,
+                                                             y: marker.position.y + GameConfig.playerHeight / 2))
+        _ = runner.advance(dt: 1.0 / 60, input: PlayerInput(), solidRects: [floor], isNearTakeoffEdge: false)
+        let previous = runner.hitbox
+        let wasGrounded = runner.isOnFloor
+        XCTAssertTrue(wasGrounded, "Runner must be grounded before the cue input")
+        let jump = PlayerInput(jumpHeld: true, jumpJustPressed: true)
+        _ = runner.advance(dt: 1.0 / 60, input: jump, solidRects: [floor], isNearTakeoffEdge: false)
+        XCTAssertFalse(runner.isOnFloor, "Controller should have consumed the real jump input")
+        XCTAssertEqual(story.advance(previous: previous, player: runner.hitbox, grounded: wasGrounded, input: jump),
+                       .branchChosen(.careful))
+
+        let airborne = WorkdayStory()
+        airborne.plan(chunks: chunks, edge: 200, playerX: 0, nextBossX: .infinity,
+                      city: .sanFrancisco, reserved: [])
+        let airborneMarker = try XCTUnwrap(airborne.first)
+        XCTAssertNil(airborne.advance(
+            previous: CGRect(x: airborneMarker.position.x - 45, y: 20, width: 30, height: 30),
+            player: CGRect(x: airborneMarker.position.x - 20, y: 30, width: 30, height: 30),
+            grounded: false, input: PlayerInput(jumpHeld: true, jumpJustPressed: true)
+        ))
+        XCTAssertNil(airborne.branch)
+    }
+
+    func testActualPlayerPassingWithoutChoiceMissesAndStartsCooldown() throws {
+        let chunks = course()
+        let story = WorkdayStory()
+        story.plan(chunks: chunks, edge: 200, playerX: 0, nextBossX: .infinity,
+                   city: .sanFrancisco, reserved: [])
+        let marker = try XCTUnwrap(story.first)
+        let floor = CGRect(x: 0, y: marker.position.y - 100, width: 10_000, height: 100)
+        let runner = PlayerController(startPosition: CGPoint(x: marker.position.x - 100,
+                                                             y: marker.position.y + GameConfig.playerHeight / 2))
+        var outcome: WorkdayStory.Result?
+        for _ in 0..<80 where outcome == nil {
+            let previous = runner.hitbox
+            let grounded = runner.isOnFloor
+            _ = runner.advance(dt: 1.0 / 60, input: PlayerInput(), solidRects: [floor], isNearTakeoffEdge: false)
+            outcome = story.advance(previous: previous, player: runner.hitbox, grounded: grounded, input: PlayerInput())
+        }
+        XCTAssertEqual(outcome, .missed)
+        story.plan(chunks: chunks, edge: marker.position.x + 100, playerX: runner.position.x,
+                   nextBossX: .infinity, city: .sanFrancisco, reserved: [])
+        XCTAssertNil(story.first, "A missed cue must respect its cooldown")
+    }
+
+    func testMissedFollowupWaitsForCooldownBeforeNextStory() throws {
+        let chunks = course()
+        let story = WorkdayStory()
+        story.plan(chunks: chunks, edge: 200, playerX: 0, nextBossX: .infinity,
+                   city: .sanFrancisco, reserved: [])
+        let first = try XCTUnwrap(story.first)
+        XCTAssertEqual(story.advance(previous: CGRect(x: first.position.x - 30, y: 2, width: 30, height: 30),
+                                     player: CGRect(x: first.position.x - 10, y: 2, width: 30, height: 30),
+                                     grounded: true, input: PlayerInput(jumpJustPressed: true)),
+                       .branchChosen(.careful))
+        story.plan(chunks: chunks, edge: 200, playerX: first.position.x, nextBossX: .infinity,
+                   city: .sanFrancisco, reserved: [])
+        let followup = try XCTUnwrap(story.followup)
+        let target = followup.position
+        XCTAssertEqual(story.advance(previous: CGRect(x: target.x + 40, y: 2, width: 30, height: 30),
+                                     player: CGRect(x: target.x + 60, y: 2, width: 30, height: 30),
+                                     grounded: true, input: PlayerInput()), .missed)
+        story.plan(chunks: chunks, edge: target.x + 100, playerX: target.x + 100,
+                   nextBossX: .infinity, city: .sanFrancisco, reserved: [])
+        XCTAssertNil(story.first)
+        story.plan(chunks: chunks, edge: target.x + 2_800, playerX: target.x + 2_800,
+                   nextBossX: .infinity, city: .sanFrancisco, reserved: [])
+        XCTAssertNotNil(story.first)
+    }
+
+    func testDailyIsolationAndMutualExclusionWithReservedRoof() {
+        let chunks = course()
+        let daily = WorkdayStory()
+        daily.plan(chunks: chunks, edge: 200, playerX: 0, nextBossX: .infinity,
+                   city: .tokyo, reserved: [], mode: .daily(dateKey: "2026-12-22"))
+        XCTAssertNil(daily.first)
+
+        let exclusive = WorkdayStory()
+        exclusive.plan(chunks: chunks, edge: 200, playerX: 0, nextBossX: .infinity,
+                       city: .tokyo, reserved: [1])
+        XCTAssertNotEqual(exclusive.reservedIndex, 1)
+        XCTAssertEqual(exclusive.reservedIndex, 2)
+    }
+
+    func testNineCitiesGenerateAndCompleteRealTwoStageStories() throws {
         for city in GameCity.allCases {
             let world = SKNode()
             let foreground = SKNode()
@@ -42,12 +154,11 @@ final class WorkdayStoryTests: XCTestCase {
             }
             let first = try XCTUnwrap(story.first, "No story roof for \(city)")
             XCTAssertEqual(story.generatedCount, 1)
-            XCTAssertNotNil(story.story)
             let firstPoint = first.position
             let firstResult = story.advance(
                 previous: CGRect(x: firstPoint.x - 70, y: firstPoint.y + 2, width: 30, height: 30),
                 player: CGRect(x: firstPoint.x - 20, y: firstPoint.y + 2, width: 30, height: 30),
-                grounded: true, sliding: false, dashing: false
+                grounded: true, input: PlayerInput(jumpJustPressed: true)
             )
             XCTAssertEqual(firstResult, .branchChosen(.careful), "No first-stage choice for \(city)")
             for right in stride(from: firstPoint.x + 100, through: firstPoint.x + 7_000, by: 100) where story.followup == nil {
@@ -59,10 +170,11 @@ final class WorkdayStoryTests: XCTestCase {
             }
             let followup = try XCTUnwrap(story.followup, "No playable follow-up roof for \(city)")
             let target = followup.position
+            let action = WorkdayStory.requiredAction(story: try XCTUnwrap(story.story), branch: .careful)
             let payout = story.advance(
                 previous: CGRect(x: target.x - 70, y: target.y + 2, width: 30, height: 30),
                 player: CGRect(x: target.x - 20, y: target.y + 2, width: 30, height: 30),
-                grounded: true, sliding: false, dashing: false
+                grounded: true, input: Self.input(for: action)
             )
             guard case .paid = payout else { return XCTFail("No payout on generated follow-up for \(city)") }
             XCTAssertTrue(story.settled)
@@ -77,31 +189,5 @@ final class WorkdayStoryTests: XCTestCase {
             XCTAssertEqual(story.generatedCount, 2)
             story.clear()
         }
-    }
-
-    func testMarkersUseSafeGeneratedRoofsAndClearOnReset() throws {
-        let nodes = (0..<3).map { _ in SKNode() }
-        let chunks = (0..<3).map { i -> SequenceChunk in
-            let roof = CGRect(x: CGFloat(500 + i * 500), y: 0, width: 420, height: 140)
-            return SequenceChunk(type: .roof, index: i + 1, frame: roof, rootNode: nodes[i],
-                                 solidRects: [roof], takeoffEdge: TakeoffEdge(x: roof.maxX, y: roof.maxY))
-        }
-        let story = WorkdayStory()
-        story.plan(chunks: chunks, edge: 200, playerX: 0, nextBossX: .infinity,
-                   city: .sanFrancisco, reserved: [])
-        XCTAssertNotNil(story.first)
-        XCTAssertEqual(story.generatedCount, 1)
-        let first = try XCTUnwrap(story.first)
-        XCTAssertEqual(story.advance(previous: CGRect(x: first.position.x - 70, y: 0, width: 30, height: 30),
-                                     player: CGRect(x: first.position.x - 20, y: 0, width: 30, height: 30),
-                                     grounded: true, sliding: false, dashing: false), .branchChosen(.careful))
-        story.plan(chunks: chunks, edge: 200, playerX: first.position.x, nextBossX: .infinity,
-                   city: .sanFrancisco, reserved: [])
-        XCTAssertNotNil(story.followup)
-        story.reset()
-        XCTAssertNil(story.first)
-        XCTAssertNil(story.followup)
-        XCTAssertFalse(story.settled)
-        XCTAssertTrue(nodes.allSatisfy { $0.children.isEmpty })
     }
 }

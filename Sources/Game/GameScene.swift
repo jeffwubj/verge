@@ -1001,6 +1001,7 @@ public final class GameScene: SKScene {
         controller.setCityPlatforms(citySignature.platforms(nearX: controller.position.x))
         controller.splitRoute = levelBuilder.splitRoute(nearX: controller.position.x)
         let previousHitbox = controller.hitbox
+        let wasGrounded = controller.isOnFloor
         let playerEvents = controller.advance(
             dt: dt,
             input: frameInput,
@@ -1042,7 +1043,8 @@ public final class GameScene: SKScene {
         if !controller.isDead {
             evaluateObstacles()
             updateFlightPickups(dt: dt, previous: previousHitbox)
-            updateRooftopEvents(dt: dt, cameraLeft: camLeft, previous: previousHitbox)
+            updateRooftopEvents(dt: dt, cameraLeft: camLeft, previous: previousHitbox,
+                                input: frameInput, previousGrounded: wasGrounded)
         }
         #if DEBUG
         let tAfterObs = CACurrentMediaTime()
@@ -1965,7 +1967,8 @@ public final class GameScene: SKScene {
         return ids
     }
 
-    private func updateRooftopEvents(dt: TimeInterval, cameraLeft: CGFloat, previous: CGRect) {
+    private func updateRooftopEvents(dt: TimeInterval, cameraLeft: CGFloat, previous: CGRect,
+                                     input: PlayerInput = PlayerInput(), previousGrounded: Bool = false) {
         guard !controller.isDead, !hud.runMode.isDaily else { return }
         if let ticketRoof, !levelBuilder.chunks.contains(where: { $0.index == ticketRoof }) {
             removeLastTrainTickets()
@@ -1977,7 +1980,7 @@ public final class GameScene: SKScene {
         let busy = wasOnTrain || trainActive || levelBuilder.activeBossState != nil
         updateCanopyBounce(suspended: busy, previous: previous)
         updateOfficeMeeting(previous: previous, suspended: busy)
-        updateWorkdayStory(previous: previous, suspended: busy)
+        updateWorkdayStory(previous: previous, suspended: busy, input: input, previousGrounded: previousGrounded)
         if busy {
             rooftopPigeonGuide.dismiss()
         } else {
@@ -2015,7 +2018,8 @@ public final class GameScene: SKScene {
         }
     }
 
-    private func updateWorkdayStory(previous: CGRect, suspended: Bool) {
+    private func updateWorkdayStory(previous: CGRect, suspended: Bool, input: PlayerInput,
+                                    previousGrounded: Bool) {
         guard !controller.isDead else { return }
         if suspended || controller.isFlying || trainActive || hud.coachCue != nil || hud.districtBanner != nil {
             workdayStory.clear()
@@ -2023,10 +2027,10 @@ public final class GameScene: SKScene {
         }
         let reserved = reservedRoofs(for: .story)
         workdayStory.plan(chunks: levelBuilder.chunks, edge: rewardRightEdge, playerX: controller.position.x,
-                          nextBossX: levelBuilder.nextBossWorldX, city: hud.selectedCity, reserved: reserved)
+                          nextBossX: levelBuilder.nextBossWorldX, city: hud.selectedCity, reserved: reserved,
+                          mode: hud.runMode)
         if let result = workdayStory.advance(previous: previous, player: controller.hitbox,
-                                             grounded: controller.isOnFloor, sliding: controller.isSliding,
-                                             dashing: controller.isDashing) {
+                                             grounded: previousGrounded, input: input) {
             switch result {
             case .branchChosen:
                 audio.playPerfect()

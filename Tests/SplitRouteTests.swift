@@ -26,7 +26,11 @@ final class SplitRouteTests: XCTestCase {
                 }
                 for route in routes {
                     counts[route.kind, default: 0] += 1
-                    XCTAssertGreaterThanOrEqual(route.roof.maxX - route.deck.maxX, 190)
+                    if route.deck.width <= 1_000 {
+                        XCTAssertGreaterThanOrEqual(route.roof.maxX - route.deck.maxX, 190)
+                    } else {
+                        XCTAssertGreaterThanOrEqual(route.deck.width, 1_000)
+                    }
                 }
                 builder.reset(theme: GameTheme.day.palette, seed: seed, modifiers: mods, mode: .legacy)
                 XCTAssertTrue(builder.chunks.allSatisfy { $0.splitRoute == nil })

@@ -473,7 +473,8 @@ public struct EndlessPatternDirector {
         self.phaseRemaining = 2
         self.chunksUntilSpecial = 3
         self.chunksUntilSpecial = rng.int(in: 3...5)
-        self.phaseRemaining = rng.int(in: 2...3)
+        // Keep the opening chunks in build-up so the first peak arrives after the teaching window.
+        self.phaseRemaining = rng.int(in: 4...5)
     }
 
     // MARK: Special cadence
@@ -561,13 +562,42 @@ public struct EndlessPatternDirector {
         }
 
         let boxDue = distanceMeters - lastBoxMeters >= 70
-        // Keep the first quiet landing, but skip a second rest when a box is overdue.
-        if boxDue && phase == .relax { phaseRemaining = 1 }
-        advancePhaseIfNeeded()
+        let boxCritical = distanceMeters - lastBoxMeters >= 150
+        // Keep the opening chunks calm in build-up; peaks belong after the teaching window.
+        if isOpening {
+            phase = .buildUp
+            phaseRemaining = max(phaseRemaining, 2)
+        } else {
+            // Keep the first quiet landing, but skip a second rest when a box is overdue.
+            if boxDue && phase == .relax { phaseRemaining = 1 }
+            advancePhaseIfNeeded()
+        }
+        // Never allow a random rest phase to stretch an existing box drought past 150m.
+        // Stumble relief is handled earlier via pendingReliefChunks and is unaffected.
+        if boxCritical && phase == .relax {
+            phase = .buildUp
+            phaseRemaining = 1
+        }
 
         // Reserve a readable hop before selecting another ordinary roof. Never retrofit
         // a reward roof, interrupt a pair, or put an obstacle on a relief landing.
         if phase != .relax, boxDue {
+            if phase == .peak && !isOpening {
+                // Allow a signature staircase city to keep its identity on a peak while
+                // braking is due but not yet critical (150m).
+                if !boxCritical, profile.weights[.stairDrop, default: 0] >= 2.0, !lastWasStair {
+                    let steps = rng.int(in: 2...3)
+                    stairStepsRemaining = steps
+                    lastWasStair = true
+                    return EndlessRoutePlan(pattern: .stairDrop, phase: phase, districtIndex: districtIndex,
+                                            isOpening: false, isTwoBeatFollowUp: false, stepsRemaining: steps)
+                }
+                let peakChoices: [EndlessPattern] = [.doubleHop, .hopSlide, .slideHop, .hutongHops, .tripleHop]
+                let hop = select(from: peakChoices, maxIntensity: 2, avoidCooldown: true)
+                    ?? select(from: peakChoices, maxIntensity: 2, avoidCooldown: false) ?? .doubleHop
+                return EndlessRoutePlan(pattern: hop, phase: phase, districtIndex: districtIndex,
+                                        isOpening: false, isTwoBeatFollowUp: false, stepsRemaining: 0)
+            }
             // Introduce mixed low/overhead beats in the second district instead of
             // repeating the opening single hop every time a slowdown is due.
             let mixedBeat = phase == .peak || (districtIndex == 1 && phase == .buildUp)
@@ -607,8 +637,14 @@ public struct EndlessPatternDirector {
                 chosen = pair.0
                 twoBeatFollowUp = pair.1
             } else {
-                chosen = select(from: EndlessPattern.allCases, maxIntensity: 2, avoidCooldown: true)
-                    ?? select(from: EndlessPattern.allCases, maxIntensity: 2, avoidCooldown: false) ?? .doubleHop
+                // Keep signature multi-chunk staircases eligible during peaks in cities built around them.
+                let signatureStairs = profile.weights[.stairDrop, default: 0] >= 2.0
+                let combos = EndlessPattern.allCases.filter { $0.actions.count >= 2 || (signatureStairs && $0 == .stairDrop) }
+                chosen = (isOpening ? nil : select(from: combos, maxIntensity: 2, avoidCooldown: true, peakOnly: true)
+                    ?? select(from: combos, maxIntensity: 2, avoidCooldown: false, peakOnly: true))
+                    ?? select(from: EndlessPattern.allCases, maxIntensity: 2, avoidCooldown: true, peakOnly: !isOpening)
+                    ?? select(from: EndlessPattern.allCases, maxIntensity: 2, avoidCooldown: false, peakOnly: !isOpening)
+                    ?? .doubleHop
             }
         }
 
@@ -624,6 +660,22 @@ public struct EndlessPatternDirector {
 
     /// Called by the builder when a multi-chunk pattern could not continue.
     public mutating func cancelStair() { stairStepsRemaining = 0 }
+
+    /// True when the director is mid-way through a multi-chunk sequence that must finish first.
+    var hasPendingSequence: Bool {
+        pendingReliefChunks > 0 || twoBeatFollowUp != nil || stairStepsRemaining > 0
+    }
+
+    /// Distance in meters since the last recorded optional slowdown box.
+    func boxGap(at meters: Int) -> Int {
+        meters - lastBoxMeters
+    }
+
+    /// Updates only the slowdown-box clock when a set piece offers an optional brake,
+    /// without polluting ordinary route cooldowns or pair/triple history.
+    mutating func recordSetPieceBox(at meters: Int) {
+        lastBoxMeters = max(lastBoxMeters, meters)
+    }
 
     /// Records what the builder actually produced so cooldowns follow the real route.
     public mutating func recordBuilt(token: String, fellBack: Bool, lastBoxMeters: Int? = nil) {
@@ -748,7 +800,7 @@ public struct EndlessPatternDirector {
         let action = pattern.actions.map(\.rawValue).joined()
         let actual = action.isEmpty ? "R" : action
         var penalty = 0.0
-        if builtActions.last == actual { penalty += 5 }
+        if builtActions.last == actual { penalty += 20 }
         if builtActions.suffix(4).contains(actual) { penalty += 1.5 }
         if let previous = builtActions.last {
             penalty += 1.8 * Double(actionPairs[previous + "|" + actual, default: 0])

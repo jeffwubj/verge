@@ -235,6 +235,7 @@ final class CityRoofTests: XCTestCase {
                         lastIndex = chunk.index
                         guard [.roof, .hallway, .collapse, .bomb, .leg, .boss].contains(chunk.type),
                               chunk.solidRects.first?.maxY == chunk.frame.maxY,
+                              (chunk.solidRects.first?.height ?? 0) > GameConfig.tileSize * 2,
                               chunk.frame.width >= 128 else { continue }
                         XCTAssertTrue(chunk.tintableSprites.first?.texture === texture, "\(city) \(mode) \(chunk.index) \(chunk.type)")
                         seen.insert(chunk.type)

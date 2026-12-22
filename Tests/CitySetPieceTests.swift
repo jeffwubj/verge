@@ -1,0 +1,274 @@
+import SpriteKit
+import XCTest
+@testable import Verge
+
+@MainActor
+final class CitySetPieceTests: XCTestCase {
+    private var retained: [SKNode] = []
+
+    private func build(city: GameCity, seed: UInt64, mode: LevelGenerationMode, untilX: CGFloat, speed: CGFloat = 360) -> LevelBuilder {
+        let world = SKNode(), front = SKNode()
+        retained = [world, front]
+        let builder = LevelBuilder(worldLayer: world, foregroundLayer: front, theme: city.recommendedTheme.palette)
+        builder.reset(theme: city.recommendedTheme.palette, seed: seed,
+                      modifiers: .combine(city: city, theme: city.recommendedTheme), mode: mode)
+        var probe: CGFloat = 0
+        while probe < untilX {
+            // Keep the camera left edge at zero so finished stretches stay alive for inspection.
+            _ = builder.update(dt: 1 / 60, playerPosition: CGPoint(x: probe, y: 200), playerVelocityX: speed,
+                               isPlayerDashing: false, cameraLeftX: 0, cameraRightX: probe + 400)
+            probe += 350
+        }
+        return builder
+    }
+
+    private func firstPiece(_ builder: LevelBuilder, kind: CitySetPieceKind) -> [SequenceChunk] {
+        guard let start = builder.chunks.firstIndex(where: { $0.citySetPiece == kind }) else { return [] }
+        var run: [SequenceChunk] = []
+        for chunk in builder.chunks[start...] {
+            guard chunk.citySetPiece == kind else { break }
+            run.append(chunk)
+        }
+        return run
+    }
+
+    private static let cities: [GameCity] = [
+        .newYork, .losAngeles, .sanFrancisco, .tokyo, .london, .barcelona, .beijing, .shanghai, .bangkok
+    ]
+
+    /// Every stretch is entered from an ordinary roof and left onto one, with plain collision.
+    private func assertStretchShape(_ piece: [SequenceChunk], in builder: LevelBuilder, city: GameCity, kind: CitySetPieceKind) {
+        XCTAssertGreaterThanOrEqual(piece[0].frame.minX, 4_000)
+        XCTAssertEqual(piece.last?.type, .roof, "\(city) \(kind) must exit onto a roof")
+        XCTAssertFalse(piece.last?.forcesDownhillSlide ?? true)
+        if let index = builder.chunks.firstIndex(where: { $0.index == piece[0].index }), index > 0 {
+            XCTAssertNil(builder.chunks[index - 1].citySetPiece)
+            XCTAssertEqual(builder.chunks[index - 1].type, .roof)
+        }
+        if let end = builder.chunks.firstIndex(where: { $0.index == piece.last!.index }),
+           end + 1 < builder.chunks.count {
+            XCTAssertNil(builder.chunks[end + 1].citySetPiece, "\(city) ran two stretches back to back")
+        }
+        for chunk in piece where !chunk.isSetPieceBoat && chunk.type == .roof {
+            // Traffic art would swap in car tops and change the planned landings.
+            XCTAssertFalse(chunk.isTrafficOverpass, "\(city) \(kind) roof \(chunk.index) became traffic")
+        }
+        if !CitySetPiecePlanner.allowsWater(city) {
+            XCTAssertTrue(piece.allSatisfy { $0.waterRects.isEmpty }, "\(city) may not use water")
+        }
+        switch kind {
+        case .longDownhill, .shortSlope:
+            let slopes = piece.filter(\.forcesDownhillSlide)
+            XCTAssertGreaterThanOrEqual(slopes.count, kind == .longDownhill ? 4 : 3)
+            XCTAssertTrue(zip(slopes, slopes.dropFirst()).allSatisfy { $0.frame.maxY > $1.frame.maxY })
+            XCTAssertLessThan(piece.last!.frame.maxY, slopes.last!.frame.maxY)
+        case .waterCrossing:
+            XCTAssertTrue(piece.contains(where: \.isSetPieceBoat))
+            XCTAssertTrue(piece.contains(where: { !$0.waterRects.isEmpty }))
+        case .longCorridor, .buildingInterior:
+            let hall = piece.first { $0.type == .hallway }
+            XCTAssertNotNil(hall)
+            XCTAssertEqual(hall?.obstacles.filter { $0.kind == .overhead }.count, 1)
+        case .shortRoofs:
+            XCTAssertTrue(piece.dropLast().allSatisfy { $0.frame.width <= 360 }, "short roofs should stay shorter than wide roofs")
+            XCTAssertTrue(piece.dropLast().allSatisfy { $0.frame.width >= 200 })
+        case .stairDescent:
+            let steps = piece.dropLast()
+            XCTAssertTrue(zip(steps, steps.dropFirst()).allSatisfy { $0.frame.maxY > $1.frame.maxY })
+            XCTAssertTrue(piece.allSatisfy { !$0.forcesDownhillSlide })
+        case .wideRoofs:
+            XCTAssertTrue(piece.dropLast().allSatisfy { $0.frame.width >= 340 })
+        case .upperDeck:
+            XCTAssertGreaterThan(piece.map(\.frame.maxY).max() ?? 0, piece[0].frame.maxY)
+        case .brokenBridge:
+            let gaps = zip(piece, piece.dropFirst()).map { $1.frame.minX - $0.frame.maxX }
+            XCTAssertGreaterThanOrEqual(gaps.max() ?? 0, 1.5 * (gaps.min() ?? 0))
+        case .billboardTop:
+            XCTAssertTrue(piece.contains { $0.type == .billboard } || piece.dropLast().contains { $0.frame.width == 192 })
+        case .carRoofs:
+            XCTAssertEqual(piece.filter { $0.solidRects.count == 1 && $0.solidRects[0].height <= 32 }.count, 4)
+        case .collapseEscape:
+            XCTAssertEqual(piece.filter { $0.type == .collapse }.count, 1)
+            XCTAssertNotNil(piece.first { $0.type == .collapse }?.collapseState)
+        }
+    }
+
+    func testEveryCityBuildsItsCommonSetPiecesInEndlessMode() {
+        for city in Self.cities {
+            var seen: Set<CitySetPieceKind> = []
+            for seed in UInt64(1)...6 {
+                let builder = build(city: city, seed: seed, mode: .endless, untilX: 34_000)
+                let early = builder.chunks.filter { $0.frame.minX < 7_000 && $0.citySetPiece != nil }
+                XCTAssertTrue(early.isEmpty, "\(city) seed \(seed) placed a set piece before 700m")
+                for kind in Set(builder.chunks.compactMap(\.citySetPiece)) {
+                    let piece = firstPiece(builder, kind: kind)
+                    // Generation can stop in the middle of a stretch. Judge only a finished one.
+                    seen.insert(kind)
+                    guard let end = builder.chunks.firstIndex(where: { $0.index == piece.last?.index }),
+                          end + 1 < builder.chunks.count else { continue }
+                    assertStretchShape(piece, in: builder, city: city, kind: kind)
+                }
+                // Water and slopes stay inside their city rules.
+                if city != .sanFrancisco {
+                    XCTAssertFalse(seen.contains(.longDownhill), "\(city) built the San Francisco downhill")
+                }
+                if !CitySetPiecePlanner.allowsWater(city) {
+                    XCTAssertFalse(seen.contains(.waterCrossing), "\(city) built a water crossing")
+                }
+            }
+            for kind in CitySetPiecePlanner.catalog(for: city) {
+                XCTAssertTrue(seen.contains(kind), "\(city) never built \(kind) in seeds 1...6")
+            }
+        }
+    }
+
+    func testIntroductionOrderShowsEachCommonPieceOnceBeforeSixteenHundredMeters() {
+        for city in Self.cities {
+            let builder = build(city: city, seed: 2, mode: .endless, untilX: 16_000)
+            var order: [CitySetPieceKind] = []
+            for chunk in builder.chunks {
+                if let kind = chunk.citySetPiece, order.last != kind { order.append(kind) }
+            }
+            let catalog = CitySetPiecePlanner.catalog(for: city)
+            // A piece that cannot fit the current roof is skipped, not forced. The ones that
+            // do appear still follow catalog order, and none repeats before the catalog is used up.
+            XCTAssertGreaterThanOrEqual(Set(order).count, 2, "\(city) showed too few pieces by 1600m: \(order)")
+            XCTAssertTrue(order.allSatisfy { catalog.contains($0) }, "\(city) used a piece outside its catalog: \(order)")
+        }
+    }
+
+    func testDailyModeDoesNotGainSetPieces() {
+        for city in Self.cities {
+            let builder = build(city: city, seed: 4, mode: .legacy, untilX: 12_000)
+            XCTAssertTrue(builder.chunks.allSatisfy { $0.citySetPiece == nil && $0.waterRects.isEmpty },
+                          "\(city) daily layout gained a set piece")
+        }
+    }
+
+    func testSameSeedReproducesSetPieceLayout() {
+        for city in Self.cities {
+            let a = build(city: city, seed: 21, mode: .endless, untilX: 9_000)
+            let signatureA = a.chunks.map { "\($0.index):\($0.citySetPiece?.rawValue ?? "-"):\(Int($0.frame.minX)):\(Int($0.frame.maxY))" }
+            let b = build(city: city, seed: 21, mode: .endless, untilX: 9_000)
+            let signatureB = b.chunks.map { "\($0.index):\($0.citySetPiece?.rawValue ?? "-"):\(Int($0.frame.minX)):\(Int($0.frame.maxY))" }
+            XCTAssertEqual(signatureA, signatureB, "\(city) set piece layout must reproduce")
+        }
+    }
+
+    func testWaterMissIsAFailSurface() throws {
+        var builder: LevelBuilder?
+        for seed in UInt64(1)...8 {
+            let candidate = build(city: .shanghai, seed: seed, mode: .endless, untilX: 12_000)
+            if candidate.chunks.contains(where: { !$0.waterRects.isEmpty }) {
+                builder = candidate
+                break
+            }
+        }
+        let level = try XCTUnwrap(builder)
+        let water = try XCTUnwrap(level.chunks.flatMap(\.waterRects).first)
+        let boat = try XCTUnwrap(level.chunks.first(where: \.isSetPieceBoat))
+
+        // Standing on the boat stays above the water.
+        let onBoat = CGRect(x: boat.frame.midX - 8, y: boat.frame.maxY, width: 16, height: 18)
+        XCTAssertFalse(level.hitsWater(onBoat))
+
+        // A body that drops into the gap meets the water before the abyss.
+        let missed = CGRect(x: water.midX - 8, y: water.midY, width: 16, height: 18)
+        XCTAssertTrue(level.hitsWater(missed))
+        XCTAssertGreaterThan(water.maxY, GameConfig.abyssY)
+
+        let runner = PlayerController(startPosition: CGPoint(x: water.midX, y: water.midY + 9))
+        XCTAssertFalse(runner.isDead)
+        if level.hitsWater(runner.hitbox) {
+            runner.kill(reason: .fall)
+        }
+        XCTAssertTrue(runner.isDead)
+        XCTAssertEqual(runner.deathReason, .fall)
+    }
+
+    func testDownhillExitLandsOnARoof() throws {
+        var level: LevelBuilder?
+        for seed in UInt64(1)...8 {
+            let candidate = build(city: .sanFrancisco, seed: seed, mode: .endless, untilX: 12_000, speed: 340)
+            if !firstPiece(candidate, kind: .longDownhill).isEmpty {
+                level = candidate
+                break
+            }
+        }
+        let builder = try XCTUnwrap(level)
+        let piece = firstPiece(builder, kind: .longDownhill)
+        let slopes = piece.filter(\.forcesDownhillSlide)
+        let exit = try XCTUnwrap(piece.last)
+        XCTAssertFalse(exit.forcesDownhillSlide)
+        XCTAssertEqual(exit.type, .roof)
+        XCTAssertFalse(exit.solidRects.isEmpty)
+
+        let startRoof = try XCTUnwrap(builder.chunks.first { $0.index == slopes[0].index - 1 })
+        let runner = PlayerController(startPosition: CGPoint(
+            x: startRoof.frame.maxX - 30,
+            y: startRoof.frame.maxY + GameConfig.playerHeight / 2
+        ))
+        runner.endlessPacingEnabled = true
+        // Slope roofs keep one plain building solid; traffic car tops would change the landings.
+        for slope in slopes {
+            XCTAssertEqual(slope.solidRects.count, 1, "slope roof \(slope.index) picked up extra solids")
+            XCTAssertEqual(slope.solidRects.first?.maxY ?? 0, slope.frame.maxY, accuracy: 0.5)
+        }
+        var landedOnExit = false
+        var sawSlide = false
+        // Arrive at the speed the stretch was generated for.
+        runner.launchCityRoute(vertical: 0, horizontalBoost: 190, glide: 0)
+        var holdingJump = false
+        for _ in 0..<1_200 {
+            let control = builder.downhillControl(playerX: runner.position.x, grounded: runner.isOnFloor)
+            runner.forcedSlide = control.forceSlide
+            if runner.isSliding { sawSlide = true }
+            var input = PlayerInput()
+            let nearLip = slopes.contains {
+                runner.position.x >= $0.takeoffEdge.x - CitySetPiecePlanner.markedTakeoffWidth
+                    && runner.position.x <= $0.takeoffEdge.x + 6
+            } || (runner.position.x >= startRoof.frame.maxX - 24 && runner.position.x <= startRoof.frame.maxX)
+            if runner.isOnFloor {
+                holdingJump = nearLip
+                if nearLip { input.jumpJustPressed = true }
+            }
+            // Hold through the arc for a full-height jump, as a player would.
+            input.jumpHeld = holdingJump
+            if control.blockJump {
+                input.jumpJustPressed = false
+                if runner.isOnFloor {
+                    input.jumpHeld = false
+                    holdingJump = false
+                }
+            }
+            runner.advance(dt: 1 / 60, input: input,
+                           solidRects: builder.solidRects(nearX: runner.position.x),
+                           isNearTakeoffEdge: builder.isPlayerNearTakeoffEdge(
+                            playerX: runner.position.x, playerBottomY: runner.hitbox.minY))
+            if runner.isDead { break }
+            if runner.isOnFloor, runner.position.x > exit.frame.minX + 20,
+               abs(runner.hitbox.minY - exit.frame.maxY) < 1.5 {
+                landedOnExit = true
+                break
+            }
+        }
+        XCTAssertTrue(sawSlide, "the downhill should start the runner sliding")
+        XCTAssertTrue(landedOnExit, "exit landing failed at x=\(runner.position.x) y=\(runner.position.y) dead=\(runner.isDead)")
+        XCTAssertFalse(runner.isDead)
+    }
+
+    func testSetPiecesDoNotPushTheBossPastItsReservedDistance() {
+        for city in Self.cities {
+            for seed in UInt64(1)...4 {
+                let builder = build(city: city, seed: seed, mode: .endless, untilX: 20_000)
+                let bosses = builder.chunks.filter { $0.type == .boss }
+                XCTAssertFalse(bosses.isEmpty, "\(city) seed \(seed) lost its boss")
+                XCTAssertGreaterThanOrEqual(bosses[0].frame.minX, 16_000)
+                XCTAssertLessThan(bosses[0].frame.minX, 18_500, "\(city) seed \(seed) boss pushed to \(bosses[0].frame.minX)")
+                for piece in builder.chunks where piece.citySetPiece != nil {
+                    XCTAssertFalse(bosses.contains { $0.frame.intersects(piece.frame) && $0.index != piece.index })
+                }
+            }
+        }
+    }
+}

@@ -7,6 +7,7 @@ public enum DeathReason: String, Equatable {
     case fall
     case bomb
     case bossProjectile
+    case cityCast
 }
 
 /// Per-frame player control snapshot fed into `PlayerController.advance(...)`.
@@ -192,6 +193,9 @@ public final class PlayerController {
     }
     /// Set by the scene at run start. Daily keeps the original acceleration and rewards.
     public var endlessPacingEnabled = false
+    /// Set each frame by the scene while the runner is on a downhill slope roof.
+    /// The slide does not time out, and ordinary slide input is unchanged when this is false.
+    public var forcedSlide = false
 
     /// Endless-mode gate for the capped dash-smash refund. Set explicitly by the scene from the
     /// live run mode; daily runs leave it `false` and keep legacy behavior.
@@ -276,6 +280,7 @@ public final class PlayerController {
         isFlying = false
         isStumbling = false
         isDead = false
+        forcedSlide = false
         onCrane = false
 
         airJumpsRemaining = 1
@@ -625,12 +630,12 @@ public final class PlayerController {
 
         // 5. Slide start / continuation / exit (ground) and fast-fall (air).
         if isOnFloor && !isDashing {
-            if !isSliding && (input.slideJustPressed || input.slideHeld) && slideCooldownTimer <= 0 {
+            if !isSliding && (forcedSlide || input.slideJustPressed || input.slideHeld) && (forcedSlide || slideCooldownTimer <= 0) {
                 beginSlide(events: &events)
             } else if isSliding {
                 slideTimer -= dt
                 let wantsEnd = (slideTimer <= 0 && !input.slideHeld) || slideTimer <= -Self.maxSlideHoldOverrun
-                if wantsEnd && canStandUp(in: solidRects) {
+                if !forcedSlide && wantsEnd && canStandUp(in: solidRects) {
                     endSlide(applyCooldown: true, events: &events)
                 }
             }

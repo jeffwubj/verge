@@ -297,6 +297,16 @@ public final class SequenceChunk {
     public var bossState: BossState?
     public var passed: Bool
     public var craneTriggered: Bool
+    /// Endless city set piece this chunk belongs to. Nil on ordinary roofs and in daily runs.
+    public var citySetPiece: CitySetPieceKind? = nil
+    /// Water rectangles that fail the run on contact. Empty unless this chunk carries a crossing.
+    public var waterRects: [CGRect] = []
+    /// Downhill slope roofs slide automatically and only allow a jump at the marked lip.
+    public var forcesDownhillSlide = false
+    /// Boat decks are thin solids. A miss falls past them into the water instead of hitting a wall.
+    public var isSetPieceBoat = false
+    /// Iconic city character on this ordinary roof. Nil outside endless encounters.
+    var cityCast: CityCastEncounter?
 
     // Internal bookkeeping for dynamic theme tinting and collapsing geometry.
     let baseFrame: CGRect

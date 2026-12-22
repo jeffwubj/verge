@@ -129,6 +129,7 @@ public struct PigeonChunkSnapshot: Equatable, Sendable {
             obstacleRects: chunk.obstacles.filter { !$0.triggered }.map(\.rect),
             hasSetPiece: chunk.collapseState != nil || chunk.bombState != nil
                 || chunk.legState != nil || chunk.bossState != nil || chunk.splitRoute != nil
+                || chunk.citySetPiece != nil || chunk.cityCast != nil
         )
     }
 

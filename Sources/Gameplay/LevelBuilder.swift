@@ -34,6 +34,11 @@ public final class LevelBuilder {
         case collectibleCollected(value: Int, at: CGPoint)
         /// Endless-only: the runner slid or dashed through a cleared stamp's wet ink.
         case stampInkCollected(at: CGPoint)
+        case citySetPieceEntered(CitySetPieceKind)
+        case cityCastTelegraph
+        case cityCastAttack
+        case cityCastDodged
+        case cityCastHit
     }
 
     // MARK: - Public State
@@ -80,6 +85,22 @@ public final class LevelBuilder {
     var longSplitRoute: SplitRoute?
     var longSplitRemaining = 0
     var longSplitEntryTop: CGFloat = 0
+    /// Stretch currently being spawned. Nil between set pieces.
+    var citySetPiecePlan: CitySetPiecePlan?
+    var citySetPieceStepIndex = 0
+    /// Ordinary roofs still required before another set piece may start.
+    var citySetPieceCooldown = 0
+    var citySetPieceRNG = SeededRNG(seed: 1)
+    /// Catalog pieces already built this run, so 400 to 1600 m introduces each once.
+    var citySetPiecesIntroduced: [CitySetPieceKind] = []
+    var lastCitySetPiece: CitySetPieceKind?
+    /// Step chosen for the chunk under construction.
+    var pendingSetPieceStep: CitySetPieceStep?
+    /// Ordinary roofs still required before another iconic character may appear.
+    var cityCastCooldown = 0
+    var lastCityCast: CityCastCharacter?
+    /// Pieces already announced, so the enter cue plays once per stretch.
+    var announcedSetPieceIndex: Int?
 
     func splitRoute(nearX x: CGFloat) -> SplitRoute? {
         for chunk in chunks {
@@ -213,6 +234,16 @@ public final class LevelBuilder {
         previousSplit = nil
         longSplitRoute = nil
         longSplitRemaining = 0
+        citySetPiecePlan = nil
+        citySetPieceStepIndex = 0
+        citySetPieceCooldown = 0
+        citySetPieceRNG = SeededRNG(seed: seed ^ 0x51E7_CE11)
+        citySetPiecesIntroduced = []
+        lastCitySetPiece = nil
+        pendingSetPieceStep = nil
+        cityCastCooldown = 0
+        lastCityCast = nil
+        announcedSetPieceIndex = nil
         curIndex = 0
         nextIndex = rng.int(in: 2...4)
         nextTypeIndex = pickWeightedSetPieceIndex()
@@ -313,6 +344,7 @@ public final class LevelBuilder {
             // until they finish, and a boss stays live once its roof is on the approach.
             let setPieceLive = chunk.collapseState != nil || chunk.bombState != nil
                 || chunk.legState != nil || chunk.bossState != nil
+                || (chunk.cityCast != nil && chunk.cityCast?.phase != .resolved)
             if !setPieceLive && (chunk.frame.maxX < playerPosition.x - 160 || chunk.frame.minX > playerPosition.x + 1200) {
                 continue
             }
@@ -639,6 +671,34 @@ public final class LevelBuilder {
                 }
                 chunk.bossState = boss
             }
+
+            if var cast = chunk.cityCast {
+                advanceCityCast(
+                    &cast,
+                    playerRect: playerRect,
+                    playerX: playerPosition.x,
+                    sliding: isPlayerSliding,
+                    grounded: groundedFeetY != nil,
+                    dt: clampedDT,
+                    events: &events
+                )
+                chunk.cityCast = cast
+            }
+        }
+
+        if generationMode == .endless {
+            for chunk in chunks where chunk.citySetPiece != nil {
+                guard playerPosition.x >= chunk.frame.minX, playerPosition.x <= chunk.frame.maxX else { continue }
+                if announcedSetPieceIndex != chunk.index, let kind = chunk.citySetPiece {
+                    // Announce once, on the first chunk of the stretch.
+                    let previous = chunks.first { $0.index == chunk.index - 1 }
+                    if previous?.citySetPiece != kind {
+                        announcedSetPieceIndex = chunk.index
+                        events.append(.citySetPieceEntered(kind))
+                    }
+                }
+                break
+            }
         }
 
         if anyDoveFlushed {
@@ -731,10 +791,11 @@ public final class LevelBuilder {
 
     /// Returns `true` if the runner's feet are within the glowing takeoff lip at the right edge of any roof.
     public func isPlayerNearTakeoffEdge(playerX: CGFloat, playerBottomY: CGFloat) -> Bool {
-        let edgeWindow = GameConfig.perfectEdgeWindow * CGFloat(modifiers.perfectEdgeWindowScale)
+        let baseWindow = GameConfig.perfectEdgeWindow * CGFloat(modifiers.perfectEdgeWindowScale)
         for chunk in chunks {
             let edgeX = chunk.takeoffEdge.x
             let edgeY = chunk.takeoffEdge.y
+            let edgeWindow = chunk.forcesDownhillSlide ? max(baseWindow, CitySetPiecePlanner.markedTakeoffWidth) : baseWindow
             let withinX = playerX >= edgeX - edgeWindow && playerX <= edgeX + 6
             let withinY = abs(playerBottomY - edgeY) <= 10
             if withinX && withinY {
@@ -851,6 +912,9 @@ public final class LevelBuilder {
         } else if key == "bossprojectile" {
             title = L10n.epitaphBossTitle
             flavor = L10n.epitaphBossFlavor
+        } else if key == "citycast" {
+            title = nearest?.cityCast?.character.title ?? L10n.epitaphBossTitle
+            flavor = nearest?.cityCast?.character.attack.summary ?? L10n.epitaphBossFlavor
         } else if key == "wall" {
             switch seqType {
             case .hallway:
@@ -919,14 +983,39 @@ public final class LevelBuilder {
         activeEndlessPlan = nil
         endlessFallbackReason = nil
         endlessChunkIsSpecial = false
+        let vx = max(GameConfig.initialVelocityX, min(referenceVelocityX, GameConfig.maxVelocityX))
+        pendingSetPieceStep = nil
+        // A stretch already underway keeps its planned chunks and does not spend an ordinary plan.
+        if generationMode == .endless, curIndex >= 2, citySetPiecePlan != nil, let prev {
+            pendingSetPieceStep = takeCitySetPieceStep(previous: prev, speed: vx)
+        }
         if generationMode == .endless {
-            if longSplitRemaining > 0 {
+            if let step = pendingSetPieceStep {
+                seqType = step.type
+                endlessChunkIsSpecial = true
+            } else if longSplitRemaining > 0 {
                 seqType = .roof
                 endlessChunkIsSpecial = true
             } else if curIndex >= 2, var director = endlessDirector {
                 let meters = max(0, Int(((prev?.frame.maxX ?? 0) / 10.0).rounded()))
-                if !director.needsTraffic(at: meters), let special = director.nextSpecial(weights: modifiers.weights) {
+                // While a city is still introducing its catalog, a due set piece outranks the
+                // special cadence. Otherwise stairs and specials can use up the whole stretch
+                // before the boss and a city shows only its first piece.
+                if !director.needsTraffic(at: meters), !director.hasPendingSequence, let prev,
+                   citySetPieceIntroductionOwes(previous: prev),
+                   let step = takeCitySetPieceStep(previous: prev, speed: vx) {
+                    pendingSetPieceStep = step
+                    seqType = step.type
+                    endlessChunkIsSpecial = true
+                } else if !director.needsTraffic(at: meters), let special = director.nextSpecial(weights: modifiers.weights) {
                     seqType = special
+                    endlessChunkIsSpecial = true
+                } else if !director.needsTraffic(at: meters), !director.hasPendingSequence, let prev,
+                          let step = takeCitySetPieceStep(previous: prev, speed: vx) {
+                    // Check before planNext so starting a set piece never wastes director state
+                    // (two-beat follow-ups, stumble relief, stairs, or recovery spacing).
+                    pendingSetPieceStep = step
+                    seqType = step.type
                     endlessChunkIsSpecial = true
                 } else {
                     let plan = director.planNext(distanceMeters: meters)
@@ -948,9 +1037,6 @@ public final class LevelBuilder {
         var topY: CGFloat = 240
         var width: CGFloat = 60 * tile
         var hallHeight: CGFloat = 0
-
-        let vx = max(GameConfig.initialVelocityX, min(referenceVelocityX, GameConfig.maxVelocityX))
-
         if curIndex == 0 {
             // Flat launch office corridor: push open the door, sprint level, jump over office clutter!
             seqType = .hallway
@@ -1014,7 +1100,7 @@ public final class LevelBuilder {
             if (seqType == .collapse && width / approxHeight > vx * 0.015) ||
                 (seqType == .bomb && width < max(360, vx * 1.4)) ||
                 (seqType == .crane && (topY < 48 || (generationMode == .legacy && width < tile * 24))) ||
-                (seqType == .leg && width > tile * 28) {
+                (seqType == .leg && !(generationMode == .endless && stampInkEnabled) && width > tile * 28) {
                 seqType = .roof
                 // The opportunity is consumed; leave one complete safe chunk before retrying.
                 nextIndex = curIndex + 2
@@ -1054,6 +1140,15 @@ public final class LevelBuilder {
                 width = LongSplitRoute.roofWidth
                 activeEndlessPlan = nil
             }
+            if let step = pendingSetPieceStep {
+                seqType = step.type
+                originX = step.originX
+                topY = step.topY
+                width = step.width
+                hallHeight = step.hallHeight
+                activeEndlessPlan = nil
+                endlessChunkIsSpecial = true
+            }
         }
 
         if seqType == .leg, generationMode == .endless, stampInkEnabled {
@@ -1061,7 +1156,7 @@ public final class LevelBuilder {
             width = max(width, 672, ceil(vx * 1.16 / tile) * tile)
         }
 
-        if originX >= nextBossWorldX && longSplitRemaining == 0 {
+        if originX >= nextBossWorldX && longSplitRemaining == 0 && pendingSetPieceStep == nil {
             seqType = .boss
             width = max(width, 900)
             nextBossWorldX = originX + 14_000
@@ -1088,7 +1183,7 @@ public final class LevelBuilder {
         var splitKind: SplitRoute.Kind?
         var startsLongSplit = false
         var longSplitEntryHasBox = false
-        if generationMode == .endless {
+        if generationMode == .endless, pendingSetPieceStep == nil {
             if seqType == .crane { width = max(width, 448) }
             if seqType == .roof, curIndex == 1 {
                 splitKind = .gallery
@@ -1170,7 +1265,12 @@ public final class LevelBuilder {
         case .crane, .billboard:
             solidRects.append(CGRect(x: originX, y: topY - tile * 2, width: width + 10, height: tile * 2))
         default:
-            solidRects.append(CGRect(x: originX, y: bottomY, width: width + 10, height: fullHeight))
+            if pendingSetPieceStep?.role == .deck {
+                // Thin deck: a miss drops past the hull or car roof instead of striking a wall.
+                solidRects.append(CGRect(x: originX, y: topY - tile * 2, width: width + 10, height: tile * 2))
+            } else {
+                solidRects.append(CGRect(x: originX, y: bottomY, width: width + 10, height: fullHeight))
+            }
         }
 
         // Visual facade generation.
@@ -1211,6 +1311,9 @@ public final class LevelBuilder {
             hallwayCeilingY = hallRes.ceilingRect.minY
 
         case .roof, .collapse, .bomb, .leg, .boss:
+            if pendingSetPieceStep?.role == .deck {
+                break
+            }
             let style: ChunkVisualStyle = (longSplitRemaining > 0 || startsLongSplit) ? .cityAccent : chosenVisualStyle(
                 for: seqType,
                 district: currentDistrict,
@@ -1279,7 +1382,35 @@ public final class LevelBuilder {
         }
 
         // Obstacles: classic low obstacles + modded overhead slide bars!
-        if curIndex == 0 {
+        if let step = pendingSetPieceStep {
+            // One obvious action. Slope roofs, boats, car decks and collapse roofs stay clear;
+            // the corridor gets one overhead beam. Ordinary landing and exit roofs carry an
+            // optional slowdown box when braking has been overdue so long stretches never starve it.
+            let entryClear = max(96, vx * 0.30 - 18)
+            let exitClear = max(128, vx * 0.30 + 16)
+            if (step.role == .landing || step.role == .exit), width >= entryClear + exitClear + 16 {
+                let meters = max(0, Int((originX / 10).rounded()))
+                let overdue = (endlessDirector?.boxGap(at: meters) ?? 0) >= 70
+                if overdue {
+                    let boxX = originX + entryClear
+                    let low = ObstacleNodeBuilder.makeLowObstacle(originX: boxX, roofY: topY, useAltSheet: true)
+                    rootNode.addChild(low.node)
+                    obstacles.append(low)
+                }
+            }
+            if step.role == .corridor, let beamX = step.beamX {
+                let overhead = ObstacleNodeBuilder.makeOverheadObstacle(
+                    originX: beamX,
+                    roofY: topY,
+                    width: 52,
+                    ceilingY: hallwayCeilingY,
+                    theme: theme
+                )
+                rootNode.addChild(overhead.node)
+                obstacles.append(overhead)
+                CitySetPieceVisuals.addCorridorBeamCue(to: rootNode, beamX: beamX, roofY: topY, theme: theme)
+            }
+        } else if curIndex == 0 {
             // Launch office corridor: flat runway with 3 well-spaced office items to hop over.
             let layouts: [[(CGFloat, Bool)]] = [
                 [(16, false), (29, true), (42, false)],
@@ -1420,7 +1551,7 @@ public final class LevelBuilder {
         }
 
         // First-pass collectibles only appear on ordinary roofs and hallways.
-        if (seqType == .roof || seqType == .hallway) && !isTrafficChunk && splitKind == nil && longSplitRemaining == 0 {
+        if (seqType == .roof || seqType == .hallway) && !isTrafficChunk && splitKind == nil && longSplitRemaining == 0 && pendingSetPieceStep == nil {
             let seed = currentSeed &+ UInt64(curIndex &* 7919)
             let obstacleRects = obstacles.map(\.rect)
             let rewardY = activeEndlessPlan?.pattern == .stepUpReward ? topY + Self.endlessStepHeight : topY
@@ -1438,7 +1569,7 @@ public final class LevelBuilder {
         }
 
         // Flocks of pixel doves perched along rooftops & billboard tops.
-        if seqType != .hallway && activeEndlessPlan?.pattern != .stepUpReward && rng.bool(chance: 0.42) && legState?.ink?.route == nil {
+        if seqType != .hallway && pendingSetPieceStep == nil && activeEndlessPlan?.pattern != .stepUpReward && rng.bool(chance: 0.42) && legState?.ink?.route == nil {
             let doveY = (seqType == .billboard) ? (topY + billboardPanelHeight) : topY
             let count = max(3, min(22, Int((width / 120.0) * rng.cgFloat(in: 2.0...4.5))))
             for _ in 0..<count {
@@ -1480,6 +1611,47 @@ public final class LevelBuilder {
             edgeMarkerNodes: edgeMarker.markers,
             edgeGlowNode: edgeMarker.glow
         )
+        if let step = pendingSetPieceStep, let plan = citySetPiecePlan {
+            chunk.citySetPiece = plan.kind
+            chunk.forcesDownhillSlide = step.role == .slope && plan.kind.forcesSlide
+            chunk.isSetPieceBoat = step.role == .deck && plan.kind == .waterCrossing
+            if let water = step.water {
+                chunk.waterRects = [water]
+            }
+            if chunk.forcesDownhillSlide {
+                CitySetPieceVisuals.addDownhillMarks(to: rootNode, roof: chunkFrame, theme: theme)
+            }
+            let deckRect = CGRect(x: step.originX, y: step.topY - GameConfig.tileSize * 2,
+                                  width: step.width, height: GameConfig.tileSize * 2)
+            if step.role == .deck, plan.kind == .carRoofs {
+                CitySetPieceVisuals.addCar(to: rootNode, deck: deckRect, theme: theme)
+            } else if step.role == .deck || step.water != nil {
+                let boat = step.role == .deck ? deckRect : nil
+                if let water = step.water {
+                    CitySetPieceVisuals.addWater(to: rootNode, water: water, boat: boat, city: modifiers.city, theme: theme)
+                }
+            }
+            if plan.kind == .brokenBridge, step.role == .landing {
+                let landings = plan.steps.filter { $0.role == .landing }
+                if step.originX == landings.first?.originX {
+                    CitySetPieceVisuals.addBrokenLip(to: rootNode, x: chunkFrame.maxX, roofY: topY, facingRight: true, theme: theme)
+                } else {
+                    CitySetPieceVisuals.addBrokenLip(to: rootNode, x: chunkFrame.minX, roofY: topY, facingRight: false, theme: theme)
+                }
+            }
+            if step.role == .exit {
+                citySetPiecePlan = nil
+                citySetPieceStepIndex = 0
+                let meters = max(0, Int((chunkFrame.maxX / 10).rounded()))
+                citySetPieceCooldown = CitySetPiecePlanner.roofsBetween(meters: meters)
+            }
+            CitySetPieceVisuals.addArt(
+                to: rootNode, kind: plan.kind, city: modifiers.city, roof: chunkFrame,
+                seed: currentSeed &+ UInt64(curIndex)
+            )
+        } else if generationMode == .endless, citySetPieceCooldown > 0 {
+            citySetPieceCooldown -= 1
+        }
 
         if let kind = splitKind, !isTrafficChunk {
             let route = SplitRoute(kind: kind, roof: chunkFrame, id: curIndex, root: rootNode,
@@ -1506,6 +1678,9 @@ public final class LevelBuilder {
             }
             longSplitRemaining -= 1
         }
+        if generationMode == .endless {
+            placeCityCastIfNeeded(on: chunk, width: width, topY: topY, originX: originX)
+        }
         chunks.append(chunk)
         if generationMode == .endless, curIndex >= 2 {
             recordEndlessChunk(chunk, previous: prev)
@@ -1521,6 +1696,12 @@ public final class LevelBuilder {
         district: CityDistrict,
         chunkIndex: Int
     ) -> ChunkVisualStyle {
+        if pendingSetPieceStep != nil {
+            // Set-piece collision is planned up front. Traffic art swaps in car tops, so a
+            // stretch roof keeps its city's plain style instead.
+            let primary = district.primaryStyle == .trafficOverpass ? district.secondaryStyle : district.primaryStyle
+            return primary == .trafficOverpass ? .cityAccent : primary
+        }
         if chunkIndex <= 0 {
             return .cityAccent
         }

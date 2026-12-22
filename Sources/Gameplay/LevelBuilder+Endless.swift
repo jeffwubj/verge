@@ -104,10 +104,10 @@ extension LevelBuilder {
             }
 
             // Rebuild elevation between downhill runs. Otherwise San Francisco's
-            // stair plans spend much of the run hitting the minimum roof height.
-            if modifiers.city == .sanFrancisco, prev.frame.maxY < 150,
+            // stair and downhill plans spend much of the run hugging the minimum roof height.
+            if modifiers.city == .sanFrancisco, prev.frame.maxY < 190,
                nextType == .roof, plan.pattern != .stairDrop, plan.pattern != .stepDownLanding {
-                nextTop = prev.frame.maxY + max(tile, abs(nextTop - prev.frame.maxY))
+                nextTop = clampEndlessTop(prev.frame.maxY + max(tile, abs(nextTop - prev.frame.maxY)), hallway: false, hallHeight: 0)
             }
 
             // Never leave two exactly flat roofs in a row except on a deliberate recovery run.
@@ -216,7 +216,7 @@ extension LevelBuilder {
             let jitter = count == 1 ? rng.cgFloat(in: -10...10) : 0
             let obstacleWidth: CGFloat = action == .slide ? 46 : 16
             let x = originX + entry + t * max(0, usable - obstacleWidth) + jitter
-            let clampedX = min(max(x, originX + entry - 12), originX + width - exit - obstacleWidth + 12)
+            let clampedX = min(max(x, originX + entry - 12), originX + width - exit - obstacleWidth)
             let obstacle: ObstacleInstance
             switch action {
             case .jump:
@@ -296,9 +296,15 @@ extension LevelBuilder {
         // Count only actual low boxes on ordinary roofs. Traffic, beams and special
         // encounters cannot substitute for a voluntary slowdown.
         let lastBox = chunk.obstacles.filter { $0.kind == .low }.max { $0.rect.midX < $1.rect.midX }
-        let boxMeters = chunk.type == .roof && !isTraffic && (!endlessChunkIsSpecial || longSplitRemaining > 0)
+        let boxMeters = chunk.type == .roof && !isTraffic && (!endlessChunkIsSpecial || longSplitRemaining > 0 || chunk.citySetPiece != nil)
             ? lastBox.map { Int($0.rect.midX / 10) } : nil
-        endlessDirector?.recordBuilt(token: token, fellBack: fellBack, lastBoxMeters: boxMeters)
+        if chunk.citySetPiece != nil {
+            if let boxMeters {
+                endlessDirector?.recordSetPieceBox(at: boxMeters)
+            }
+        } else {
+            endlessDirector?.recordBuilt(token: token, fellBack: fellBack, lastBoxMeters: boxMeters)
+        }
         endlessPlanRecords[chunk.index] = EndlessPlanRecord(
             chunkIndex: chunk.index,
             distanceMeters: Int((chunk.frame.minX / 10).rounded()),

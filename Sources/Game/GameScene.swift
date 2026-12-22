@@ -404,6 +404,7 @@ public final class GameScene: SKScene {
     /// Invoked after the first frame so launch is not blocked on audio I/O.
     public func warmAudioAfterFirstFrame() {
         audio.warmUp()
+        CitySetPieceSynth.shared.prepare()
         AssetManifest.shared.prewarmGameplayTextures()
         guard hud.phase == .menu else { return }
         audio.playMusic(track: hud.selectedTrack, isTitle: true)
@@ -957,7 +958,7 @@ public final class GameScene: SKScene {
             flightQueued = true
         }
         #endif
-        let frameInput = PlayerInput(
+        var frameInput = PlayerInput(
             jumpHeld: jumpHeld,
             jumpJustPressed: jumpQueued,
             slideHeld: effectiveSlideHeld,
@@ -969,6 +970,17 @@ public final class GameScene: SKScene {
         slideQueued = false
         dashQueued = false
         flightQueued = false
+
+        // Downhill slopes slide on their own. A jump is legal only on the marked lip.
+        let downhill = levelBuilder.downhillControl(playerX: controller.position.x, grounded: controller.isOnFloor)
+        controller.forcedSlide = downhill.forceSlide && !controller.isFlying
+        if downhill.blockJump {
+            // A jump that already left the lip may keep its hold. A new jump may not start.
+            frameInput.jumpJustPressed = false
+            if controller.isOnFloor {
+                frameInput.jumpHeld = false
+            }
+        }
 
         // Decay combo timer.
         if combo > 0 && !controller.isDead {
@@ -1009,6 +1021,11 @@ public final class GameScene: SKScene {
             isNearTakeoffEdge: nearEdge
         )
         handlePlayerEvents(playerEvents)
+        // Water is a fail surface. Touching it ends the run immediately; there is no swimming.
+        if !controller.isDead, !controller.isFlying, levelBuilder.hitsWater(controller.hitbox) {
+            CitySetPieceSynth.shared.play(.waterFail)
+            handlePlayerEvents(controller.kill(reason: .fall))
+        }
         #if DEBUG
         applyDebugSurgePinIfNeeded()
         let tAfterPhys = CACurrentMediaTime()
@@ -1507,6 +1524,21 @@ public final class GameScene: SKScene {
                 audio.playPerfect()
                 lightHaptic.impactOccurred()
                 playerNode.spawnDustPuff(at: at, count: 5, in: foregroundLayer, color: UIColor(red: 1.0, green: 0.88, blue: 0.34, alpha: 1.0))
+
+            case .citySetPieceEntered(let kind):
+                if let cue = CitySetPieceSynth.Cue.enter(for: CitySetPieceVisuals.artPiece(kind: kind, city: hud.selectedCity)) {
+                    CitySetPieceSynth.shared.play(cue)
+                }
+            case .cityCastTelegraph:
+                CitySetPieceSynth.shared.play(.characterTelegraph)
+            case .cityCastAttack:
+                CitySetPieceSynth.shared.play(.characterAttack)
+            case .cityCastDodged:
+                CitySetPieceSynth.shared.play(.successfulDodge)
+            case .cityCastHit:
+                CitySetPieceSynth.shared.play(.characterAttack)
+                let death = controller.kill(reason: .cityCast)
+                handlePlayerEvents(death)
             }
         }
     }

@@ -447,7 +447,7 @@ final class StampInkBonusTests: XCTestCase {
         var firstRead: CGFloat?
         let halfWidth = viewport.width * zoom / 2
         camera.position.x = ViewportCamera.targetCameraX(playerX: x, viewportWidth: viewport.width, safeLeftInset: 0)
-        while x < 50000 {
+        while x < 120_000 {
             x += speed * CGFloat(dt)
             let floor = builder.chunks.first { $0.frame.maxX >= x }?.frame.maxY ?? 120
             let y = floor + 9

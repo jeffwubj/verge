@@ -574,8 +574,8 @@ public struct EndlessPatternDirector {
             let choices: [EndlessPattern] = isOpening
                 ? [.singleHop, .shortRoofHop]
                 : mixedBeat
-                    ? [.singleHop, .shortRoofHop, .doubleHop, .hopSlide, .slideHop, .hutongHops, .tripleHop]
-                    : [.singleHop, .shortRoofHop, .doubleHop, .hopSlide, .slideHop, .hutongHops]
+                    ? [.singleHop, .shortRoofHop, .doubleHop, .hopSlide, .slideHop, .hutongHops, .tripleHop, .lowHallway]
+                    : [.singleHop, .shortRoofHop, .doubleHop, .hopSlide, .slideHop, .hutongHops, .lowHallway]
             let hop = select(from: choices, maxIntensity: isOpening ? 1 : 2, avoidCooldown: true)
                 ?? select(from: choices, maxIntensity: isOpening ? 1 : 2, avoidCooldown: false) ?? .singleHop
             return EndlessRoutePlan(pattern: hop, phase: phase, districtIndex: districtIndex,

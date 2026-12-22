@@ -17,6 +17,10 @@ enum LongSplitRoute {
             + CGFloat(followingRoofs - 1) * roofWidth + mergeInset
     }
 
+    static func followingRoofsEndX(after entryRoof: CGRect) -> CGFloat {
+        entryRoof.maxX + CGFloat(followingRoofs) * (gap + roofWidth)
+    }
+
     static func topY(entryTop: CGFloat, step: Int) -> CGFloat {
         max(38, entryTop - (step.isMultiple(of: 2) ? 0 : GameConfig.tileSize))
     }

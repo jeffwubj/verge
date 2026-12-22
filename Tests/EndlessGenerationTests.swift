@@ -187,8 +187,10 @@ final class EndlessGenerationTests: XCTestCase {
                     if !seenTriples.insert(key).inserted { repeatedTriples += 1 }
                     tripleCount += 1
                 }
-                let boxes = generated.filter { $0.index >= 2 && $0.type == .roof && $0.token != "jam:J" }
-                    .flatMap(\.lowBoxes).filter { $0 < 20_000 }.sorted()
+                let boxes = generated.filter {
+                    $0.index >= 2 && ($0.type == .roof || ($0.type == .hallway && $0.record?.isSpecial == false))
+                        && $0.token != "jam:J"
+                }.flatMap(\.lowBoxes).filter { $0 < 20_000 }.sorted()
                 boxGaps += zip(boxes, boxes.dropFirst()).map { ($1 - $0) / 10 }
             }
             boxGaps.sort()
@@ -364,12 +366,18 @@ final class EndlessGenerationTests: XCTestCase {
                 for seed: UInt64 in [17, 83] {
                     let chunks = generate(seed: seed, city: city, theme: .day, mode: .endless,
                                           untilX: 60_000, speed: speed)
-                    let boxes = chunks.filter { $0.type == .roof && $0.token != "jam:J" }
+                    let boxes = chunks.filter {
+                        $0.type == .roof || ($0.type == .hallway && $0.record?.isSpecial == false)
+                    }.filter { $0.token != "jam:J" }
                         .flatMap(\.lowBoxes).filter { $0 < 60_000 }.sorted()
                     // Include both ends and every special encounter in the measured distance.
                     let points = [CGFloat(0)] + boxes + [60_000]
                     let distances = zip(points, points.dropFirst()).map { ($1 - $0) / 10 }
-                    XCTAssertLessThanOrEqual(distances.max()!, 500, "\(city) seed \(seed), \(speed) pt/s")
+                    let worstGap = distances.enumerated().max { $0.element < $1.element }!
+                    let path = chunks.filter { $0.minX >= points[worstGap.offset] && $0.minX < points[worstGap.offset + 1] }
+                        .map { "\($0.index):\($0.token)@\(Int($0.minX / 10))" }.joined(separator: ",")
+                    XCTAssertLessThanOrEqual(worstGap.element, 500,
+                                             "\(city) seed \(seed), \(speed) pt/s, \(points[worstGap.offset] / 10)...\(points[worstGap.offset + 1] / 10)m [\(path)]")
                     gaps += distances
                 }
             }

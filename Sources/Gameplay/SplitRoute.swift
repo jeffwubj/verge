@@ -27,6 +27,10 @@ final class SplitRoute {
     var reportedBreak = false
     private(set) var lift: CGFloat = 0
     var isOpen: Bool { kind != .stamp || lift >= 1 }
+    /// Endless stamp fork: the seeded open/close cycle that starts once the first press lifts.
+    private(set) var stampCycle: StampCycle?
+    /// True once the first press has fully lifted and the cycle owns the stamp.
+    private(set) var stampCycleStarted = false
 
     @MainActor
     init(kind: Kind, roof: CGRect, id: Int, root: SKNode,
@@ -77,7 +81,7 @@ final class SplitRoute {
         let visibleLead = right - playerX - StampInkBonus.plateWidth / 2
         // Leave a readable interval even if the natural warning just misses the budget.
         let previewLead = max(jumpLead + speed * 0.72, visibleLead + speed * 0.35)
-        guard !flying, speed > 0, lead > visibleLead, !isOpen,
+        guard !flying, speed > 0, lead > visibleLead, !isOpen, !stampCycleStarted,
               visibleLead - jumpLead < speed * 0.65, lead <= previewLead else {
             stampPreview?.isHidden = true
             return
@@ -119,6 +123,34 @@ final class SplitRoute {
         lift = min(1, max(0, (pressProgress - 0.75) / 0.25))
         platform.alpha = 0.35 + lift * 0.65
         return descent * descent
+    }
+
+    /// Arms the cycle from the run seed and this roof's sequence id, so a replayed run
+    /// stamps in the same rhythm without touching the layout RNG.
+    @MainActor
+    func beginStampCycle(seed: UInt64, meters: Int) {
+        guard kind == .stamp, !stampCycleStarted else { return }
+        stampCycleStarted = true
+        stampCycle = StampCycle(seed: seed, routeID: id, meters: meters, roofWidth: roof.width)
+        syncStampCycle()
+    }
+
+    /// Advances the armed cycle. Returns true on the frame the stamp finishes lifting again.
+    @MainActor
+    @discardableResult
+    func advanceStampCycle(dt: TimeInterval) -> Bool {
+        guard stampCycleStarted, var cycle = stampCycle else { return false }
+        let reopened = cycle.advance(dt: dt)
+        stampCycle = cycle
+        syncStampCycle()
+        return reopened
+    }
+
+    @MainActor
+    private func syncStampCycle() {
+        guard let cycle = stampCycle else { return }
+        lift = cycle.lift
+        platform.alpha = 0.35 + lift * 0.65
     }
 
     @MainActor
@@ -303,6 +335,178 @@ final class SplitRoute {
             let lowerRewardY = floor + 12 - (deck.width > 1_000 ? GameConfig.tileSize : 0)
             RooftopIcon.leave.place(in: sign, x: x, y: lowerRewardY)
             RooftopIcon.arrow.place(in: sign, x: x - 22, y: lowerRewardY, angle: -.pi / 2)
+        }
+    }
+}
+
+/// Open/close rhythm of an endless REJECT stamp after its first press lifts.
+///
+/// Both lanes pass the stamp only while the press is fully raised: the lower roof runs under the
+/// raised face, and the upper catwalk exists only while `lift == 1`. While the face is down or
+/// moving, the catwalk is gone and the face blocks the roof; a runner caught under it is crushed
+/// exactly as by the first press.
+///
+/// Every close is telegraphed by `warningDuration` of blinking lamps and hatch marks before the
+/// face moves. The rhythm is planned from the run seed and the roof id, against a reference pace
+/// for that distance, so a replayed run stamps alike. The plan always leaves the runner, at that
+/// pace, room to cross the face during a single open window.
+@MainActor
+struct StampCycle: Equatable {
+    /// Half-width of the lethal face, matching `LevelBuilder.stampCrushHalfWidth`.
+    static let crushHalfWidth: CGFloat = 56
+    /// Seconds between the face starting to drop and the crush turning live.
+    static let closingDuration: TimeInterval = 0.16
+    /// Seconds for the face to rise again.
+    static let openingDuration: TimeInterval = 0.20
+    /// Slack for the longest simulation step plus one rendered frame.
+    static let stepSlack: TimeInterval = 0.08
+    /// Shortest landed hold that still reads as a closed stamp.
+    static let minimumHold: TimeInterval = 0.22
+
+    let openDuration: TimeInterval
+    let warningDuration: TimeInterval
+    let closedHold: TimeInterval
+    /// Pace the rhythm was planned for.
+    let referenceSpeed: CGFloat
+    private(set) var phase: Phase = .open
+    private(set) var phaseTime: TimeInterval = 0
+
+    enum Phase: Equatable { case open, warning, closing, closed, opening }
+
+    /// Reference pace of a normal endless run at `meters`: the opening pace, rising to the
+    /// endless cap. The live runner can be faster or slower; the plan keeps a wide margin.
+    static func referenceSpeed(meters: Int) -> CGFloat {
+        let t = min(1, max(0, CGFloat(meters) / 3_000))
+        return 260 + 430 * t
+    }
+
+    init(seed: UInt64, routeID: Int, meters: Int, roofWidth: CGFloat) {
+        var rng = SeededRNG(seed: seed ^ (UInt64(truncatingIfNeeded: routeID) &* 0x9E37_79B9) ^ 0x5A3C_1E55)
+        // Early roofs stay forgiving; from 600 m the rhythm tightens until 3 km.
+        let t = min(1.0, max(0.0, Double(meters - 600) / 2_400))
+        func lerp(_ a: Double, _ b: Double) -> Double { a + (b - a) * t }
+        let speed = Self.referenceSpeed(meters: meters)
+        referenceSpeed = speed
+        warningDuration = lerp(0.64, 0.46)
+        let hold = lerp(0.42, 0.66) * rng.double(in: 0.92...1.08)
+        closedHold = max(Self.minimumHold, hold)
+        // Crossing budget: from the moment the face lifts, the reference runner must reach the
+        // face, clear it and leave the catwalk before the warning starts.
+        let half = GameConfig.playerWidth / 2
+        let anchorLead = roofWidth / 2
+        let cross = TimeInterval((anchorLead + Self.crushHalfWidth + half + 124 + half) / speed)
+        let needed = Self.openingDuration + cross + Self.stepSlack
+        openDuration = max(lerp(1.50, 0.90), needed) * rng.double(in: 1.0...1.10)
+    }
+
+    /// 0 landed, 1 fully raised.
+    var lift: CGFloat {
+        switch phase {
+        case .open, .warning: return 1
+        case .closing: return CGFloat(1 - min(1, phaseTime / Self.closingDuration))
+        case .closed: return 0
+        case .opening: return CGFloat(min(1, phaseTime / Self.openingDuration))
+        }
+    }
+
+    var isOpen: Bool { phase == .open || phase == .warning }
+
+    /// Blinking telegraph, 0...1. Steady at its peak under Reduce Motion.
+    var warningPulse: CGFloat {
+        guard phase == .warning else { return 0 }
+        if MotionEffectsPolicy.prefersReducedMotion { return 1 }
+        return CGFloat(0.55 + 0.45 * sin(phaseTime * 2 * .pi * 4.5))
+    }
+
+    /// Seconds from the face landing until it is fully raised again.
+    var closedSpan: TimeInterval { closedHold + Self.openingDuration }
+
+    /// Advances one step. Returns true on the frame the face is fully raised again.
+    @discardableResult
+    mutating func advance(dt: TimeInterval) -> Bool {
+        phaseTime += dt
+        var reopened = false
+        // Phases are short, but a long frame may cross more than one boundary.
+        for _ in 0..<4 {
+            switch phase {
+            case .open where phaseTime >= openDuration:
+                enter(.warning, overflow: phaseTime - openDuration)
+            case .warning where phaseTime >= warningDuration:
+                enter(.closing, overflow: phaseTime - warningDuration)
+            case .closing where phaseTime >= Self.closingDuration:
+                enter(.closed, overflow: phaseTime - Self.closingDuration)
+            case .closed where phaseTime >= closedHold:
+                enter(.opening, overflow: phaseTime - closedHold)
+            case .opening where phaseTime >= Self.openingDuration:
+                enter(.open, overflow: phaseTime - Self.openingDuration)
+                reopened = true
+            default:
+                return reopened
+            }
+        }
+        return reopened
+    }
+
+    private mutating func enter(_ next: Phase, overflow: TimeInterval) {
+        phase = next
+        phaseTime = max(0, overflow)
+    }
+
+    /// Seconds a runner at `speed` needs, once the face lifts, to clear it on the lower roof.
+    static func lowerLaneClearTime(roofWidth: CGFloat, speed: CGFloat) -> TimeInterval {
+        TimeInterval((roofWidth / 2 + crushHalfWidth + GameConfig.playerWidth / 2) / max(speed, 1))
+    }
+}
+
+/// Lamps and hatch marks that blink before the stamp drops, so the warning never relies on color.
+@MainActor
+enum StampWarningVisuals {
+    static let nodeName = "stamp.warning"
+
+    static func make(anchorX: CGFloat, roofY: CGFloat) -> SKNode {
+        let root = SKNode()
+        root.name = nodeName
+        root.zPosition = 13
+        root.isHidden = true
+        let lamp = UIColor(red: 1, green: 0.86, blue: 0.25, alpha: 1)
+        for side: CGFloat in [-1, 1] {
+            let housing = SKSpriteNode(color: UIColor(white: 0.06, alpha: 0.92), size: CGSize(width: 16, height: 16))
+            housing.position = CGPoint(x: anchorX + side * 74, y: roofY + 64)
+            root.addChild(housing)
+            let bulb = SKShapeNode(circleOfRadius: 5)
+            bulb.name = "stamp.warning.lamp"
+            bulb.fillColor = lamp
+            bulb.strokeColor = .white
+            bulb.lineWidth = 1.5
+            bulb.position = housing.position
+            root.addChild(bulb)
+        }
+        // Down chevrons over the face's landing zone: the press is about to come down.
+        for i in 0..<3 {
+            let path = CGMutablePath()
+            let y = roofY + 50 - CGFloat(i * 9)
+            path.move(to: CGPoint(x: anchorX - 10, y: y + 5))
+            path.addLine(to: CGPoint(x: anchorX, y: y))
+            path.addLine(to: CGPoint(x: anchorX + 10, y: y + 5))
+            let chevron = SKShapeNode(path: path)
+            chevron.name = "stamp.warning.chevron"
+            chevron.strokeColor = lamp
+            chevron.lineWidth = 3
+            chevron.lineCap = .square
+            root.addChild(chevron)
+        }
+        return root
+    }
+
+    static func update(_ node: SKNode, cycle: StampCycle?) {
+        guard let cycle, cycle.phase == .warning || cycle.phase == .closing else {
+            node.isHidden = true
+            return
+        }
+        node.isHidden = false
+        let pulse = cycle.phase == .closing ? 1 : cycle.warningPulse
+        for child in node.children {
+            child.alpha = child.name == "stamp.warning.chevron" ? 0.35 + 0.65 * pulse : 0.25 + 0.75 * pulse
         }
     }
 }

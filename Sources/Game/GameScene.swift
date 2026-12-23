@@ -1596,7 +1596,8 @@ public final class GameScene: SKScene {
 
             case .buildingCollapsed:
                 audio.playCrumble()
-                quake(0.045)
+                // Reduce Motion keeps the cracks and the sink but softens the jolt.
+                quake(MotionEffectsPolicy.prefersReducedMotion ? 0.012 : 0.045)
 
             case .bombLaunched:
                 audio.playBombLaunch()
@@ -3032,7 +3033,8 @@ public final class GameScene: SKScene {
         ViewportCamera.targetCameraY(
             playerY: playerY,
             isOnFloor: isOnFloor,
-            velocityX: controller.velocity.x
+            velocityX: controller.velocity.x,
+            collapseSink: controller.isDead ? nil : levelBuilder.collapseSinkNear(playerX: controller.position.x)
         )
     }
 

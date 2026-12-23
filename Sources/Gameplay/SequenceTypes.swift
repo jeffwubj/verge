@@ -100,6 +100,33 @@ public struct CollapseState {
     /// How far the roof is meant to sink during one normal crossing. The next roof is planned from this.
     public var plannedSink: CGFloat
 
+    // Endless towers only. Daily collapses leave every field below at its default and keep the classic fall.
+    /// The tower reacts when the runner comes near, not only when their feet land on it.
+    public var proximityTriggered: Bool
+    /// How this tower gives way. Nil on daily collapses.
+    public var style: CollapseStyle?
+    /// Seconds from the trigger until the runner comes near. Drives the crack opening.
+    public var elapsed: TimeInterval
+    /// Seconds the sink takes to reach `plannedSink` after the hold.
+    public var rampDuration: TimeInterval
+    /// Downward speed once the runner has left the roof.
+    public var leaveSpeed: CGFloat
+    /// Final drop below the built height. The roof stops here.
+    public var finalDepth: CGFloat
+    /// Layout speed of the chunk, used to predict the sink at a normal exit.
+    public var referenceSpeed: CGFloat
+    /// Late roofs keep dropping at this speed while the runner stays on them. Zero earlier.
+    public var standSpeed: CGFloat
+    /// Sink the roof reaches on its own after the hold. `plannedSink` is what a normal exit sees,
+    /// which is smaller when a short roof is crossed before the ramp ends.
+    public var crossingSink: CGFloat
+    /// Points before the near edge where the approach starts.
+    public var approachLead: CGFloat
+    /// Set once the runner has cleared the far edge.
+    public var runnerLeft: Bool
+    /// The runner has stood on this roof since it triggered.
+    public var runnerVisited: Bool
+
     public init(
         triggered: Bool = false,
         fallVelocityY: CGFloat = -60,
@@ -110,7 +137,19 @@ public struct CollapseState {
         finished: Bool = false,
         contactDelay: TimeInterval = 0,
         contactTimer: TimeInterval = 0,
-        plannedSink: CGFloat = 0
+        plannedSink: CGFloat = 0,
+        proximityTriggered: Bool = false,
+        style: CollapseStyle? = nil,
+        elapsed: TimeInterval = 0,
+        rampDuration: TimeInterval = 0.4,
+        leaveSpeed: CGFloat = 0,
+        finalDepth: CGFloat = 0,
+        referenceSpeed: CGFloat = 300,
+        standSpeed: CGFloat = 0,
+        crossingSink: CGFloat = 0,
+        approachLead: CGFloat = 420,
+        runnerLeft: Bool = false,
+        runnerVisited: Bool = false
     ) {
         self.triggered = triggered
         self.fallVelocityY = fallVelocityY
@@ -122,7 +161,22 @@ public struct CollapseState {
         self.contactDelay = contactDelay
         self.contactTimer = contactTimer
         self.plannedSink = plannedSink
+        self.proximityTriggered = proximityTriggered
+        self.style = style
+        self.elapsed = elapsed
+        self.rampDuration = rampDuration
+        self.leaveSpeed = leaveSpeed
+        self.finalDepth = finalDepth
+        self.referenceSpeed = referenceSpeed
+        self.standSpeed = standSpeed
+        self.crossingSink = crossingSink
+        self.approachLead = approachLead
+        self.runnerLeft = runnerLeft
+        self.runnerVisited = runnerVisited
     }
+
+    /// Current sink below the built height. Zero until the tower starts to give way.
+    public var sunkDepth: CGFloat { max(0, -offsetY) }
 }
 
 /// A boat deck that rides the canal. Collision follows the same offset as the hull.

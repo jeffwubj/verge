@@ -259,7 +259,8 @@ final class WorkdayStoryTests: XCTestCase {
             )
             guard case .paid = payout else { return XCTFail("No payout on generated follow-up for \(city)") }
             XCTAssertTrue(story.settled)
-            for right in stride(from: target.x + 100, through: target.x + 7_000, by: 100) where story.first == nil {
+            // Towers can occupy the roofs this search used to use. The next story still has to appear.
+            for right in stride(from: target.x + 100, through: target.x + 12_000, by: 100) where story.first == nil {
                 _ = builder.update(dt: 1.0 / 60, playerPosition: CGPoint(x: right - 320, y: 9),
                                    playerVelocityX: 220, isPlayerDashing: false,
                                    cameraLeftX: right - 650, cameraRightX: right)

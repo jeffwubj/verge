@@ -47,13 +47,24 @@ enum ViewportCamera {
         return playerX - runnerOffsetFromCenter
     }
 
+    /// Share of a tower's sink the camera follows. The rest stays on screen as the drop, so the
+    /// neighbouring roofs rise relative to the runner while the tower gives way under them.
+    static let collapseFollow: CGFloat = 0.3
+    /// Most the runner may drift below the normal framing before the camera follows the rest.
+    static let collapseMaxLag: CGFloat = 64
+
     static func targetCameraY(
         playerY: CGFloat,
         isOnFloor: Bool,
-        velocityX: CGFloat
+        velocityX: CGFloat,
+        collapseSink: CGFloat? = nil
     ) -> CGFloat {
         let speedLook = min(14, max(0, (velocityX - 160) * 0.02))
-        let desired = playerY + (isOnFloor ? 12 : 6) - speedLook
+        var desired = playerY + (isOnFloor ? 12 : 6) - speedLook
+        if let sink = collapseSink, sink > 0 {
+            let lag = min(collapseMaxLag, sink * (1 - collapseFollow))
+            desired += lag
+        }
         return min(262, max(56, desired))
     }
 

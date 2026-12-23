@@ -95,6 +95,18 @@ public final class LevelBuilder {
         supportShiftY = chunk.frame.maxY - previousTop
     }
 
+    /// How far the endless tower under or beside the runner has sunk, for a camera that holds part of its height.
+    /// Nil when no tower near the runner is giving way.
+    public func collapseSinkNear(playerX: CGFloat) -> CGFloat? {
+        var deepest: CGFloat?
+        for chunk in chunks {
+            guard let collapse = chunk.collapseState, collapse.proximityTriggered, collapse.triggered else { continue }
+            guard playerX >= chunk.baseFrame.minX - 40, playerX <= chunk.baseFrame.maxX + 40 else { continue }
+            deepest = max(deepest ?? 0, collapse.sunkDepth)
+        }
+        return deepest
+    }
+
     /// Vertical shift the grounded runner should follow so their feet stay on a moving support.
     public func supportShift(playerX: CGFloat, feetY: CGFloat) -> CGFloat? {
         guard let ridden = riddenSupport, let shift = supportShiftY, shift != 0 else { return nil }
@@ -115,6 +127,9 @@ public final class LevelBuilder {
         return solidRectsCache
     }
 
+    /// Stamp roofs whose current contact was blocked by a dash or flight. The event is
+    /// reported once, but the stamp stays armed while the face is still down.
+    private var blockedStampContacts: Set<Int> = []
     private var lastSplitIndex = -1
     private var upcomingSplits: [SplitRoute.Kind] = []
     private var splitRNG = SeededRNG(seed: 1)
@@ -138,6 +153,16 @@ public final class LevelBuilder {
     var lastCityCast: CityCastCharacter?
     /// Pieces already announced, so the enter cue plays once per stretch.
     var announcedSetPieceIndex: Int?
+    /// Endless collapse spacing. Distance of the last tower that gives way, London escapes included.
+    var lastCollapseMeters: Int?
+    /// Style and sink of the previous tower, so the next one does not repeat it.
+    var lastCollapseState: CollapseState?
+    /// Chunk index of the last tower, to keep an ordinary roof between two towers.
+    var lastCollapseChunkIndex = -10
+    /// Distance by which the next tower is planned. Redrawn after every tower.
+    var nextCollapseDueMeters = TowerCollapseRules.firstDueMeters
+    /// Stream for collapse spacing and draws. Separate from the layout generator.
+    var collapseRNG = SeededRNG(seed: 1)
 
     func splitRoute(nearX x: CGFloat) -> SplitRoute? {
         for chunk in chunks {
@@ -261,6 +286,7 @@ public final class LevelBuilder {
         self.endlessFallbackReason = nil
         self.endlessChunkIsSpecial = false
         self.lastAbilityMeters = nil
+        blockedStampContacts.removeAll()
         for chunk in chunks {
             removeChunkNodes(chunk)
         }
@@ -282,6 +308,11 @@ public final class LevelBuilder {
         lastCityCastX = nil
         lastCityCast = nil
         announcedSetPieceIndex = nil
+        lastCollapseMeters = nil
+        lastCollapseState = nil
+        lastCollapseChunkIndex = -10
+        nextCollapseDueMeters = TowerCollapseRules.firstDueMeters
+        collapseRNG = SeededRNG(seed: seed ^ 0x7A11_C0DE)
         curIndex = 0
         nextIndex = rng.int(in: 2...4)
         nextTypeIndex = pickWeightedSetPieceIndex()
@@ -470,8 +501,68 @@ public final class LevelBuilder {
                 noteSupportShift(chunk: chunk, previousTop: previousTop)
             }
 
-            // Collapsing building state machine. The roof stays put until the runner's feet are on it.
-            if var collapse = chunk.collapseState, !collapse.finished {
+            // Endless towers react to the approach: standing on the roof, flying over it, or brushing
+            // past either edge. Cracks open and debris falls before the big sink.
+            if var collapse = chunk.collapseState, collapse.proximityTriggered, !collapse.finished {
+                let feetOnRoof = groundedFeetY.map { abs($0 - chunk.frame.maxY) <= 3 } ?? false
+                let overRoof = playerPosition.x >= chunk.frame.minX - 2 && playerPosition.x <= chunk.frame.maxX + 2
+                let roofRect = CGRect(x: chunk.baseFrame.minX, y: chunk.baseFrame.minY,
+                                      width: chunk.baseFrame.width, height: chunk.baseFrame.height)
+                if !collapse.triggered,
+                   TowerCollapseRules.runnerIsNear(collapse, roof: roofRect, runner: playerPosition) {
+                    collapse.triggered = true
+                    collapse.elapsed = 0
+                    events.append(.buildingCollapsed(at: CGPoint(x: chunk.frame.midX, y: chunk.frame.maxY)))
+                    ShardBurstEmitter.emitGibs(
+                        in: CGRect(x: chunk.frame.minX, y: chunk.frame.maxY - 20, width: chunk.frame.width, height: 24),
+                        into: foregroundLayer,
+                        count: 14,
+                        speedXRange: -110...110,
+                        speedYRange: 20...110,
+                        gravity: -460
+                    )
+                }
+                if collapse.triggered {
+                    let reduced = MotionEffectsPolicy.prefersReducedMotion
+                    let onRoof = feetOnRoof && overRoof
+                    let previousDepth = collapse.sunkDepth
+                    TowerCollapseRules.advance(
+                        &collapse,
+                        dt: clampedDT,
+                        runnerOnRoof: onRoof,
+                        runnerPast: playerPosition.x > chunk.baseFrame.maxX + 6
+                    )
+                    CitySceneBuilders.openCollapseDamage(on: chunk.rootNode, opening: TowerCollapseRules.crackOpening(collapse))
+                    // A roof that drops faster than the runner falls leaves them behind; they fall normally.
+                    if collapse.sunkDepth != previousDepth {
+                        let previousTop = chunk.frame.maxY
+                        chunk.applyCollapseOffset(collapse.offsetY)
+                        noteSupportShift(chunk: chunk, previousTop: previousTop)
+                    }
+                    // Cracks shedding grit while the roof holds, heavier once it drops.
+                    collapse.debrisTimer += clampedDT
+                    let shedding = collapse.sunkDepth > 0.5
+                    let interval = MotionEffectsPolicy.spawnInterval(shedding ? 0.16 : 0.3)
+                    if collapse.debrisTimer >= interval, collapse.sunkDepth < collapse.finalDepth - 0.5 {
+                        collapse.debrisTimer = 0
+                        ShardBurstEmitter.emitGibs(
+                            in: CGRect(x: chunk.frame.minX, y: chunk.frame.maxY - 12, width: chunk.frame.width, height: 16),
+                            into: foregroundLayer,
+                            count: reduced ? 1 : (shedding ? 4 : 2),
+                            speedXRange: -90...90,
+                            speedYRange: shedding ? 10...80 : -20...30,
+                            gravity: -420
+                        )
+                    }
+                    if TowerCollapseRules.isSpent(collapse) || chunk.frame.maxY < GameConfig.abyssY - 220 {
+                        collapse.finished = true
+                    }
+                }
+                chunk.collapseState = collapse
+            }
+
+            // Daily collapsing building. The roof stays put until the runner's feet are on it.
+            if var collapse = chunk.collapseState, !collapse.proximityTriggered, !collapse.finished {
                 let feetOnRoof = groundedFeetY.map { abs($0 - chunk.frame.maxY) <= 3 } ?? false
                 let overRoof = playerPosition.x >= chunk.frame.minX - 2 && playerPosition.x <= chunk.frame.maxX + 2
                 if !collapse.triggered && feetOnRoof && overRoof {
@@ -604,7 +695,13 @@ public final class LevelBuilder {
                                        cameraY: cameraY, chunks: chunks, flying: isPlayerFlying)
                 }
                 var descent: CGFloat = 0
-                if let route, visible, leg.phase != .waiting, !route.isOpen {
+                if let route, route.stampCycleStarted {
+                    // After the first lift the endless stamp keeps opening and closing.
+                    // Later lifts are routine, so only the first one reports a release.
+                    route.advanceStampCycle(dt: clampedDT)
+                    let lift = route.lift
+                    leg.legBottomNode.position.y = leg.targetBottomY + StampInkBonus.pressTravel * lift * lift * (3 - 2 * lift)
+                } else if let route, visible, leg.phase != .waiting, !route.isOpen {
                     descent = route.advancePress(dt: clampedDT, lead: leg.anchorX - playerPosition.x,
                                                  speed: playerVelocityX)
                 }
@@ -645,8 +742,18 @@ public final class LevelBuilder {
                     break
                 }
                 // Anyone caught under the stamp face is crushed; the roof edges beside it stay safe.
-                let crushLifted = stampInkEnabled && leg.ink?.crushLifted == true
-                if leg.ink?.route == nil, !crushLifted, !leg.crushedPlayer, leg.phase != .waiting {
+                // A cycling stamp crushes again whenever its face comes back down.
+                // A dash or flight only blocks the contact in front of it. The scene treats that
+                // event as a smash and the runner lives, so the stamp must stay armed: once the
+                // dash ends, a runner still under the face is crushed, and the next close can
+                // catch them again.
+                if route?.stampCycleStarted == true, route?.isOpen == true {
+                    leg.crushedPlayer = false
+                    blockedStampContacts.remove(chunk.index)
+                }
+                let cyclingFaceDown = route?.stampCycleStarted == true && route?.isOpen == false
+                let crushLifted = stampInkEnabled && leg.ink?.crushLifted == true && !cyclingFaceDown
+                if leg.ink?.route == nil || cyclingFaceDown, !crushLifted, leg.phase != .waiting {
                     let faceBottomY = leg.legBottomNode.position.y
                     let crushZone = CGRect(
                         x: leg.anchorX - Self.stampCrushHalfWidth,
@@ -655,8 +762,20 @@ public final class LevelBuilder {
                         height: max(Self.stampCrushMinHeight, chunk.baseFrame.maxY + Self.stampCrushMinHeight - faceBottomY)
                     )
                     if playerRect.intersects(crushZone) {
-                        leg.crushedPlayer = true
-                        events.append(.giantLegCrushedPlayer)
+                        let blocked = isPlayerDashing || isPlayerFlying
+                        if blocked {
+                            if blockedStampContacts.insert(chunk.index).inserted {
+                                events.append(.giantLegCrushedPlayer)
+                            }
+                        } else {
+                            blockedStampContacts.remove(chunk.index)
+                            if !leg.crushedPlayer {
+                                leg.crushedPlayer = true
+                                events.append(.giantLegCrushedPlayer)
+                            }
+                        }
+                    } else {
+                        blockedStampContacts.remove(chunk.index)
                     }
                 }
                 if stampInkEnabled {
@@ -672,6 +791,10 @@ public final class LevelBuilder {
                         groundedFeetY: groundedFeetY,
                         events: &events
                     )
+                }
+                if let route, route.stampCycleStarted,
+                   let warning = chunk.rootNode.childNode(withName: StampWarningVisuals.nodeName) {
+                    StampWarningVisuals.update(warning, cycle: route.stampCycle)
                 }
                 // Match original Leg.m parallax drift on upper leg section.
                 let dxFromPlayer = leg.anchorX - playerPosition.x
@@ -1193,9 +1316,11 @@ public final class LevelBuilder {
                 width = floor(rng.cgFloat(in: minWidthTiles...maxWidthTiles)) * tile
             }
 
-            // Safety constraints mirroring original Sequence.m.
+            // Safety constraints mirroring original Sequence.m. Endless towers give way on a timer
+            // rather than the classic width rule, and the spacing guarantee needs them to stay.
             let approxHeight = max(80, topY - Self.buildingFloorBottomY)
-            if (seqType == .collapse && width / approxHeight > vx * 0.015) ||
+            let collapseTooWide = generationMode == .legacy && seqType == .collapse && width / approxHeight > vx * 0.015
+            if collapseTooWide ||
                 (seqType == .bomb && width < max(360, vx * 1.4)) ||
                 (seqType == .crane && (topY < 48 || (generationMode == .legacy && width < tile * 24))) ||
                 (seqType == .leg && !(generationMode == .endless && stampInkEnabled) && width > tile * 28) {
@@ -1266,6 +1391,10 @@ public final class LevelBuilder {
             // A boss roof replaces whatever was planned here; it is not a fallback.
             activeEndlessPlan = nil
             endlessChunkIsSpecial = true
+        }
+
+        if generationMode == .endless, curIndex >= 2, let prev {
+            applyCollapseSpacing(seqType: &seqType, prev: prev, originX: &originX, topY: &topY, width: width, vx: vx)
         }
 
         // Snap crane & billboard widths to 32pt tile grid.
@@ -1443,25 +1572,35 @@ public final class LevelBuilder {
         if seqType == .crane || seqType == .billboard {
             CitySceneBuilders.addCityTrim(frame: chunkFrame, city: modifiers.city, to: rootNode)
         } else if seqType == .collapse {
-            CitySceneBuilders.addCollapseCracks(frame: chunkFrame, to: rootNode)
+            if generationMode == .endless {
+                CitySceneBuilders.addTowerDamage(frame: chunkFrame, seed: facadeSeed, to: rootNode)
+            } else {
+                CitySceneBuilders.addCollapseCracks(frame: chunkFrame, to: rootNode)
+            }
         }
 
         // Set-piece interactive actors.
         if seqType == .collapse {
             if generationMode == .endless {
-                // Each roof draws its own sink and pause inside the band for this distance.
-                // A separate stream keeps the rest of the layout on the run seed.
+                // Each tower draws its own style, hold, sink and final depth inside the band for this
+                // distance. A separate stream keeps the rest of the layout on the run seed.
                 let meters = max(0, Int((originX / 10).rounded()))
-                var sinkRNG = SeededRNG(seed: currentSeed ^ 0xC011_A95E ^ (UInt64(curIndex) &* 0x9E37_79B9))
-                let sink = CitySetPiecePlanner.collapseSink(meters: meters, rng: &sinkRNG)
-                let hold = CitySetPiecePlanner.collapseHold(meters: meters, rng: &sinkRNG)
-                let crossing = max(0.35, width / vx)
-                collapseState = CollapseState(
-                    fallVelocityY: -sink / (2 * crossing),
-                    accelerationY: -sink / (crossing * crossing),
-                    contactDelay: hold,
-                    plannedSink: sink
+                var sinkRNG = TowerCollapseRules.stream(seed: currentSeed, chunkIndex: curIndex)
+                var state = TowerCollapseRules.makeState(
+                    meters: meters, width: width, topY: topY, referenceSpeed: vx,
+                    previous: lastCollapseState, rng: &sinkRNG
                 )
+                // A roof laid out from a sunk lip must still be reachable from where this tower will be.
+                // A low roof cannot take the whole band. Cap the motion and the planned lip together
+                // so the next roof is laid out from the sink this tower actually reaches.
+                let room = max(4, topY - 38 - GameConfig.tileSize)
+                if state.crossingSink > room {
+                    state.crossingSink = room
+                    state.plannedSink = min(state.plannedSink, room)
+                    state.finalDepth = max(state.finalDepth, state.crossingSink + 8)
+                }
+                state.plannedSink = min(state.plannedSink, room)
+                collapseState = state
             } else {
                 // Daily runs keep the classic fall, but it still waits for contact.
                 collapseState = CollapseState(contactDelay: 0.08)
@@ -1617,7 +1756,10 @@ public final class LevelBuilder {
                 rootNode.addChild(low.node)
                 obstacles.append(low)
             }
-        } else if seqType == .roof, generationMode == .endless, let plan = activeEndlessPlan {
+        } else if (seqType == .roof || seqType == .collapse), generationMode == .endless, let plan = activeEndlessPlan {
+            // A tower keeps the roof's actions, but its jitter must not move the layout stream.
+            // Later chunks, including the stamp leg, stay on the draws the route already used.
+            let layoutRNG = rng
             obstacles.append(contentsOf: placeEndlessObstacles(
                 pattern: plan.pattern,
                 originX: originX,
@@ -1626,6 +1768,7 @@ public final class LevelBuilder {
                 vx: vx,
                 into: rootNode
             ))
+            if seqType == .collapse { rng = layoutRNG }
             if plan.pattern == .stepUpReward {
                 for step in Self.rewardSteps(on: chunkFrame) {
                     solidRects.append(step)
@@ -1819,10 +1962,152 @@ public final class LevelBuilder {
             placeCityCastIfNeeded(on: chunk, width: width, topY: topY, originX: originX)
         }
         chunks.append(chunk)
+        if generationMode == .endless, chunk.collapseState != nil {
+            lastCollapseMeters = max(0, Int((chunk.baseFrame.minX / 10).rounded()))
+            lastCollapseState = chunk.collapseState
+            lastCollapseChunkIndex = chunk.index
+            // The next tower is due 440 to 500 m on, which leaves room to find an eligible roof
+            // before the hard spacing runs out.
+            nextCollapseDueMeters = lastCollapseMeters! + TowerCollapseRules.spacingDueMeters - collapseRNG.int(in: 0...60)
+        }
         if generationMode == .endless, curIndex >= 2 {
             recordEndlessChunk(chunk, previous: prev)
         }
         curIndex += 1
+    }
+
+    /// Endless collapse spacing and exclusions. Daily runs never call this.
+    ///
+    /// A tower only gives way on a plain roof: never on a hallway, a boss, a crossing bank, a boat,
+    /// a car deck, a traffic road, or straight after a gallery. The first tower lands between 700
+    /// and 1100 m, and after that one is planned every 500 m and forced before 760 m have passed.
+    private func applyCollapseSpacing(
+        seqType: inout SequenceType,
+        prev: SequenceChunk,
+        originX: inout CGFloat,
+        topY: inout CGFloat,
+        width: CGFloat,
+        vx: CGFloat
+    ) {
+        let meters = max(0, Int((originX / 10).rounded()))
+        // London's escape roof is part of a planned stretch. It keeps its place and counts for spacing.
+        if pendingSetPieceStep?.type == .collapse { return }
+        let sinceLast = lastCollapseMeters.map { meters - $0 } ?? Int.max
+        let first = lastCollapseMeters == nil
+        let due = meters >= nextCollapseDueMeters
+        // Past the due point, a tower may follow a special roof. Waiting for a plain pair
+        // lets a gallery, a road and a boss use up the whole spacing window.
+        let overdue = due || (first
+            ? meters >= TowerCollapseRules.firstByMeters - 120
+            : sinceLast >= TowerCollapseRules.spacingMaxMeters - 60)
+        let eligible = collapseRoofIsEligible(seqType: seqType, prev: prev, originX: originX,
+                                              meters: meters, width: width, overdue: overdue)
+
+        if seqType == .collapse {
+            // The director's own pick still has to obey the spacing and the exclusions.
+            let tooEarly = meters < TowerCollapseRules.earliestMeters
+            let minGap = meters < TowerCollapseRules.middleMeters ? TowerCollapseRules.spacingDueMeters : 280
+            let tooClose = sinceLast < minGap
+            if !eligible || tooEarly || tooClose {
+                seqType = .roof
+                endlessChunkIsSpecial = false
+                // The slot was not used. Let the director offer another special soon,
+                // or a rejected tower eats the leg, bomb and crane cadence.
+                endlessDirector?.deferSpecial()
+            } else {
+                raiseRoofForCollapse(prev: prev, originX: &originX, topY: &topY, meters: meters, vx: vx)
+            }
+            return
+        }
+        guard seqType == .roof, eligible else { return }
+
+        if first, meters < TowerCollapseRules.earliestMeters { return }
+        // Before the middle band, keep a full gap even when a roof is forced.
+        if !first, meters < TowerCollapseRules.middleMeters, sinceLast < TowerCollapseRules.spacingDueMeters {
+            return
+        }
+        // Take the roof once the tower is due. Past the hard spacing, take the first roof that can hold one.
+        guard overdue else { return }
+        seqType = .collapse
+        endlessChunkIsSpecial = true
+        // Keep the roof's plan so the tower still carries the boxes and beams that roof was built with.
+        raiseRoofForCollapse(prev: prev, originX: &originX, topY: &topY, meters: meters, vx: vx)
+    }
+
+    /// A due tower on a low roof is raised just enough for the band's sink, but never higher than
+    /// a jump from the previous roof. The gap is pulled in if the rise would otherwise be out of reach.
+    private func raiseRoofForCollapse(
+        prev: SequenceChunk,
+        originX: inout CGFloat,
+        topY: inout CGFloat,
+        meters: Int,
+        vx: CGFloat
+    ) {
+        let tile = GameConfig.tileSize
+        let floorLip = 38 + tile
+        let need = floorLip + TowerCollapseRules.crossingSinkRange(meters: meters).upperBound
+        let reachTop = prev.baseFrame.maxY + 4 * tile
+        let ceiling: CGFloat = 228
+        let target = min(ceiling, reachTop, max(topY, need))
+        guard target > topY + 0.5 else { return }
+        topY = target
+        let rise = topY - prev.baseFrame.maxY
+        let g = GameConfig.gravity
+        let vEff = GameConfig.maxJumpSpeed * 1.12
+        let discriminant = max(0, vEff * vEff - 2 * g * rise)
+        let airTime = (vEff + sqrt(discriminant)) / g
+        let maxSafe = max(68, vx * airTime * 0.66)
+        let gap = originX - prev.baseFrame.maxX
+        if gap > maxSafe {
+            originX = prev.baseFrame.maxX + floor(maxSafe / tile) * tile
+        }
+    }
+
+    private func collapseRoofIsEligible(
+        seqType: SequenceType,
+        prev: SequenceChunk,
+        originX: CGFloat,
+        meters: Int,
+        width: CGFloat,
+        overdue: Bool
+    ) -> Bool {
+        guard seqType == .roof || seqType == .collapse else { return false }
+        // Set pieces, galleries and the long split keep their own geometry.
+        guard pendingSetPieceStep == nil, longSplitRemaining == 0 else { return false }
+        // One ordinary roof between two towers. Past the spacing limit the tower may follow a
+        // hallway or a special, but never another tower and never a gallery.
+        guard curIndex - lastCollapseChunkIndex >= 2 else { return false }
+        // A gallery roof never carries a tower. The plain roof after the gallery may, once the tower is due.
+        guard prev.splitRoute == nil || overdue || meters >= nextCollapseDueMeters else { return false }
+        if !overdue {
+            guard prev.type == .roof else { return false }
+        } else {
+            guard prev.type != .collapse else { return false }
+        }
+        // Crossing banks, boats and the roof right after a crossing stay ordinary.
+        guard prev.waterRects.isEmpty, !prev.isSetPieceBoat else { return false }
+        if !overdue {
+            guard prev.citySetPiece == nil else { return false }
+        } else if prev.citySetPiece == .waterCrossing {
+            return false
+        }
+        // Never on a road deck or in a district that still owes its traffic stretch. A traffic district
+        // is 400 m long, so its plain roofs can still carry a tower once the road stretch is built.
+        // The road itself and the roof leaving it stay ordinary. A plain roof elsewhere in the
+        // district can still carry a tower; the road is built as its own chunks.
+        // The road deck never gives way. The roof that leaves the road may, once a tower is due,
+        // so a traffic district does not swallow the spacing window.
+        guard activeEndlessPlan?.pattern != .trafficJam else { return false }
+        if prev.isTrafficOverpass, !overdue { return false }
+        // The boss is built on the first chunk that starts at the reserved X. A roof that starts
+        // before that X is not the boss, even when the roof itself runs past the reservation.
+        // Requiring the whole roof to end before the reservation threw that last roof away and
+        // pushed the next tower past the boss, which opened gaps over 800 m.
+        guard originX < nextBossWorldX else { return false }
+        if prev.bossState != nil, !overdue { return false }
+        // Wide enough to read. Height is handled by raising the roof when the tower is committed.
+        guard width >= 160 else { return false }
+        return true
     }
 
     // MARK: - Reachability-Safe Gap Math
@@ -2076,6 +2361,9 @@ public final class LevelBuilder {
                 leg.legBottomNode.position.y = leg.targetBottomY + StampInkBonus.pressTravel * lift * lift * (3 - 2 * lift)
                 guard route.isOpen else { return }
                 events.append(.stampRaised)
+                route.beginStampCycle(seed: currentSeed, meters: max(0, Int((chunk.baseFrame.minX / 10).rounded())))
+                let warning = StampWarningVisuals.make(anchorX: leg.anchorX, roofY: chunk.baseFrame.maxY)
+                chunk.rootNode.addChild(warning)
             } else {
                 guard ink.settleTimer >= StampInkBonus.settleDuration else { return }
             }

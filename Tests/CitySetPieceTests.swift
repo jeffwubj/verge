@@ -15,7 +15,8 @@ final class CitySetPieceTests: XCTestCase {
         var probe: CGFloat = 0
         while probe < untilX {
             // Keep the camera left edge at zero so finished stretches stay alive for inspection.
-            _ = builder.update(dt: 1 / 60, playerPosition: CGPoint(x: probe, y: 200), playerVelocityX: speed,
+            // High enough that a passing tower does not start to give way. Collapse tests stand on the roof themselves.
+            _ = builder.update(dt: 1 / 60, playerPosition: CGPoint(x: probe, y: 900), playerVelocityX: speed,
                                isPlayerDashing: false, cameraLeftX: 0, cameraRightX: probe + 400)
             probe += 350
         }
@@ -285,32 +286,26 @@ final class CitySetPieceTests: XCTestCase {
     }
 
     func testMovingSupportsStayGentleEarlyAndGrowLater() {
-        var earlyRNG = SeededRNG(seed: 4)
-        var lateRNG = SeededRNG(seed: 4)
-        let earlySink = CitySetPiecePlanner.collapseSink(meters: 800, rng: &earlyRNG)
-        let lateSink = CitySetPiecePlanner.collapseSink(meters: 3_600, rng: &lateRNG)
-        XCTAssertTrue(CitySetPiecePlanner.collapseSinkRange(meters: 800).contains(earlySink))
-        XCTAssertTrue(CitySetPiecePlanner.collapseSinkRange(meters: 3_600).contains(lateSink))
-        XCTAssertLessThan(CitySetPiecePlanner.collapseSinkRange(meters: 800).upperBound,
-                          CitySetPiecePlanner.collapseSinkRange(meters: 3_600).lowerBound)
-        var holdRNG = SeededRNG(seed: 9)
-        var lateHoldRNG = SeededRNG(seed: 9)
-        XCTAssertGreaterThan(CitySetPiecePlanner.collapseHold(meters: 800, rng: &holdRNG),
-                             CitySetPiecePlanner.collapseHold(meters: 3_600, rng: &lateHoldRNG))
+        XCTAssertEqual(TowerCollapseRules.crossingSinkRange(meters: 800), 24...36)
+        XCTAssertEqual(TowerCollapseRules.crossingSinkRange(meters: 2_000), 40...70)
+        XCTAssertLessThan(TowerCollapseRules.crossingSinkRange(meters: 800).upperBound,
+                          TowerCollapseRules.crossingSinkRange(meters: 3_600).lowerBound)
+        XCTAssertGreaterThan(TowerCollapseRules.holdRange(meters: 800, style: .slow).lowerBound,
+                             TowerCollapseRules.holdRange(meters: 3_600, style: .slow).upperBound)
         XCTAssertEqual(CitySetPiecePlanner.boatBobAmplitude(meters: 900), 0)
         XCTAssertEqual(CitySetPiecePlanner.boatBobAmplitude(meters: 2_000), 3)
         XCTAssertEqual(CitySetPiecePlanner.boatBobAmplitude(meters: 3_600), 5.5)
     }
 
-    func testCollapseRoofWaitsForContactAndThenCarriesTheRunner() throws {
+    func testCollapseRoofStartsOnApproachAndThenCarriesTheRunner() throws {
         let builder = try collapseLevel()
-        let roof = try XCTUnwrap(builder.chunks.first { $0.collapseState != nil })
+        let roof = try XCTUnwrap(builder.chunks.first { $0.collapseState?.proximityTriggered == true })
         let startTop = roof.frame.maxY
-        // Passing overhead is not contact. The roof stays where it was built.
-        for _ in 0..<30 {
-            _ = builder.update(dt: 1 / 60, playerPosition: CGPoint(x: roof.frame.midX, y: startTop + 40),
+        // A runner still well short of the tower leaves it where it was built.
+        for _ in 0..<20 {
+            _ = builder.update(dt: 1 / 60, playerPosition: CGPoint(x: roof.frame.minX - 700, y: startTop + 40),
                                playerVelocityX: 280, isPlayerDashing: false,
-                               cameraLeftX: roof.frame.minX - 200, cameraRightX: roof.frame.maxX + 400)
+                               cameraLeftX: roof.frame.minX - 900, cameraRightX: roof.frame.maxX + 400)
         }
         XCTAssertEqual(roof.frame.maxY, startTop, accuracy: 0.01)
         XCTAssertFalse(roof.collapseState?.triggered ?? true)
@@ -329,7 +324,7 @@ final class CitySetPieceTests: XCTestCase {
             XCTAssertFalse(runner.isDead)
         }
         XCTAssertTrue(roof.collapseState?.triggered ?? false)
-        XCTAssertLessThan(roof.frame.maxY, startTop - 1, "a contacted roof should sink")
+        XCTAssertLessThan(roof.frame.maxY, startTop - 1, "a roof the runner stands on should sink")
         XCTAssertLessThan(lowestGap, 1.2, "feet left the sinking roof by \(lowestGap)")
         XCTAssertEqual(runner.hitbox.minY, roof.frame.maxY, accuracy: 1.0)
     }
@@ -407,9 +402,15 @@ final class CitySetPieceTests: XCTestCase {
             for chunk in builder.chunks {
                 guard let collapse = chunk.collapseState else { continue }
                 let meters = max(0, Int((chunk.baseFrame.minX / 10).rounded()))
-                let band = CitySetPiecePlanner.collapseSinkRange(meters: meters)
-                XCTAssertTrue(band.contains(collapse.plannedSink), "sink \(collapse.plannedSink) outside \(band) at \(meters)m")
+                let band = TowerCollapseRules.crossingSinkRange(meters: meters)
+                // A short crossing can leave before the full sink. The planned lip never exceeds the band,
+                // and a roof with room still sinks inside it.
+                XCTAssertLessThanOrEqual(collapse.crossingSink, band.upperBound + 0.5)
                 XCTAssertGreaterThan(collapse.plannedSink, 0)
+                if chunk.baseFrame.maxY - band.upperBound >= 38 + GameConfig.tileSize {
+                    XCTAssertGreaterThanOrEqual(collapse.crossingSink, band.lowerBound - 0.5,
+                                                "sink \(collapse.crossingSink) under \(band) at \(meters)m")
+                }
                 sinks.insert(Int(collapse.plannedSink.rounded()))
                 signature.append("\(chunk.index):\(Int(collapse.plannedSink)):\(Int((collapse.contactDelay * 100).rounded()))")
             }

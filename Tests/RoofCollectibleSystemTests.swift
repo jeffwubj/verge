@@ -175,3 +175,229 @@ final class RoofCollectibleSystemTests: XCTestCase {
         XCTAssertFalse(PickupContact.intersects(hit.offsetBy(dx: 30, dy: -30), from: start, to: end))
     }
 }
+
+/// Roof dollars and the city ability item must stay where they are drawn, and a runner
+/// whose body crosses the drawn item must collect it. Covers magnet, jump, slide, dash,
+/// and split-route roofs.
+@MainActor
+final class RoofPickupPersistenceTests: XCTestCase {
+    private let dt: TimeInterval = 1.0 / 60.0
+
+    private enum Style: String, CaseIterable { case run, jump, slide, dash, split, magnet }
+
+    func testPickupsStayDrawnAndCollectWhenTheBodyCrossesThem() throws {
+        var checked = 0
+        var collected = 0
+        for city in [GameCity.beijing, .tokyo, .london] {
+            for seed: UInt64 in [2, 5, 9] {
+                for style in Style.allCases {
+                    let result = try simulate(city: city, seed: seed, style: style)
+                    checked += result.seen
+                    collected += result.collected
+                    XCTAssertEqual(result.hiddenEarly, 0, "\(city) \(seed) \(style): pickup hidden before collection")
+                    XCTAssertEqual(result.drifted, 0, "\(city) \(seed) \(style): drawn position left the hitbox")
+                    XCTAssertEqual(result.missedOverlap, 0, "\(city) \(seed) \(style): body crossed a drawn pickup without collecting")
+                    XCTAssertEqual(result.vanishedAhead, 0, "\(city) \(seed) \(style): pickup left the scene before the runner passed")
+                }
+            }
+        }
+        XCTAssertGreaterThan(checked, 40, "simulation never saw enough pickups")
+        XCTAssertGreaterThan(collected, 10, "simulation never collected enough pickups")
+    }
+
+    func testRoofPickupsStayOnStillRoofs() {
+        // Magnet writes the dollar node in world space. That stays aligned only while the
+        // chunk root stays at the origin, which is true for every roof that carries a pickup.
+        let world = SKNode(), foreground = SKNode()
+        let theme = GameTheme.day.palette
+        let builder = LevelBuilder(worldLayer: world, foregroundLayer: foreground, theme: theme)
+        builder.stampInkEnabled = true
+        var stillWithPickup = 0
+        for seed: UInt64 in 1...4 {
+            builder.reset(theme: theme, seed: seed, modifiers: .combine(city: .beijing, theme: .day), mode: .endless)
+            var probe: CGFloat = 40
+            var seen = Set<Int>()
+            for _ in 0..<2_000 {
+                _ = builder.update(dt: dt, playerPosition: CGPoint(x: probe, y: 200), playerVelocityX: 360,
+                                   isPlayerDashing: false, cameraLeftX: probe - 300, cameraRightX: probe + 460)
+                for chunk in builder.chunks where seen.insert(chunk.index).inserted {
+                    if chunk.collapseState != nil || chunk.deckMotion != nil {
+                        XCTAssertTrue(chunk.collectibles.isEmpty, "moving roof \(chunk.index) carried a pickup")
+                    } else if !chunk.collectibles.isEmpty {
+                        stillWithPickup += 1
+                        XCTAssertEqual(chunk.rootNode.position.x, 0, accuracy: 0.01)
+                        XCTAssertEqual(chunk.rootNode.position.y, 0, accuracy: 0.01)
+                    }
+                }
+                probe += 36
+                if probe > 16_000 { break }
+            }
+        }
+        XCTAssertGreaterThan(stillWithPickup, 8)
+    }
+
+    func testMagnetPullKeepsTheDrawnDollarOnItsHitboxAndCollectsIt() throws {
+        let world = SKNode(), foreground = SKNode()
+        let theme = GameTheme.day.palette
+        let builder = LevelBuilder(worldLayer: world, foregroundLayer: foreground, theme: theme)
+        builder.reset(theme: theme, seed: 2, modifiers: .combine(city: .beijing, theme: .day), mode: .endless)
+        var probe: CGFloat = 40
+        var target: (chunk: Int, id: UUID)?
+        for _ in 0..<400 where target == nil {
+            _ = builder.update(dt: dt, playerPosition: CGPoint(x: probe, y: 160), playerVelocityX: 280,
+                               isPlayerDashing: false, cameraLeftX: probe - 200, cameraRightX: probe + 500)
+            if let chunk = builder.chunks.first(where: { $0.collectibles.contains { $0.kind == .money && !$0.collected } }),
+               let item = chunk.collectibles.first(where: { $0.kind == .money }) {
+                target = (chunk.index, item.id)
+            }
+            probe += 180
+        }
+        let found = try XCTUnwrap(target)
+        let chunk = try XCTUnwrap(builder.chunks.first { $0.index == found.chunk })
+        let item = try XCTUnwrap(chunk.collectibles.first { $0.id == found.id })
+        // Stand just inside magnet range, below the dollar, and pull without moving.
+        let stand = CGPoint(x: item.worldRect.midX - 90, y: item.worldRect.midY - 20)
+        var collected = false
+        for _ in 0..<40 {
+            builder.pullDollars(toward: stand, dt: dt)
+            let live = builder.chunks.flatMap(\.collectibles).first { $0.id == found.id }
+            let current = try XCTUnwrap(live)
+            XCTAssertEqual(current.node.position.x, current.worldRect.midX, accuracy: 0.6)
+            XCTAssertEqual(current.node.position.y, current.worldRect.midY, accuracy: 0.6)
+            let events = builder.update(dt: dt, playerPosition: stand, playerVelocityX: 0, isPlayerDashing: false,
+                                        cameraLeftX: stand.x - 200, cameraRightX: stand.x + 400,
+                                        previousPickupRect: CGRect(x: stand.x - 8, y: stand.y - 9, width: 16, height: 18))
+            if events.contains(where: { if case .collectibleCollected = $0 { return true }; return false }) {
+                collected = true
+                break
+            }
+        }
+        XCTAssertTrue(collected, "a magnetized dollar that reaches the runner must pay")
+        XCTAssertTrue(builder.chunks.flatMap(\.collectibles).first { $0.id == found.id }?.node.isHidden ?? true)
+    }
+
+    private struct Sweep {
+        var seen = 0
+        var collected = 0
+        var hiddenEarly = 0
+        var drifted = 0
+        var missedOverlap = 0
+        var vanishedAhead = 0
+    }
+
+    private func simulate(city: GameCity, seed: UInt64, style: Style) throws -> Sweep {
+        let world = SKNode()
+        let foreground = SKNode()
+        let theme = GameTheme.day.palette
+        let builder = LevelBuilder(worldLayer: world, foregroundLayer: foreground, theme: theme)
+        builder.stampInkEnabled = true
+        builder.reset(theme: theme, seed: seed, modifiers: .combine(city: city, theme: .day), mode: .endless)
+        let runner = PlayerController(startPosition: builder.startingPlayerPosition)
+        runner.endlessPacingEnabled = true
+        runner.modifiers = builder.modifiers
+        if style == .dash || style == .magnet { runner.addEnergy(1) }
+
+        var sweep = Sweep()
+        var known: [UUID: (rect: CGRect, node: SKNode)] = [:]
+        var jumpHold = 0
+        var frames = 0
+        let limit = 60 * 18
+        while frames < limit && !runner.isDead && runner.position.x < 14_000 {
+            frames += 1
+            if style == .magnet {
+                builder.pullDollars(toward: runner.position, dt: dt)
+            }
+            let x = runner.position.x
+            runner.splitRoute = builder.splitRoute(nearX: x)
+            let nearEdge = builder.isPlayerNearTakeoffEdge(playerX: x, playerBottomY: runner.hitbox.minY)
+            let roof = builder.chunks.first { x >= $0.frame.minX - 2 && x <= $0.frame.maxX + 2 }
+            let obstacleAhead = builder.chunks.contains { chunk in
+                chunk.obstacles.contains { !$0.triggered && $0.rect.minX > x && $0.rect.minX < x + 80 }
+            }
+            // Every style jumps the gaps. Jump and split styles also leave the roof early so
+            // pickups are passed in the air, and split style takes an open upper deck.
+            let route = runner.splitRoute
+            let takeRoute = style == .split && route?.isOpen == true && x > (route?.deck.minX ?? .greatestFiniteMagnitude) - 64
+            // Jump style also hops on clear roof so some pickups are passed in the air.
+            let airJump = style == .jump && runner.isOnFloor && !nearEdge && frames % 41 == 0
+            if runner.isOnFloor && (nearEdge || takeRoute || airJump) { jumpHold = 12 }
+            let jump = jumpHold == 12
+            jumpHold = max(0, jumpHold - 1)
+            let slide = (style == .slide || style == .run) && obstacleAhead && !nearEdge
+            let dash = style == .dash && runner.isDashReady && obstacleAhead
+            if style == .dash || style == .magnet { runner.addEnergy(1) }
+            let previous = runner.hitbox
+            runner.advance(
+                dt: dt,
+                input: PlayerInput(jumpHeld: jumpHold > 0, jumpJustPressed: jump,
+                                   slideHeld: slide, slideJustPressed: slide && !runner.isSliding,
+                                   dashJustPressed: dash),
+                solidRects: builder.solidRects(nearX: runner.position.x),
+                isNearTakeoffEdge: nearEdge
+            )
+            let events = builder.update(
+                dt: dt,
+                playerPosition: runner.position,
+                playerVelocityX: runner.velocity.x,
+                isPlayerDashing: runner.isDashing,
+                isPlayerSliding: runner.isSliding,
+                cameraLeftX: runner.position.x - 280,
+                cameraRightX: runner.position.x + 460,
+                previousPickupRect: previous,
+                groundedFeetY: runner.isOnFloor ? runner.hitbox.minY : nil
+            )
+            let paid = events.filter {
+                if case .collectibleCollected = $0 { return true }
+                if case .abilityCollected = $0 { return true }
+                return false
+            }.count
+            sweep.collected += paid
+
+            var live = Set<UUID>()
+            for chunk in builder.chunks {
+                for item in chunk.collectibles {
+                    live.insert(item.id)
+                    if known[item.id] == nil {
+                        known[item.id] = (item.worldRect, item.node)
+                        sweep.seen += 1
+                    }
+                    let drawn = sceneCenter(item.node)
+                    if abs(drawn.x - item.worldRect.midX) > 1.5 || abs(drawn.y - item.worldRect.midY) > 1.5 {
+                        sweep.drifted += 1
+                    }
+                    if item.collected {
+                        if !item.node.isHidden { sweep.hiddenEarly += 1 }
+                        continue
+                    }
+                    if item.node.isHidden || item.node.parent == nil {
+                        sweep.hiddenEarly += 1
+                    }
+                    let drawnRect = CGRect(x: drawn.x - item.worldRect.width / 2, y: drawn.y - item.worldRect.height / 2,
+                                           width: item.worldRect.width, height: item.worldRect.height)
+                    if PickupContact.intersects(drawnRect, from: previous, to: runner.hitbox) {
+                        sweep.missedOverlap += 1
+                    }
+                }
+            }
+            for (id, record) in known where !live.contains(id) {
+                // A collected pickup stays in the chunk until the roof is recycled, well behind the runner.
+                if record.rect.midX > runner.position.x - 40, record.node.parent != nil || record.rect.midX > runner.position.x {
+                    sweep.vanishedAhead += 1
+                }
+                known[id] = nil
+            }
+        }
+        return sweep
+    }
+
+    private func sceneCenter(_ node: SKNode) -> CGPoint {
+        var point = node.position
+        var parent = node.parent
+        while let current = parent {
+            point.x += current.position.x
+            point.y += current.position.y
+            parent = current.parent
+        }
+        return point
+    }
+}

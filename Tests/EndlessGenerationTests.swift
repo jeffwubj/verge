@@ -104,7 +104,8 @@ final class EndlessGenerationTests: XCTestCase {
 
     /// Ordinary chunks after the fixed teaching intro and before the first boss.
     private func ordinary(_ samples: [ChunkSample]) -> [ChunkSample] {
-        samples.filter { $0.index >= 2 && ($0.type == .roof || $0.type == .hallway) && $0.minX < 15_500 }
+        // An endless tower is still the roof the runner crosses.
+        samples.filter { $0.index >= 2 && ($0.type == .roof || $0.type == .hallway || $0.type == .collapse) && $0.minX < 15_500 }
     }
 
     // MARK: - Determinism and isolation
@@ -188,7 +189,7 @@ final class EndlessGenerationTests: XCTestCase {
                     tripleCount += 1
                 }
                 let boxes = generated.filter {
-                    $0.index >= 2 && ($0.type == .roof || ($0.type == .hallway && $0.record?.isSpecial == false))
+                    $0.index >= 2 && ($0.type == .roof || $0.type == .collapse || ($0.type == .hallway && $0.record?.isSpecial == false))
                         && $0.token != "jam:J"
                 }.flatMap(\.lowBoxes).filter { $0 < 20_000 }.sorted()
                 boxGaps += zip(boxes, boxes.dropFirst()).map { ($1 - $0) / 10 }
@@ -367,7 +368,7 @@ final class EndlessGenerationTests: XCTestCase {
                     let chunks = generate(seed: seed, city: city, theme: .day, mode: .endless,
                                           untilX: 60_000, speed: speed)
                     let boxes = chunks.filter {
-                        $0.type == .roof || ($0.type == .hallway && $0.record?.isSpecial == false)
+                        $0.type == .roof || $0.type == .collapse || ($0.type == .hallway && $0.record?.isSpecial == false)
                     }.filter { $0.token != "jam:J" }
                         .flatMap(\.lowBoxes).filter { $0 < 60_000 }.sorted()
                     // Include both ends and every special encounter in the measured distance.

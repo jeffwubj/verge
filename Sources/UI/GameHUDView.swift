@@ -95,10 +95,12 @@ public struct GameHUDView: View {
             // plus the transient district transition pill when no milestone banner occupies the slot.
             // Drawn above the HUD row; none of these layers are hit-testable.
             if hud.phase == .playing {
+                // Right edge, just under the telemetry card: the runner holds the left of the
+                // screen, and a jump carries them straight through the old top-left slot.
                 abilityOverlay
-                    .padding(.top, 52)
-                    .padding(.leading, 14)
-                    .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+                    .padding(.top, 84)
+                    .padding(.trailing, 14)
+                    .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topTrailing)
                     .allowsHitTesting(false)
 
                 celebrationOverlay
@@ -445,7 +447,7 @@ public struct GameHUDView: View {
         let entrance: AnyTransition = reduced ? .opacity : .offset(y: -8).combined(with: .opacity)
         return GeometryReader { geometry in
             let width = min(282, geometry.size.width * 0.40)
-            ZStack(alignment: .topLeading) {
+            ZStack(alignment: .topTrailing) {
                 if let ability = hud.activeAbility {
                     if hud.abilityJustAcquired {
                         abilityPickupBanner(ability, width: width)
@@ -459,6 +461,7 @@ public struct GameHUDView: View {
                         .transition(entrance)
                 }
             }
+            .frame(maxWidth: .infinity, alignment: .trailing)
             .animation(.easeOut(duration: 0.18), value: hud.activeAbility)
             .animation(.easeInOut(duration: 0.18), value: hud.abilityJustAcquired)
             .animation(.easeOut(duration: 0.18), value: hud.abilityGuardJustBlocked)
@@ -468,6 +471,14 @@ public struct GameHUDView: View {
     private var abilityTint: Color {
         hud.abilityEnding ? .orange : Color(uiColor: PickupStyle.ability.ring)
     }
+
+    /// See-through enough that a runner, roof edge or gap behind the panel stays readable,
+    /// while the dark fill and text shadows keep the lettering legible over pale facades.
+    private static let abilityPanelFill: [Color] = [
+        Color(red: 0.18, green: 0.08, blue: 0.28).opacity(0.50),
+        Color(red: 0.055, green: 0.035, blue: 0.11).opacity(0.50)
+    ]
+    private static let abilityTextShadow = Color.black.opacity(0.85)
 
     /// Long enough to read during a run; the quieter status takes over once the pickup is understood.
     private func abilityPickupBanner(_ ability: RunAbility, width: CGFloat) -> some View {
@@ -487,9 +498,11 @@ public struct GameHUDView: View {
                         .font(.system(size: 11, weight: .heavy, design: .rounded))
                         .tracking(0.9)
                         .foregroundStyle(tint)
+                        .shadow(color: Self.abilityTextShadow, radius: 1.5)
                     Text(L10n.abilityName(ability))
                         .font(.system(size: 23, weight: .black, design: .rounded))
                         .foregroundStyle(.white)
+                        .shadow(color: Self.abilityTextShadow, radius: 1.5, y: 1)
                         .lineLimit(1)
                         .minimumScaleFactor(0.62)
                         .fixedSize(horizontal: false, vertical: true)
@@ -502,6 +515,7 @@ public struct GameHUDView: View {
                 Text(L10n.abilityHint(ability))
                     .font(.system(size: 14, weight: .semibold))
                     .foregroundStyle(.white)
+                    .shadow(color: Self.abilityTextShadow, radius: 1.5, y: 1)
                     .lineLimit(2)
                     .fixedSize(horizontal: false, vertical: true)
                 if ability == .tripleJump {
@@ -515,7 +529,7 @@ public struct GameHUDView: View {
         .frame(width: width, alignment: .leading)
         .background {
             shape.fill(LinearGradient(
-                colors: [Color(red: 0.18, green: 0.08, blue: 0.28), Color(red: 0.055, green: 0.035, blue: 0.11)],
+                colors: Self.abilityPanelFill,
                 startPoint: .topLeading, endPoint: .bottomTrailing
             ))
         }
@@ -523,8 +537,8 @@ public struct GameHUDView: View {
             Capsule().fill(tint).frame(width: 4)
                 .padding(.vertical, 10)
         }
-        .overlay { shape.strokeBorder(tint, lineWidth: 1.5) }
-        .shadow(color: tint.opacity(0.36), radius: 9, y: 2)
+        .overlay { shape.strokeBorder(tint.opacity(0.9), lineWidth: 1.5) }
+        .shadow(color: tint.opacity(0.24), radius: 9, y: 2)
         .accessibilityElement(children: .combine)
     }
 
@@ -538,6 +552,7 @@ public struct GameHUDView: View {
             Text(blocked ? L10n.abilityGuardSaved : L10n.abilityName(ability))
                 .font(.system(size: blocked ? 17 : 14, weight: .heavy, design: .rounded))
                 .foregroundStyle(.white)
+                .shadow(color: Self.abilityTextShadow, radius: 1.5, y: 1)
                 .lineLimit(1)
                 .minimumScaleFactor(0.8)
             if !blocked {
@@ -549,7 +564,7 @@ public struct GameHUDView: View {
         }
         .padding(.horizontal, 10)
         .padding(.vertical, blocked ? 9 : 6)
-        .background(Color(red: 0.075, green: 0.047, blue: 0.125).opacity(0.94), in: Capsule())
+        .background(Color(red: 0.075, green: 0.047, blue: 0.125).opacity(0.55), in: Capsule())
         .overlay { Capsule().strokeBorder(tint.opacity(0.75), lineWidth: 1) }
         .shadow(color: .black.opacity(0.36), radius: 4, y: 2)
         .accessibilityElement(children: .combine)
@@ -559,6 +574,7 @@ public struct GameHUDView: View {
         Text(Duration.seconds(Int64(hud.abilitySecondsLeft)).formatted(.units(allowed: [.seconds], width: .narrow)))
             .font(.system(size: size, weight: .bold, design: .monospaced))
             .foregroundStyle(tint)
+            .shadow(color: Self.abilityTextShadow, radius: 1.5)
             .fixedSize()
     }
 

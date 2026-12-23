@@ -156,7 +156,8 @@ final class ChaseBossTests: XCTestCase {
                       modifiers: .combine(city: .beijing, theme: GameCity.beijing.recommendedTheme), mode: .endless)
         var probe: CGFloat = 0
         while probe < 14_000 {
-            _ = builder.update(dt: 1 / 60, playerPosition: CGPoint(x: probe, y: 220), playerVelocityX: 380,
+            // Above the approach band, so building the stretch does not sink a tower before the check.
+            _ = builder.update(dt: 1 / 60, playerPosition: CGPoint(x: probe, y: 900), playerVelocityX: 380,
                                isPlayerDashing: false, cameraLeftX: 0, cameraRightX: probe + 600)
             probe += 300
         }
@@ -170,9 +171,21 @@ final class ChaseBossTests: XCTestCase {
             return (roofs[i].maxX, roofs[i + 1].minX)
         }
 
-        // Start the chase with the runner on a roof near 11 000 pt.
+        // Start the chase on a roof whose next stretch is ordinary gaps, not a gallery deck
+        // laid over the roofs. A tower can move where that stretch begins.
         let chase = ChaseBoss()
-        let startRoof = try XCTUnwrap(roofs.first { $0.minX > 11_000 })
+        let startRoof = try XCTUnwrap(roofs.first { roof in
+            guard roof.minX > 8_000 else { return false }
+            // A gallery deck spans several roofs. Skip any stretch one of those covers.
+            let spanEnd = roof.maxX + 3_600
+            if roofs.contains(where: { $0.minX < roof.minX && $0.maxX > roof.maxX }) { return false }
+            let ahead = roofs.filter { $0.minX >= roof.maxX - 1 && $0.minX < spanEnd && $0.maxX <= spanEnd + 800 }
+            if ahead.contains(where: { candidate in
+                roofs.contains { $0.minX < candidate.minX - 1 && $0.maxX > candidate.maxX + 1 }
+            }) { return false }
+            let gaps = zip(ahead, ahead.dropFirst()).filter { $1.minX - $0.maxX > 40 }.count
+            return gaps >= 3
+        })
         startedChaseOn(chase, terrain: terrain, runnerStart: startRoof.minX + (startRoof.maxX - startRoof.minX) * 0.5)
         var runnerX = chase.boss.x + 150
         var airborneOverGap = 0
@@ -416,7 +429,8 @@ final class ChaseBossTests: XCTestCase {
         var sawSetPiece = false, sawBoss = false, sawCast = false, sawSplit = false
         let runner = PlayerController(startPosition: CGPoint(x: 40, y: 250))
         while probe < 40_000 {
-            _ = builder.update(dt: 1 / 60, playerPosition: CGPoint(x: probe, y: 220), playerVelocityX: 380,
+            // Above the approach band, so building the stretch does not sink a tower before the check.
+            _ = builder.update(dt: 1 / 60, playerPosition: CGPoint(x: probe, y: 900), playerVelocityX: 380,
                                isPlayerDashing: false, cameraLeftX: 0, cameraRightX: probe + 600)
             probe += 300
         }
@@ -425,7 +439,17 @@ final class ChaseBossTests: XCTestCase {
             let exclusion = ChaseBossSystem.exclusion(isDaily: false, runner: runner, chunks: builder.chunks,
                                                       activeBoss: false, onSplit: false)
             if chunk.type == .boss { XCTAssertEqual(exclusion, .bossEncounter); sawBoss = true }
-            else if chunk.citySetPiece != nil { XCTAssertEqual(exclusion, .setPiece); sawSetPiece = true }
+            else if chunk.citySetPiece != nil {
+                // The chase checks a city character before a set piece. A character standing on
+                // this roof is the nearer hazard; otherwise the set piece itself holds the chase.
+                if let cast = chunk.cityCast, cast.phase != .resolved {
+                    XCTAssertEqual(exclusion, .cityCast)
+                    sawCast = true
+                } else {
+                    XCTAssertEqual(exclusion, .setPiece)
+                    sawSetPiece = true
+                }
+            }
             else if chunk.splitRoute != nil { XCTAssertEqual(exclusion, .split); sawSplit = true }
             else if let cast = chunk.cityCast, cast.phase != .resolved { XCTAssertEqual(exclusion, .cityCast); sawCast = true }
         }

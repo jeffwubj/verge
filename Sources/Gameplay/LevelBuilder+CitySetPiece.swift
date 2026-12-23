@@ -32,6 +32,15 @@ extension LevelBuilder {
         let meters = max(0, Int((previous.frame.maxX / 10).rounded()))
         guard meters >= CitySetPiecePlanner.earliestMeters else { return nil }
         if endlessDirector?.needsTraffic(at: meters) == true { return nil }
+        // Past the hard spacing, the next plain roof belongs to the tower. A new set piece would
+        // spend it. London's escape is itself a tower, so it may still start.
+        let sinceTower = lastCollapseMeters.map { meters - $0 }
+        let towerOverdue = sinceTower.map { $0 >= TowerCollapseRules.spacingMaxMeters - 60 }
+            ?? (meters >= TowerCollapseRules.firstByMeters - 120)
+        // A set piece that runs into the boss leaves no plain roof for the next tower, and the
+        // tower after the boss then lands past 800 m. Once the tower is due, hold the piece.
+        let towerDue = sinceTower.map { $0 >= TowerCollapseRules.spacingDueMeters - 60 }
+            ?? (meters >= TowerCollapseRules.firstDueMeters)
 
         // Try the chosen piece, then the rest of the catalog, so one bad entrance
         // (too low for a slope, say) does not stall the city's other pieces.
@@ -51,13 +60,25 @@ extension LevelBuilder {
         }
 
         for kind in candidates {
+            if towerOverdue, kind != .collapseEscape { continue }
             var trial = citySetPieceRNG
             guard var plan = CitySetPiecePlanner.plan(
                 kind: kind, entrance: previous.frame, speed: speed, city: modifiers.city, rng: &trial
             ) else { continue }
             // Never cross the reserved boss, and never occupy a district that still needs traffic.
             guard plan.endX < nextBossWorldX else { continue }
+            if towerDue, kind != .collapseEscape, plan.endX > nextBossWorldX - 1_600 { continue }
             guard !spanNeedsTraffic(from: previous.frame.maxX, to: plan.endX) else { continue }
+            // The jump onto a crossing leaves from an ordinary roof, never from a tower that gives way.
+            if kind == .waterCrossing, previous.collapseState != nil { continue }
+            // London's escape roof counts toward the tower spacing, so it waits when a tower just stood.
+            if kind == .collapseEscape, let last = lastCollapseMeters,
+               let falling = plan.steps.first(where: { $0.type == .collapse }) {
+                let escapeMeters = max(0, Int((falling.originX / 10).rounded()))
+                let gap = escapeMeters < TowerCollapseRules.middleMeters
+                    ? TowerCollapseRules.spacingDueMeters : 280
+                if escapeMeters - last < gap { continue }
+            }
 
             // Corridor ceilings have to clear the entrance roof or the doorway clips the runner.
             if var hall = plan.steps.first, hall.role == .corridor {

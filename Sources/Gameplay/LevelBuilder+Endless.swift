@@ -296,7 +296,9 @@ extension LevelBuilder {
         // Count only actual low boxes on ordinary roofs. Traffic, beams and special
         // encounters cannot substitute for a voluntary slowdown.
         let lastBox = chunk.obstacles.filter { $0.kind == .low }.max { $0.rect.midX < $1.rect.midX }
-        let boxMeters = chunk.type == .roof && !isTraffic && (!endlessChunkIsSpecial || longSplitRemaining > 0 || chunk.citySetPiece != nil)
+        // A tower is still a roof the runner crosses, so a box on it counts toward slowdown spacing.
+        let boxMeters = (chunk.type == .roof || chunk.collapseState?.proximityTriggered == true)
+            && !isTraffic && (!endlessChunkIsSpecial || longSplitRemaining > 0 || chunk.citySetPiece != nil)
             ? lastBox.map { Int($0.rect.midX / 10) } : nil
         if chunk.citySetPiece != nil {
             if let boxMeters {

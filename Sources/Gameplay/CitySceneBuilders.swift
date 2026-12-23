@@ -145,6 +145,112 @@ public enum CitySceneBuilders {
         root.addChild(cracks)
     }
 
+    /// Endless towers that will give way. Readable before the runner arrives: splits across the roof
+    /// slab, windows knocked out of line, and blocks missing from both parapet corners.
+    /// The crack nodes start hairline and are opened by `openCollapseDamage` as the tower reacts.
+    static func addTowerDamage(frame: CGRect, seed: Int, to root: SKNode) {
+        var rng = SeededRNG(seed: UInt64(bitPattern: Int64(seed)) ^ 0xDA3A_6E11)
+        let ink = hex(0x14121A)
+        let holder = SKNode()
+        holder.name = collapseDamageNodeName
+        holder.zPosition = 3.2
+        root.addChild(holder)
+
+        // Roof splits: dark notches cut down through the slab, each with a lit broken lip.
+        let splits = max(2, min(5, Int(frame.width / 90)))
+        for i in 0..<splits {
+            let x = frame.minX + frame.width * (CGFloat(i) + 0.5) / CGFloat(splits) + rng.cgFloat(in: -10...10)
+            let depth = rng.cgFloat(in: 22...34)
+            let path = CGMutablePath()
+            path.move(to: CGPoint(x: x, y: frame.maxY + 1))
+            path.addLine(to: CGPoint(x: x - 5, y: frame.maxY - depth * 0.45))
+            path.addLine(to: CGPoint(x: x + 4, y: frame.maxY - depth * 0.6))
+            path.addLine(to: CGPoint(x: x - 3, y: frame.maxY - depth))
+            let crack = SKShapeNode(path: path)
+            crack.strokeColor = ink
+            crack.lineWidth = 2.5
+            crack.lineCap = .round
+            crack.name = collapseCrackNodeName
+            holder.addChild(crack)
+            let lip = SKShapeNode(path: path)
+            lip.strokeColor = UIColor(white: 0.78, alpha: 0.55)
+            lip.lineWidth = 1
+            lip.position = CGPoint(x: 2, y: 0)
+            lip.name = collapseCrackNodeName
+            holder.addChild(lip)
+        }
+
+        // Facade fracture running down from the roof between the window rows.
+        let facade = CGMutablePath()
+        var fx = frame.minX + frame.width * rng.cgFloat(in: 0.3...0.7)
+        var fy = frame.maxY - 30
+        facade.move(to: CGPoint(x: fx, y: fy))
+        for _ in 0..<5 {
+            fx += rng.cgFloat(in: -9...9)
+            fy -= rng.cgFloat(in: 12...20)
+            facade.addLine(to: CGPoint(x: fx, y: fy))
+        }
+        let fracture = SKShapeNode(path: facade)
+        fracture.strokeColor = ink.withAlphaComponent(0.85)
+        fracture.lineWidth = 2
+        fracture.name = collapseCrackNodeName
+        holder.addChild(fracture)
+
+        // Windows knocked out of line. Drawn over the facade so the rows no longer line up.
+        let glass = hex(0x1B2230)
+        let frameTone = UIColor(white: 0.62, alpha: 0.9)
+        for row in 0..<2 {
+            let count = max(1, Int(frame.width / 64))
+            for i in 0..<count where rng.bool(chance: 0.55) {
+                let wx = frame.minX + 18 + CGFloat(i) * 64 + rng.cgFloat(in: -4...6)
+                guard wx + 14 < frame.maxX - 8 else { continue }
+                let wy = frame.maxY - 52 - CGFloat(row) * 34
+                let tilt = rng.cgFloat(in: -0.22...0.22)
+                let win = SKSpriteNode(color: glass, size: CGSize(width: 12, height: 16))
+                win.position = CGPoint(x: wx + rng.cgFloat(in: 3...7), y: wy - rng.cgFloat(in: 2...5))
+                win.zRotation = tilt
+                holder.addChild(win)
+                let sill = SKSpriteNode(color: frameTone, size: CGSize(width: 14, height: 1.5))
+                sill.position = CGPoint(x: win.position.x, y: win.position.y - 9)
+                sill.zRotation = tilt
+                holder.addChild(sill)
+            }
+        }
+
+        // Blocks missing from both roof corners, with a chipped edge beside each gap.
+        for (edgeX, dir) in [(frame.minX, CGFloat(1)), (frame.maxX, CGFloat(-1))] {
+            let gap = rng.cgFloat(in: 12...20)
+            let bite = SKSpriteNode(color: hex(0x0E0D13), size: CGSize(width: gap, height: 9))
+            bite.anchorPoint = CGPoint(x: dir > 0 ? 0 : 1, y: 1)
+            bite.position = CGPoint(x: edgeX, y: frame.maxY + 1)
+            holder.addChild(bite)
+            let chip = SKSpriteNode(color: UIColor(white: 0.7, alpha: 0.6), size: CGSize(width: 3, height: 3))
+            chip.position = CGPoint(x: edgeX + dir * (gap + 3), y: frame.maxY - 4)
+            holder.addChild(chip)
+            // A slab that has slipped down the side, hanging below the roof line.
+            let slab = SKSpriteNode(color: hex(0x2A2733), size: CGSize(width: 10, height: 7))
+            slab.position = CGPoint(x: edgeX + dir * (gap + 14), y: frame.maxY - 16)
+            slab.zRotation = dir * 0.3
+            holder.addChild(slab)
+        }
+
+        // Hairline until the runner comes near.
+        openCollapseDamage(on: root, opening: 0)
+    }
+
+    static let collapseDamageNodeName = "towerDamage"
+    static let collapseCrackNodeName = "towerCrack"
+
+    /// Opens the cracks from hairline (0) to fully split (1). Windows and missing blocks stay put.
+    static func openCollapseDamage(on root: SKNode, opening: CGFloat) {
+        guard let holder = root.childNode(withName: collapseDamageNodeName) else { return }
+        let t = max(0, min(1, opening))
+        for case let crack as SKShapeNode in holder.children where crack.name == collapseCrackNodeName {
+            crack.lineWidth = 1 + 3.2 * t
+            crack.alpha = 0.7 + 0.3 * t
+        }
+    }
+
     private static func bridgeCables(frame: CGRect, intlOrange: UIColor, lightOrange: UIColor) -> SKNode {
         let topY = frame.maxY
         let cableContainer = SKNode()

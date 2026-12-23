@@ -285,16 +285,19 @@ final class StampInkBonusTests: XCTestCase {
         y: CGFloat,
         vx: CGFloat,
         step dt: TimeInterval? = nil,
-        sliding: Bool = false
+        sliding: Bool = false,
+        dashing: Bool = false,
+        flying: Bool = false
     ) -> [LevelBuilder.LevelEvent] {
         stamp.builder.update(
             dt: dt ?? self.dt,
             playerPosition: CGPoint(x: x, y: y),
             playerVelocityX: vx,
-            isPlayerDashing: false,
+            isPlayerDashing: dashing,
             isPlayerSliding: sliding,
             cameraLeftX: x - 300,
-            cameraRightX: x + 420
+            cameraRightX: x + 420,
+            isPlayerFlying: flying
         )
     }
 
@@ -512,16 +515,29 @@ final class StampInkBonusTests: XCTestCase {
         var x = leg.anchorX - 800
         var frames = [Int](repeating: 0, count: 5)
         var stomps = 0, lifts = 0
-        while x < leg.anchorX + 140 {
+        // This probe keeps a constant speed and never leaves the lower lane, so a later
+        // close can catch it. The first-press timeline ends once that first window closes.
+        var firstWindowClosed = false
+        while x < leg.anchorX + 140, !firstWindowClosed {
             // GameScene advances physics against the last camera, then tracks the new position.
             let previous = camera(x)
             x += speed * CGFloat(dt)
             let events = stamp.builder.update(dt: dt, playerPosition: CGPoint(x: x, y: y), playerVelocityX: speed,
                                               isPlayerDashing: false, cameraLeftX: previous.minX, cameraRightX: previous.maxX)
-            XCTAssertFalse(events.contains(.giantLegCrushedPlayer))
+            if route.stampCycleStarted && !route.isOpen { firstWindowClosed = true }
+            if !firstWindowClosed { XCTAssertFalse(events.contains(.giantLegCrushedPlayer)) }
             for event in events {
                 if case .giantLegStomp = event { stomps += 1 }
                 if case .stampRaised = event { lifts += 1 }
+            }
+            if firstWindowClosed {
+                // The probe may be caught by a later close; keep walking so the imprint can expire.
+                while x < leg.anchorX + 140 {
+                    x += speed * CGFloat(dt)
+                    _ = stamp.builder.update(dt: dt, playerPosition: CGPoint(x: x, y: y), playerVelocityX: speed,
+                                             isPlayerDashing: false, cameraLeftX: camera(x).minX, cameraRightX: camera(x).maxX)
+                }
+                break
             }
             if previous.maxX < leg.anchorX + face.frame.maxX {
                 XCTAssertTrue(leg.legBottomNode.isHidden)
@@ -730,5 +746,238 @@ final class StampInkBonusTests: XCTestCase {
         builder.reset(theme: GameTheme.day.palette, seed: 3, modifiers: RunModifiers.combine(city: .beijing, theme: .day))
         XCTAssertNil(imprint.parent)
         XCTAssertTrue(builder.chunks.allSatisfy { $0.legState?.ink?.imprintNode?.parent == nil })
+    }
+
+    // MARK: - Cycling stamp
+
+    /// Raises the first press with the runner waiting well left of the face.
+    private func raiseFirstPress(_ stamp: CityStamp) throws -> (SequenceChunk, SplitRoute, LegState) {
+        let chunk = try XCTUnwrap(legChunk(stamp))
+        let route = try XCTUnwrap(chunk.splitRoute)
+        let leg = try XCTUnwrap(chunk.legState)
+        let y = chunk.frame.maxY + GameConfig.playerHeight / 2
+        for _ in 0..<360 where !route.stampCycleStarted {
+            _ = step(stamp, x: leg.anchorX - 336, y: y, vx: 260)
+        }
+        XCTAssertTrue(route.stampCycleStarted)
+        XCTAssertTrue(route.isOpen)
+        return (chunk, route, leg)
+    }
+
+    func testStampCycleRhythmIsSeededAndTightensWithDistance() {
+        let early = StampCycle(seed: 11, routeID: 7, meters: 200, roofWidth: 672)
+        let again = StampCycle(seed: 11, routeID: 7, meters: 200, roofWidth: 672)
+        let otherRoof = StampCycle(seed: 11, routeID: 8, meters: 200, roofWidth: 672)
+        let otherSeed = StampCycle(seed: 12, routeID: 7, meters: 200, roofWidth: 672)
+        XCTAssertEqual(early, again)
+        XCTAssertTrue(early.closedHold != otherRoof.closedHold || early.openDuration != otherRoof.openDuration)
+        XCTAssertTrue(early.closedHold != otherSeed.closedHold || early.openDuration != otherSeed.openDuration)
+
+        let late = StampCycle(seed: 11, routeID: 7, meters: 3_000, roofWidth: 672)
+        XCTAssertLessThan(late.warningDuration, early.warningDuration)
+        XCTAssertGreaterThan(late.closedHold, early.closedHold)
+        // Later roofs may close sooner, but never before a runner at the reference pace
+        // can cross the raised face and leave the catwalk.
+        for meters in [0, 600, 1_500, 3_000, 6_000] {
+            for width: CGFloat in [672, 900] {
+                let cycle = StampCycle(seed: 3, routeID: 4, meters: meters, roofWidth: width)
+                let half = GameConfig.playerWidth / 2
+                let cross = TimeInterval((width / 2 + StampCycle.crushHalfWidth + half + 124 + half) / cycle.referenceSpeed)
+                XCTAssertGreaterThanOrEqual(cycle.openDuration, StampCycle.openingDuration + cross,
+                                            "\(meters) m roof \(width)")
+                XCTAssertGreaterThanOrEqual(cycle.warningDuration, 0.45)
+                XCTAssertGreaterThanOrEqual(cycle.closedHold, StampCycle.minimumHold)
+            }
+        }
+    }
+
+    func testStampCycleWarningIsSteadyUnderReduceMotionAndBlinksOtherwise() {
+        var cycle = StampCycle(seed: 5, routeID: 2, meters: 100, roofWidth: 672)
+        var guard_ = 0
+        while cycle.phase != .warning && guard_ < 10_000 {
+            cycle.advance(dt: 1.0 / 120)
+            guard_ += 1
+        }
+        XCTAssertEqual(cycle.phase, .warning)
+        XCTAssertEqual(cycle.lift, 1, "the face stays raised through the warning")
+        let previous = MotionEffectsPolicy.reduceMotionOverride
+        defer { MotionEffectsPolicy.reduceMotionOverride = previous }
+        MotionEffectsPolicy.reduceMotionOverride = false
+        var low: CGFloat = 1, high: CGFloat = 0
+        for _ in 0..<20 {
+            cycle.advance(dt: 1.0 / 120)
+            low = min(low, cycle.warningPulse)
+            high = max(high, cycle.warningPulse)
+        }
+        XCTAssertLessThan(low, 0.3)
+        XCTAssertGreaterThan(high, 0.8)
+        MotionEffectsPolicy.reduceMotionOverride = true
+        cycle.advance(dt: 1.0 / 120)
+        XCTAssertEqual(cycle.warningPulse, 1)
+    }
+
+    func testEndlessStampCyclesUntilTheRunnerPasses() throws {
+        let stamp = try XCTUnwrap(findStamp(city: .barcelona) { _ in true })
+        let (chunk, route, leg) = try raiseFirstPress(stamp)
+        let y = chunk.frame.maxY + GameConfig.playerHeight / 2
+        let warning = try XCTUnwrap(chunk.rootNode.childNode(withName: StampWarningVisuals.nodeName))
+        XCTAssertTrue(warning.isHidden)
+        let cycle = try XCTUnwrap(route.stampCycle)
+
+        var sawWarning = false, sawClosed = false, reopened = false, crushedWhileClosed = false
+        var closes = 0
+        var wasOpen = true
+        // Hold the runner on the left lip, clear of the face, for two full cycles.
+        let span = cycle.openDuration + cycle.warningDuration + StampCycle.closingDuration + cycle.closedSpan
+        for _ in 0..<Int((span * 2.2) / dt) {
+            let events = step(stamp, x: chunk.frame.minX + 14, y: y, vx: 0)
+            XCTAssertFalse(events.contains(.giantLegCrushedPlayer))
+            if route.stampCycle?.phase == .warning {
+                sawWarning = true
+                XCTAssertFalse(warning.isHidden, "warning lamps and chevrons must show before the drop")
+                XCTAssertTrue(route.isOpen)
+                XCTAssertTrue(stamp.builder.splitRoute(nearX: leg.anchorX) === route)
+            }
+            if !route.isOpen {
+                XCTAssertNil(stamp.builder.splitRoute(nearX: leg.anchorX), "catwalk is gone while the face is down")
+            }
+            if route.lift == 0 { sawClosed = true }
+            if wasOpen && !route.isOpen { closes += 1 }
+            if !wasOpen && route.isOpen { reopened = true }
+            wasOpen = route.isOpen
+        }
+        XCTAssertTrue(sawWarning)
+        XCTAssertTrue(sawClosed)
+        XCTAssertTrue(reopened)
+        XCTAssertGreaterThanOrEqual(closes, 2)
+
+        // While closed, the lower lane under the face is crushed exactly as by the first press.
+        for _ in 0..<Int(span / dt) where !crushedWhileClosed {
+            let events = step(stamp, x: leg.anchorX, y: y, vx: 0)
+            if !route.isOpen { crushedWhileClosed = events.contains(.giantLegCrushedPlayer) }
+        }
+        XCTAssertTrue(crushedWhileClosed)
+        // The roof edges beside the face stay safe even while the face is down.
+        for _ in 0..<30 {
+            XCTAssertFalse(step(stamp, x: chunk.frame.maxX - 14, y: y, vx: 0).contains(.giantLegCrushedPlayer))
+        }
+    }
+
+    func testDailyStampNeverCycles() throws {
+        let encounter = try XCTUnwrap(makeEncounter(ink: false), "no stamp chunk")
+        let leg = try XCTUnwrap(encounter.builder.chunks[encounter.chunkIndex].legState)
+        XCTAssertNil(leg.ink?.route)
+        let roofY = encounter.builder.chunks[encounter.chunkIndex].frame.maxY
+        for _ in 0..<600 {
+            _ = step(encounter, x: leg.anchorX - 470, y: roofY + 9, vx: 0)
+        }
+        XCTAssertEqual(encounter.builder.chunks[encounter.chunkIndex].legState?.phase, .stomped)
+        XCTAssertNil(encounter.builder.chunks[encounter.chunkIndex].rootNode.childNode(withName: StampWarningVisuals.nodeName))
+        var crushed = false
+        for _ in 0..<30 where !crushed {
+            crushed = step(encounter, x: leg.anchorX, y: roofY + 9, vx: 0).contains(.giantLegCrushedPlayer)
+        }
+        XCTAssertTrue(crushed, "a daily stamp stays lethal long after landing")
+    }
+
+    /// A runner who keeps moving at a normal pace always meets a fully open face, on either lane.
+    /// The runner never stops: the only choice is whether to jump for the catwalk while it is open.
+    func testNormallyPacedRunnerAlwaysGetsAnOpenCrossing() throws {
+        var crossings = 0
+        for city in [GameCity.beijing, .barcelona, .london] {
+            for target: CGFloat in [260, 420, 690] {
+                for lane in ["lower", "upper"] {
+                    let stamp = try XCTUnwrap(findStamp(city: city) { _ in true })
+                    let chunk = try XCTUnwrap(legChunk(stamp))
+                    let route = try XCTUnwrap(chunk.splitRoute)
+                    let roof = chunk.frame
+                    let runway = CGRect(x: roof.minX - 20_000, y: roof.minY, width: 20_000, height: roof.height)
+                    let runner = PlayerController(startPosition: CGPoint(x: roof.minX - 16_000, y: roof.maxY + 9))
+                    runner.endlessPacingEnabled = true
+                    for _ in 0..<6_000 where runner.position.x < roof.minX - 700 {
+                        runner.advance(dt: 0.05, input: PlayerInput(), solidRects: [runway], isNearTakeoffEdge: false)
+                    }
+                    XCTAssertGreaterThan(runner.velocity.x, 200)
+                    XCTAssertTrue(runner.isOnFloor)
+                    var jumped = false, held = 0, crushed = false
+                    var crossedOpen = false
+                    for _ in 0..<(60 * 20) {
+                        let x = runner.position.x
+                        runner.splitRoute = stamp.builder.splitRoute(nearX: x)
+                        let jump = lane == "upper" && !jumped && route.isOpen && x >= route.deck.minX - 48
+                        if jump { jumped = true; held = 8 }
+                        held -= 1
+                        let previous = runner.hitbox
+                        runner.advance(dt: dt, input: PlayerInput(jumpHeld: held > 0, jumpJustPressed: jump),
+                                       solidRects: [runway] + chunk.solidRects, isNearTakeoffEdge: false)
+                        let events = stamp.builder.update(dt: dt, playerPosition: runner.position, playerVelocityX: runner.velocity.x,
+                                                          isPlayerDashing: false, cameraLeftX: x - 240, cameraRightX: x + 480,
+                                                          previousPickupRect: previous,
+                                                          groundedFeetY: runner.isOnFloor ? runner.hitbox.minY : nil)
+                        if events.contains(.giantLegCrushedPlayer) { crushed = true; break }
+                        let underFace = runner.hitbox.maxX > roof.midX - StampCycle.crushHalfWidth
+                            && runner.hitbox.minX < roof.midX + StampCycle.crushHalfWidth
+                        if underFace && route.isOpen { crossedOpen = true }
+                        if runner.position.x > roof.maxX - 30 { break }
+                    }
+                    XCTAssertFalse(crushed, "\(city) \(Int(target)) \(lane) was crushed")
+                    XCTAssertGreaterThan(runner.position.x, roof.maxX - 30, "\(city) \(Int(target)) \(lane) never crossed")
+                    XCTAssertTrue(crossedOpen, "\(city) \(Int(target)) \(lane) never saw an open face")
+                    crossings += 1
+                }
+            }
+        }
+        XCTAssertEqual(crossings, 18)
+    }
+
+    /// A dash through a closed cycling face is only a smash. If the dash ends while the
+    /// runner is still under the face, the stamp must crush, and the next close must too.
+    func testDashThroughAClosedStampStillCrushesAfterTheDashEnds() throws {
+        let stamp = try XCTUnwrap(findStamp(city: .barcelona) { _ in true })
+        let (chunk, route, leg) = try raiseFirstPress(stamp)
+        let y = chunk.frame.maxY + GameConfig.playerHeight / 2
+
+        func closeFace() {
+            for _ in 0..<600 where route.isOpen || route.lift > 0 {
+                _ = step(stamp, x: chunk.frame.minX + 14, y: y, vx: 0)
+            }
+            XCTAssertFalse(route.isOpen)
+            XCTAssertEqual(route.lift, 0)
+        }
+
+        closeFace()
+        var blocked = 0
+        // Longer than a 0.22 s dash, and still inside the closed hold.
+        for _ in 0..<20 {
+            let events = step(stamp, x: leg.anchorX, y: y, vx: 0, dashing: true)
+            if events.contains(.giantLegCrushedPlayer) { blocked += 1 }
+            XCTAssertFalse(route.isOpen)
+        }
+        XCTAssertEqual(blocked, 1, "a dash reports the blocked contact once")
+        XCTAssertEqual(stamp.builder.chunks.first { $0.index == chunk.index }?.legState?.crushedPlayer, false)
+
+        var crushedAfterDash = false
+        for _ in 0..<8 {
+            if step(stamp, x: leg.anchorX, y: y, vx: 0).contains(.giantLegCrushedPlayer) {
+                crushedAfterDash = true
+                break
+            }
+        }
+        XCTAssertTrue(crushedAfterDash, "standing under the face after the dash must crush")
+
+        // Leave the face, let it lift, and stand under the next close.
+        for _ in 0..<600 where !route.isOpen {
+            _ = step(stamp, x: chunk.frame.minX + 14, y: y, vx: 0)
+        }
+        XCTAssertTrue(route.isOpen)
+        closeFace()
+        var crushedNextClose = false
+        for _ in 0..<8 {
+            if step(stamp, x: leg.anchorX, y: y, vx: 0).contains(.giantLegCrushedPlayer) {
+                crushedNextClose = true
+                break
+            }
+        }
+        XCTAssertTrue(crushedNextClose, "the next close must crush again after a blocked contact")
     }
 }

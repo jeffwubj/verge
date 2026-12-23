@@ -90,7 +90,8 @@
 
 - `Assets/images/`：原创像素图（根目录 147 张，加上九座城市的 `city/<city>/` 素材共 296 张）。由 `scripts/generate_art.py`、`scripts/generate_powerups.py` 和 `scripts/generate_city_*.py` 确定性生成，随仓库提交并打入安装包。
 - `Sources/Assets.xcassets/AppIcon.appiconset/AppIcon-1024.png`：原创像素风 App 图标，由 `scripts/generate_icon.swift` 生成。
-- 音频：克隆仓库后，音效和配乐由内置 `SynthAudioEngine` 合成。`BundleAssets/` 是本地忽略目录；放入音频文件可替换合成音，但该目录不提交。
+- `Assets/sound/` 与 `Assets/music/`：29 个原创音效和 6 段循环配乐，由 `scripts/generate_audio.py` 合成，随仓库提交并打入安装包。文件缺失时回退到内置 `SynthAudioEngine`。
+- `BundleAssets/` 仍是本地忽略目录，不提交。
 
 ---
 
@@ -100,6 +101,8 @@
 verge/
 ├── project.yml                  # XcodeGen 工程定义 (iOS 17+, 横屏)
 ├── Assets/images/               # 原创像素图，含 city/<city>/ 城市素材
+├── Assets/sound/                # 原创音效（.caf）
+├── Assets/music/                # 原创循环配乐（.m4a）
 ├── scripts/                     # 美术/图标生成、资源审计、模拟器构建与截屏
 ├── Sources/
 │   ├── Core/                    # 配置、状态、L10n、天气、城市与街区、任务、里程碑、手势、资源、音频、高光录制
@@ -115,7 +118,7 @@ verge/
 
 ## 构建与测试 / Build & Run
 
-环境要求：Xcode 17+、[XcodeGen](https://github.com/yonaskolb/XcodeGen)，以及 Python 3 + Pillow（仅重新生成图片时需要）。
+环境要求：Xcode 17+、[XcodeGen](https://github.com/yonaskolb/XcodeGen)。重新生成图片需要 Python 3 + Pillow；重新生成音频还需要 numpy、scipy、`afconvert` 和 `ffmpeg`。
 
 ```bash
 # 校验资源与媒体守卫

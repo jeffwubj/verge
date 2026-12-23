@@ -5,7 +5,7 @@ import Foundation
 ///
 /// Every cue and music bed here is synthesized from oscillators and noise at
 /// runtime; nothing is loaded from disk. `AudioManager` falls back to this
-/// engine whenever the matching bundled `.caf` / `.mp3` is absent, so a fresh
+/// engine whenever the matching bundled `.caf` / `.m4a` is absent, so a fresh
 /// clone with no `BundleAssets` still has a full soundscape.
 ///
 /// Short cues are rendered once into PCM buffers during `prepare()` and played

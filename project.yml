@@ -53,14 +53,12 @@ targets:
       - path: Assets/images
         buildPhase: resources
         type: folder
-      - path: BundleAssets/sound
+      - path: Assets/sound
         buildPhase: resources
         type: folder
-        optional: true
-      - path: BundleAssets/music
+      - path: Assets/music
         buildPhase: resources
         type: folder
-        optional: true
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: net.hyperpurity.offtheclock

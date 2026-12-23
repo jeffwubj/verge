@@ -3,10 +3,10 @@ import Foundation
 
 /// Sound-effect and looping music manager for Verge.
 ///
-/// Loads `.caf` sound effects from `Bundle.main/sound/` and `.mp3` tracks from
+/// Loads `.caf` sound effects from `Bundle.main/sound/` and `.m4a` tracks from
 /// `Bundle.main/music/` when they are present. Any cue or track whose file is
-/// missing is played from buffers rendered by `SynthAudioEngine` instead, so a fresh
-/// clone without `BundleAssets` still has a complete, original soundscape.
+/// missing is played from buffers rendered by `SynthAudioEngine` instead, so a build
+/// without the bundled audio still has a complete, original soundscape.
 ///
 /// Every sound plays through one `AVAudioEngine`: a pool of varispeed voices for effects
 /// (pitch-shifted like the old `AVAudioPlayer.rate`) and one looping node per music source.
@@ -58,9 +58,9 @@ public final class AudioManager {
 
     /// Procedural fallback renderer, used whenever a bundled sound or track is missing.
     public let synth = SynthAudioEngine()
-    /// True while the current music is a synthesized bed rather than an `.mp3`.
+    /// True while the current music is a synthesized bed rather than a bundled track.
     public private(set) var isPlayingSynthMusic = false
-    /// Beat callback for the synth music bed (Milestone 3 hook). Not fired for `.mp3` playback.
+    /// Beat callback for the synth music bed (Milestone 3 hook). Not fired for bundled-track playback.
     public var onBeat: SynthAudioEngine.BeatHandler? {
         get { synth.onBeat }
         set { synth.onBeat = newValue }
@@ -365,7 +365,7 @@ public final class AudioManager {
 
     public func playMusic(track: MusicTrack, isTitle: Bool) {
         let filename = isTitle ? track.titleFile : track.gameplayFile
-        let baseName = filename.hasSuffix(".mp3") ? String(filename.dropLast(4)) : filename
+        let baseName = (filename as NSString).deletingPathExtension
 
         if currentMusicKey == baseName || loadingMusicKey == baseName {
             musicWasPaused = false
@@ -388,7 +388,7 @@ public final class AudioManager {
             beginMusic(key: baseName, buffer: cached, synth: false)
             return
         }
-        guard let url = Bundle.main.url(forResource: baseName, withExtension: "mp3", subdirectory: "music") else {
+        guard let url = Bundle.main.url(forResource: baseName, withExtension: "m4a", subdirectory: "music") else {
             // No bundled track: fall back to the synthesized bed.
             warmUp()
             if let bed = synth.musicBedBuffer(track: track, isTitle: isTitle),

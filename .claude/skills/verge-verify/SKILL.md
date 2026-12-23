@@ -66,5 +66,7 @@ into `BundleAssets/`.
 ## 4. Public-repo rule (mandatory before commit)
 
 `BundleAssets/` holds proprietary Canabalt media and is gitignored. Never `git add -f` it,
-and never commit `.png/.caf/.mp3` derived from it. Run `scripts/check_assets.sh --guard`
-and `git status --short` before every commit, and only commit when the user asks.
+and never commit `.png/.caf/.mp3` derived from it. The only audio that may be committed is
+the original set in `Assets/sound/` and `Assets/music/`, produced by `scripts/generate_audio.py`.
+Run `scripts/check_assets.sh --guard` and `git status --short` before every commit, and only
+commit when the user asks.

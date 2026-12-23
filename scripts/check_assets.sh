@@ -12,8 +12,8 @@ PROJECT_DIR="$(cd "${SCRIPT_DIR}/.." && pwd)"
 cd "${PROJECT_DIR}"
 
 IMAGES="Assets/images"
-SOUND="BundleAssets/sound"
-MUSIC="BundleAssets/music"
+SOUND="Assets/sound"
+MUSIC="Assets/music"
 
 # Names the code loads by hand (see AudioManager.preloadAll and MusicTrack).
 SFX=(jump1 jump2 jump3 foot1 foot2 foot3 foot4 footc1 footc2 footc3 footc4
@@ -24,14 +24,14 @@ SHEETS=(player obstacles obstacles2 dove doors glass smoke bomb walker)
 
 count() { find "$1" -maxdepth 1 -name "*.$2" 2>/dev/null | wc -l | tr -d ' '; }
 
-echo "images: $(count "${IMAGES}" png) .png   sound: $(count "${SOUND}" caf) .caf   music: $(count "${MUSIC}" mp3) .mp3"
+echo "images: $(count "${IMAGES}" png) .png   sound: $(count "${SOUND}" caf) .caf   music: $(count "${MUSIC}" m4a) .m4a"
 
 missing=0
 for n in "${SFX[@]}"; do
   [[ -f "${SOUND}/${n}.caf" ]] || { echo "missing sound: ${n}.caf"; missing=$((missing+1)); }
 done
 for t in "${TRACKS[@]}"; do
-  for f in "${t}.mp3" "${t}-title.mp3"; do
+  for f in "${t}.m4a" "${t}-title.m4a"; do
     [[ -f "${MUSIC}/${f}" ]] || { echo "missing music: ${f}"; missing=$((missing+1)); }
   done
 done
@@ -53,17 +53,17 @@ if command -v magick >/dev/null; then
 fi
 
 if [[ "${1:-}" == "--guard" ]]; then
-  BAD="$(git ls-files --cached --others --exclude-standard | grep -Ei '\.(png|jpe?g|gif|caf|mp3|wav|m4a|aiff?|ogg)$' | grep -vE '^(Assets/images/|Sources/Assets\.xcassets/)' || true)"
+  BAD="$(git ls-files --cached --others --exclude-standard | grep -Ei '\.(png|jpe?g|gif|caf|mp3|wav|m4a|aiff?|ogg)$' | grep -vE '^(Assets/images/|Assets/sound/|Assets/music/|Sources/Assets\.xcassets/)' || true)"
   if [[ -n "${BAD}" ]]; then
     echo "GUARD FAILED: non-original media files are tracked or untracked-but-not-ignored:"
     echo "${BAD}"
     exit 1
   fi
-  STAGED_BAD="$(git diff --cached --name-only | grep -Ei '\.(png|jpe?g|gif|caf|mp3|wav|m4a|aiff?|ogg)$' | grep -vE '^(Assets/images/|Sources/Assets\.xcassets/)' || true)"
+  STAGED_BAD="$(git diff --cached --name-only | grep -Ei '\.(png|jpe?g|gif|caf|mp3|wav|m4a|aiff?|ogg)$' | grep -vE '^(Assets/images/|Assets/sound/|Assets/music/|Sources/Assets\.xcassets/)' || true)"
   if [[ -n "${STAGED_BAD}" ]]; then
     echo "GUARD FAILED: non-original media files are staged:"
     echo "${STAGED_BAD}"
     exit 1
   fi
-  echo "guard ok: only original Assets/images/ and AppIcon assets allowed"
+  echo "guard ok: only original Assets/images, Assets/sound, Assets/music, and AppIcon assets allowed"
 fi

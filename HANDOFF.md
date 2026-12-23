@@ -18,7 +18,7 @@
 - 9 座城市（`CityProfile`）、每城 4 个街区（`CityDistrict`）、5 种天气（`Theme`）。天气修正速度、重力、工资和能量。
 - 无尽专属：`PatternDirector` 节奏排程、分层路线、驳回章湿墨、鸽群引路、遮阳棚、吊车滑轨、冲刺返能、老板反击、追逐老板、办公室会议、末班车、职场小剧情、每城一个能力道具、塌楼。
 - 局外：等级职称与任务（`MissionStore`）、里程碑、5 种尾迹皮肤、工资条结算与分享、高光录像（`HighlightRecorder`，失败不影响游戏）。
-- 音频：`AudioManager` 优先播放包内音频文件，缺失时回退 `SynthAudioEngine`。克隆后的仓库没有音频文件，实际播放的是合成音。
+- 音频：`AudioManager` 优先播放 `Assets/sound/*.caf` 与 `Assets/music/*.m4a`，缺失时回退 `SynthAudioEngine`。这两处音频由 `scripts/generate_audio.py` 生成并随仓库提交。节奏加成仍按 `SynthAudioEngine.tempo` 计拍，所以配乐循环必须落在同一速度上。
 
 ### 商业化预留
 
@@ -37,12 +37,12 @@ Sources/
 └── Localization/*.lproj/InfoPlist.strings
 Tests/           VergeTests，469 个用例
 scripts/         generate_art.py、generate_powerups.py、generate_city_*.py、generate_icon.swift、
-                 check_assets.sh、sync_assets.sh、verify_build.sh
+                 generate_audio.py、check_assets.sh、sync_assets.sh、verify_build.sh
 ```
 
 ## 2. 合规与工程红线
 
-1. **严禁提交第三方专有素材。** 仓库公开。`BundleAssets/` 已在 `.gitignore` 中，里面可能有旧的本地音频，任何时候都不要 `git add -f`。提交前跑 `scripts/check_assets.sh --guard`：目前只允许 `Assets/images/` 和 `Sources/Assets.xcassets/` 里的媒体文件。
+1. **严禁提交第三方专有素材。** 仓库公开。`BundleAssets/` 已在 `.gitignore` 中，里面可能有旧的本地音频，任何时候都不要 `git add -f`。可提交的音频只有 `scripts/generate_audio.py` 生成的 `Assets/sound/` 与 `Assets/music/`。提交前跑 `scripts/check_assets.sh --guard`：只允许这些原创目录和 `Sources/Assets.xcassets/` 里的媒体文件。
 2. **不要提交签名文件、账号信息、`*.xcarchive`、`*.ipa` 或构建产物。**
 3. **坐标约定。** SpriteKit 是 Y-up，逻辑视口高度 `GameConfig.worldHeight = 320`。`PlayerController.position` 和 `LevelBuilder.startingPlayerPosition` 都是角色碰撞箱的中心点。
 4. **每日模式的地图不能被无尽模式的逻辑改动。** 新的无尽功能要在 `isDaily` 上关掉，并且不能消耗每日模式使用的随机流。

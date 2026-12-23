@@ -48,20 +48,20 @@ public enum MusicTrack: String, CaseIterable, Identifiable {
     public var displayName: String {
         switch self {
         case .run:
-            return "RUN"
+            return "OFF THE CLOCK"
         case .daringescape:
-            return "DARING ESCAPE"
+            return "EXIT RUN"
         case .machrunner:
-            return "MACH RUNNER"
+            return "OVERTIME"
         }
     }
 
     public var gameplayFile: String {
-        "\(rawValue).mp3"
+        "\(rawValue).m4a"
     }
 
     public var titleFile: String {
-        "\(rawValue)-title.mp3"
+        "\(rawValue)-title.m4a"
     }
 }
 

@@ -17,6 +17,25 @@ public struct EndlessPlanRecord: Equatable, Sendable {
     public let isTwoBeatFollowUp: Bool
 }
 
+/// Why the pacing budget replaced the director's pick for one roof.
+enum EndlessPacingReason: String, Equatable, Sendable {
+    /// A second-lap phrase that the roof before it could not support.
+    case phraseHeld
+    /// Two demanding roofs in a row, so this one asks for at most one move.
+    case breather
+}
+
+/// The load one built roof puts on the runner, in the terms PACING_BUDGET.md section 3 uses.
+///
+/// `actions` counts the forced moves on the roof. `high` marks a roof that asks for two or more
+/// moves in a row, which is the design's score of three or more once the gap jump is counted.
+enum EndlessRoofLoad {
+    /// Longest run of high-pressure roofs the budget allows.
+    static let maxHighPressureRun = 2
+
+    static func isHigh(actions: Int) -> Bool { actions >= 2 }
+}
+
 /// Endless-mode geometry, obstacle placement and route bookkeeping.
 ///
 /// Every layout here is built before the chunk exists on screen, and nothing in this file
@@ -253,6 +272,90 @@ extension LevelBuilder {
         }
     }
 
+    // MARK: - Pacing budget
+
+    /// Applies the pacing budget to one ordinary roof the director just planned.
+    ///
+    /// Second-lap phrases still replace the director's pick the way they always have, so roof
+    /// widths, the slowdown boxes, the towers and the cast keep the layout they were tuned on.
+    /// The one change comes after a run of demanding roofs: the next phrase roof keeps its shape
+    /// but drops its forced moves, which is what ends a high-pressure streak. See
+    /// `easeEndlessRoofIfBreather`.
+    func applyEndlessPacing(
+        to plan: EndlessRoutePlan,
+        director: inout EndlessPatternDirector,
+        meters: Int,
+        speed: CGFloat
+    ) -> EndlessRoutePlan {
+        _ = speed
+        endlessLongRunPhrase = false
+        let phrase = LongRunEvolution.plan(
+            from: plan, meters: meters, city: modifiers.city,
+            weather: theme.weatherKind, seed: currentSeed,
+            recentTokens: director.recentTokens
+        )
+        guard phrase.pattern != plan.pattern else { return plan }
+        endlessLongRunPhrase = true
+        // After a run of demanding roofs, this phrase roof is marked and its moves are cleared
+        // once it is built. The mark is only honoured on a plain roof, so a district's traffic
+        // landing, a staircase step or a two-beat follow-up keeps its moves and the breather
+        // waits for the next plain roof. Width, height and gap stay as planned either way.
+        if endlessHighPressureRun >= EndlessRoofLoad.maxHighPressureRun {
+            endlessPacingReason = .breather
+        }
+        return phrase
+    }
+
+    /// Clears the forced moves off a phrase roof that follows a high-pressure run.
+    ///
+    /// The roof keeps its width, height and gap, so every later roof lands where it would have.
+    /// An optional slowdown box stays when braking is overdue, so the breather never starves the
+    /// slowdown spacing. Split roofs, towers, traffic and set pieces are never eased.
+    func easeEndlessRoofIfBreather(
+        seqType: SequenceType,
+        isPlainRoof: Bool,
+        originX: CGFloat,
+        topY: CGFloat,
+        obstacles: inout [ObstacleInstance]
+    ) {
+        guard endlessPacingReason == .breather, seqType == .roof, isPlainRoof else { return }
+        // A staircase step is read by its drop as much as by its obstacles. Leave it alone.
+        if let previous = chunks.last, previous.frame.maxY - topY >= 3 * GameConfig.tileSize - 1 { return }
+        let meters = max(0, Int((originX / 10).rounded()))
+        let overdue = (endlessDirector?.boxGap(at: meters) ?? 0) >= 70
+        let kept = overdue ? obstacles.first(where: { $0.kind == .low }) : nil
+        for obstacle in obstacles where obstacle.id != kept?.id {
+            obstacle.node.removeFromParent()
+        }
+        obstacles = kept.map { [$0] } ?? []
+    }
+
+    /// Records the built load of one roof so the next plan can see the run it extends.
+    func noteEndlessRoofLoad(_ chunk: SequenceChunk) {
+        let punctuation = chunk.citySetPiece != nil || chunk.cityCast != nil || chunk.collapseState != nil
+            || !(chunk.type == .roof || chunk.type == .hallway)
+            || (chunk.splitRoute.map { $0.deck.maxX > $0.roof.maxX + 1 } ?? false)
+        let previous = chunks.last { $0.index < chunk.index }
+        let drop = previous.map { $0.frame.maxY - chunk.frame.maxY } ?? 0
+        // A big drop onto the roof is one more demand, the same way the pacing score counts it.
+        let actions = chunk.obstacles.count + (chunk.forcesDownhillSlide ? 1 : 0)
+            + (drop >= 3 * GameConfig.tileSize - 1 ? 1 : 0)
+        let stretch = chunk.citySetPiece != nil
+            || (chunk.splitRoute.map { $0.deck.maxX > $0.roof.maxX + 1 } ?? false)
+        if stretch {
+            // A set piece or long gallery keeps its own rhythm. Its exit starts the count again.
+            endlessHighPressureRun = 0
+            return
+        }
+        // A tower or special that still carries two moves is as demanding as an ordinary roof.
+        let demands = punctuation ? max(actions, 1) : actions
+        if EndlessRoofLoad.isHigh(actions: demands) {
+            endlessHighPressureRun += 1
+        } else {
+            endlessHighPressureRun = 0
+        }
+    }
+
     // MARK: - Records
 
     /// Token describing the route actually built, used for cooldown and tests.
@@ -318,6 +421,7 @@ extension LevelBuilder {
             isSpecial: endlessChunkIsSpecial || !(chunk.type == .roof || chunk.type == .hallway),
             isTwoBeatFollowUp: activeEndlessPlan?.isTwoBeatFollowUp ?? false
         )
+        if chunk.index >= 2 { noteEndlessRoofLoad(chunk) }
     }
 }
 

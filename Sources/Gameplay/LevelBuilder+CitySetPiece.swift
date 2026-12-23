@@ -69,6 +69,15 @@ extension LevelBuilder {
             guard plan.endX < nextBossWorldX else { continue }
             if towerDue, kind != .collapseEscape, plan.endX > nextBossWorldX - 1_600 { continue }
             guard !spanNeedsTraffic(from: previous.frame.maxX, to: plan.endX) else { continue }
+            // A stretch occupies every roof until it ends. If the tower's hard spacing runs out
+            // before the stretch does, the tower lands past the limit. London's escape is itself
+            // a tower and is spaced by its own rule above.
+            if kind != .collapseEscape {
+                let endMeters = Int((plan.endX / 10).rounded())
+                let towerLimit = lastCollapseMeters.map { $0 + TowerCollapseRules.spacingMaxMeters }
+                    ?? TowerCollapseRules.firstByMeters
+                if endMeters > towerLimit - 40 { continue }
+            }
             // The jump onto a crossing leaves from an ordinary roof, never from a tower that gives way.
             if kind == .waterCrossing, previous.collapseState != nil { continue }
             // London's escape roof counts toward the tower spacing, so it waits when a tower just stood.

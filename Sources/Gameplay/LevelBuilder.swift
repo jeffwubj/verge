@@ -228,6 +228,12 @@ public final class LevelBuilder {
     var endlessChunkIsSpecial = false
     /// Chunk index → plan record, for tests and telemetry. Endless mode only.
     var endlessPlanRecords: [Int: EndlessPlanRecord] = [:]
+    /// Ordinary roofs in a row whose built load reached the high-pressure line. See `EndlessRoofLoad`.
+    var endlessHighPressureRun = 0
+    /// Set by `applyEndlessPacing` when it chose a second-lap phrase.
+    var endlessLongRunPhrase = false
+    /// Why the director's pick was replaced, recorded on the chunk for tests and telemetry.
+    var endlessPacingReason: EndlessPacingReason?
 
     private let setPiecePool: [SequenceType] = [.hallway, .collapse, .bomb, .crane, .billboard, .leg, .boss]
     private var gibFramesCache: [SKTexture]?
@@ -285,6 +291,9 @@ public final class LevelBuilder {
         self.activeEndlessPlan = nil
         self.endlessFallbackReason = nil
         self.endlessChunkIsSpecial = false
+        self.endlessHighPressureRun = 0
+        self.endlessLongRunPhrase = false
+        self.endlessPacingReason = nil
         self.lastAbilityMeters = nil
         blockedStampContacts.removeAll()
         for chunk in chunks {
@@ -1204,6 +1213,8 @@ public final class LevelBuilder {
         activeEndlessPlan = nil
         endlessFallbackReason = nil
         endlessChunkIsSpecial = false
+        endlessPacingReason = nil
+        endlessLongRunPhrase = false
         let vx = max(GameConfig.initialVelocityX, min(referenceVelocityX, GameConfig.maxVelocityX))
         pendingSetPieceStep = nil
         // A stretch already underway keeps its planned chunks and does not spend an ordinary plan.
@@ -1240,11 +1251,9 @@ public final class LevelBuilder {
                     endlessChunkIsSpecial = true
                 } else {
                     let plan = director.planNext(distanceMeters: meters)
-                    activeEndlessPlan = LongRunEvolution.plan(
-                        from: plan, meters: meters, city: modifiers.city,
-                        weather: theme.weatherKind, seed: currentSeed,
-                        recentTokens: director.recentTokens
-                    )
+                    // Pacing runs last so a breather never spends a two-beat follow-up, a staircase,
+                    // stumble relief or the district's traffic landing.
+                    activeEndlessPlan = applyEndlessPacing(to: plan, director: &director, meters: meters, speed: vx)
                 }
                 endlessDirector = director
             }
@@ -1331,7 +1340,13 @@ public final class LevelBuilder {
                     endlessDirector?.deferSpecial()
                     endlessChunkIsSpecial = false
                     let meters = max(0, Int((prev.frame.maxX / 10.0).rounded()))
-                    activeEndlessPlan = endlessDirector?.planNext(distanceMeters: meters)
+                    if var director = endlessDirector {
+                        activeEndlessPlan = director.planNext(distanceMeters: meters)
+                        if let plan = activeEndlessPlan {
+                            activeEndlessPlan = applyEndlessPacing(to: plan, director: &director, meters: meters, speed: vx)
+                        }
+                        endlessDirector = director
+                    }
                 }
             }
 
@@ -1456,7 +1471,12 @@ public final class LevelBuilder {
                         }
                         boundary += CityDistrictCatalog.metersPerDistrict
                     }
-                    if !wouldDelayTraffic && LongSplitRoute.followingRoofsEndX(after: entryRoof) < nextBossWorldX {
+                    // A long gallery occupies every roof until it ends. If a tower is already due
+                    // before that, the gallery would push the tower past the spacing limit.
+                    let towerDueBy = lastCollapseMeters.map { $0 + TowerCollapseRules.spacingMaxMeters }
+                        ?? TowerCollapseRules.firstByMeters
+                    let wouldDelayTower = endMeters > towerDueBy - 40
+                    if !wouldDelayTraffic && !wouldDelayTower && LongSplitRoute.followingRoofsEndX(after: entryRoof) < nextBossWorldX {
                         splitKind = .gallery
                         startsLongSplit = true
                         longSplitEntryHasBox = true
@@ -1957,6 +1977,27 @@ public final class LevelBuilder {
                                              x: route.deck.maxX - 55, city: modifiers.city)
             }
             longSplitRemaining -= 1
+        }
+        if generationMode == .endless, endlessPacingReason == .breather {
+            // Ease before the cast is placed so the figure keeps its clearance from what remains.
+            var eased = chunk.obstacles
+            easeEndlessRoofIfBreather(
+                seqType: seqType,
+                isPlainRoof: !isTrafficChunk && splitKind == nil && longSplitRemaining == 0
+                    && pendingSetPieceStep == nil && chunk.collapseState == nil,
+                originX: originX,
+                topY: topY,
+                obstacles: &eased
+            )
+            // Record what the roof now asks for, so cooldowns and readers of the plan see the breather.
+            if eased.count < chunk.obstacles.count, let plan = activeEndlessPlan {
+                activeEndlessPlan = EndlessRoutePlan(
+                    pattern: eased.isEmpty ? .openRun : .singleHop, phase: plan.phase,
+                    districtIndex: plan.districtIndex, isOpening: plan.isOpening,
+                    isTwoBeatFollowUp: false, stepsRemaining: 0
+                )
+            }
+            chunk.obstacles = eased
         }
         if generationMode == .endless {
             placeCityCastIfNeeded(on: chunk, width: width, topY: topY, originX: originX)

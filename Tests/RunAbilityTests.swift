@@ -131,7 +131,7 @@ final class RunAbilityTests: XCTestCase {
         let (runner, _) = scene.startRoofSample(seed: 1)
         _ = scene.settleRoofSample([.abilityCollected(at: runner.position)])
         XCTAssertEqual(hud.activeAbility, .tripleJump)
-        XCTAssertEqual(hud.abilitySecondsLeft, 6)
+        XCTAssertEqual(hud.abilitySecondsLeft, 10)
         XCTAssertEqual(hud.abilityAirJumpsLeft, 2)
         XCTAssertTrue(hud.abilityJustAcquired)
 

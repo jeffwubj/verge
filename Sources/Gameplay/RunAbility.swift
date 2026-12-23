@@ -40,12 +40,13 @@ public enum RunAbility: String, CaseIterable, Equatable {
     /// Wall-clock seconds the effect lasts.
     public var duration: TimeInterval {
         switch self {
-        case .grow, .shrink, .springShoes, .tripleJump: return 6
-        case .slowMotion: return 5
-        case .umbrellaGlide: return 8
-        case .briefcaseGuard: return 20
-        case .magnet: return 12
-        case .rush: return 4
+        case .grow, .shrink: return 9
+        case .springShoes, .tripleJump: return 10
+        case .slowMotion: return 7
+        case .umbrellaGlide: return 12
+        case .briefcaseGuard: return 25
+        case .magnet: return 16
+        case .rush: return 6
         }
     }
 

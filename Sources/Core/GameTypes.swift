@@ -346,6 +346,10 @@ public final class HUDState {
     /// City ability in effect, and whole seconds left on it. Nil when none is running.
     public var activeAbility: RunAbility? = nil
     public var abilitySecondsLeft: Int = 0
+    public var abilityJustAcquired = false
+    public var abilityEnding = false
+    public var abilityAirJumpsLeft = 0
+    public var abilityGuardJustBlocked = false
     /// Incremented when the player swipes up below 100% energy so the surge gauge flashes.
     public var flightBlockedPulseID: Int = 0
     /// True when the current slide cue is the early-run onboarding prompt.
@@ -453,7 +457,6 @@ public final class HUDState {
         self.windDirection = 0
         self.shieldActive = false
         self.activeAbility = nil
-        self.abilitySecondsLeft = 0
         self.flightBlockedPulseID = 0
         self.coachSlideStartHint = false
         self.comboTimeRemaining = 0
@@ -575,6 +578,10 @@ public final class HUDState {
         shieldActive = false
         activeAbility = nil
         abilitySecondsLeft = 0
+        abilityJustAcquired = false
+        abilityEnding = false
+        abilityAirJumpsLeft = 0
+        abilityGuardJustBlocked = false
         flightBlockedPulseID = 0
         coachCue = nil
         coachSlideStartHint = false

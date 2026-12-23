@@ -94,6 +94,54 @@ final class RunAbilityTests: XCTestCase {
         XCTAssertGreaterThanOrEqual(jumps, 3)
     }
 
+    func testSpringBounceLaunchesHigherAndLeavesTwoAirTaps() {
+        let runner = PlayerController(startPosition: CGPoint(x: 0, y: 200))
+        let floor = CGRect(x: -100, y: -300, width: 3000, height: 400)
+        runner.setAbility(.springShoes)
+        var bounced = false
+        for _ in 0..<60 {
+            let events = runner.advance(dt: 1.0 / 120, input: PlayerInput(), solidRects: [floor], isNearTakeoffEdge: false)
+            if events.contains(.springBounced) { bounced = true; break }
+        }
+        XCTAssertTrue(bounced)
+        XCTAssertGreaterThan(runner.velocity.y, GameConfig.maxJumpSpeed * 0.72)
+        XCTAssertEqual(runner.airJumpsRemaining, 2)
+        for remaining in [1, 0] {
+            let events = runner.advance(dt: 1.0 / 120, input: PlayerInput(jumpJustPressed: true), solidRects: [floor], isNearTakeoffEdge: false)
+            XCTAssertTrue(events.contains(.jumped(isDouble: true, isPerfect: false)))
+            XCTAssertEqual(runner.airJumpsRemaining, remaining)
+        }
+    }
+
+    func testTripleJumpExpirationRemovesUnusedExtraJumpWhileAirborne() {
+        let runner = PlayerController(startPosition: CGPoint(x: 0, y: 200))
+        _ = runner.advance(dt: 1.0 / 60, input: PlayerInput(), solidRects: [], isNearTakeoffEdge: false)
+        XCTAssertFalse(runner.isOnFloor)
+        runner.setAbility(.tripleJump)
+        XCTAssertEqual(runner.airJumpsRemaining, 2)
+        runner.setAbility(nil)
+        XCTAssertEqual(runner.airJumpsRemaining, 1)
+    }
+
+    #if DEBUG
+    @MainActor
+    func testAbilityPickupUpdatesAndResetsHUD() {
+        let hud = HUDState(selectedTheme: .day, selectedCity: .barcelona)
+        let scene = GameScene(hud: hud)
+        let (runner, _) = scene.startRoofSample(seed: 1)
+        _ = scene.settleRoofSample([.abilityCollected(at: runner.position)])
+        XCTAssertEqual(hud.activeAbility, .tripleJump)
+        XCTAssertEqual(hud.abilitySecondsLeft, 6)
+        XCTAssertEqual(hud.abilityAirJumpsLeft, 2)
+        XCTAssertTrue(hud.abilityJustAcquired)
+
+        scene.endRoofSample()
+        XCTAssertNil(hud.activeAbility)
+        XCTAssertEqual(hud.abilityAirJumpsLeft, 0)
+        XCTAssertFalse(hud.abilityJustAcquired)
+    }
+    #endif
+
     func testRushSpeedsUpAndSlowMotionOnlyScalesTime() {
         let plain = PlayerController(startPosition: CGPoint(x: 0, y: 109))
         let fast = PlayerController(startPosition: CGPoint(x: 0, y: 109))
@@ -115,8 +163,9 @@ final class RunAbilityTests: XCTestCase {
     func testAbilityStringsExistInEveryLanguage() {
         for ability in RunAbility.allCases {
             XCTAssertFalse(L10n.abilityName(ability).isEmpty)
-            XCTAssertFalse(L10n.abilityCallout(ability).isEmpty)
+            XCTAssertFalse(L10n.abilityHint(ability).isEmpty)
         }
+        XCTAssertFalse(L10n.abilityAcquired.isEmpty)
         XCTAssertFalse(L10n.abilityGuardSaved.isEmpty)
     }
 }

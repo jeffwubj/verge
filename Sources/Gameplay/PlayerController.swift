@@ -72,6 +72,7 @@ public enum PlayerEvent: Equatable {
     case flightWallBump
     case outfitShed(stage: Int)
     case shieldSaved
+    case springBounced
     case died(reason: DeathReason)
 }
 
@@ -217,15 +218,20 @@ public final class PlayerController {
     public func setAbility(_ ability: RunAbility?) {
         let feet = hitbox.minY
         let wasShrunk = isShrunk
+        let hadExtraJumps = activeAbility == .tripleJump || activeAbility == .springShoes
         activeAbility = ability
         abilityGuardCharges = ability?.blocksOneHit == true ? 1 : 0
+        if ability == .tripleJump {
+            airJumpsRemaining = RunAbility.tripleJump.airJumps
+        } else if hadExtraJumps, activeAbility != .springShoes {
+            airJumpsRemaining = min(airJumpsRemaining, 1)
+        } else if !isSliding, !isOnFloor {
+            airJumpsRemaining = max(airJumpsRemaining, 1)
+        }
         guard !isSliding else { return }
         size.height = standingHeight
         if isOnFloor || wasShrunk != isShrunk {
             position.y = feet + size.height * 0.5
-        }
-        if ability?.airJumps ?? 1 > airJumpsRemaining, !isOnFloor {
-            airJumpsRemaining = ability?.airJumps ?? airJumpsRemaining
         }
     }
     /// Optional typhoon wind horizontal speed bias applied by `GameScene`, clamped to `-0.18...0.18`.
@@ -358,6 +364,7 @@ public final class PlayerController {
         clearDashSmashRefund()
         activeAbility = nil
         abilityGuardCharges = 0
+        lastGuardWasAbility = false
 
         isOnFloor = false
         isSliding = false
@@ -928,6 +935,7 @@ public final class PlayerController {
         if position.y < GameConfig.abyssY && !isDashing && !isFlying {
             if shieldCharges > 0 {
                 shieldCharges -= 1
+                lastGuardWasAbility = false
                 position.y = max(position.y, 120)
                 velocity.y = GameConfig.maxJumpSpeed * 1.35
                 isDead = false
@@ -1125,10 +1133,16 @@ public final class PlayerController {
             if !wasOnFloor, activeAbility?.bouncesOnLanding == true, !input.slideHeld, !isFastFalling,
                !isSliding, !isDashing, !isStumbling, landingImpactSpeed > 60 {
                 maxFallTimer = 0
-                velocity.y = GameConfig.maxJumpSpeed * 0.72 * rushScale
+                velocity.y = RunAbility.springBounceSpeed
                 isOnFloor = false
                 jumpHoldTimer = -1
+                // The auto-launch is free. Both taps after the bounce are real air jumps.
+                airJumpsRemaining = RunAbility.springBounceAirJumps
+                coyoteTimer = 0
+                coyotePerfectEligible = false
+                jumpBufferTimer = 0
                 events.append(.landed(hard: false, impactSpeed: landingImpactSpeed))
+                events.append(.springBounced)
                 events.append(.jumped(isDouble: false, isPerfect: false))
                 return
             }

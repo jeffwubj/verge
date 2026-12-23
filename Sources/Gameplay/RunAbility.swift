@@ -37,7 +37,7 @@ public enum RunAbility: String, CaseIterable, Equatable {
         }
     }
 
-    /// Seconds the effect lasts. Slow motion counts wall-clock time, the rest count game time.
+    /// Wall-clock seconds the effect lasts.
     public var duration: TimeInterval {
         switch self {
         case .grow, .shrink, .springShoes, .tripleJump: return 6
@@ -67,12 +67,14 @@ public enum RunAbility: String, CaseIterable, Equatable {
     public var airJumps: Int { self == .tripleJump ? 2 : 1 }
     public var glides: Bool { self == .umbrellaGlide }
     public var bouncesOnLanding: Bool { self == .springShoes }
+    public static let springBounceSpeed = GameConfig.maxJumpSpeed * 0.92
+    public static let springBounceAirJumps = 2
     public var blocksOneHit: Bool { self == .briefcaseGuard }
     public var pullsDollars: Bool { self == .magnet }
     /// Rush raises speed, jump and gravity together so arcs keep their shape.
     public var rushScale: CGFloat { self == .rush ? 1.2 : 1 }
 
-    /// Ending warning: the runner starts blinking this long before the effect ends.
+    /// The HUD warns the player this long before the effect ends.
     public static let endingWarning: TimeInterval = 1.5
     /// Magnet reach in world points, and how fast a pulled dollar closes the gap.
     public static let magnetRadius: CGFloat = 150

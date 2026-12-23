@@ -60,7 +60,10 @@ public final class LevelBuilder {
     public func pullDollars(toward target: CGPoint, dt: TimeInterval) {
         for c in chunks.indices {
             for i in chunks[c].collectibles.indices where !chunks[c].collectibles[i].collected {
-                RoofCollectiblePlanner.pull(&chunks[c].collectibles[i], toward: target, dt: dt)
+                if RoofCollectiblePlanner.pull(&chunks[c].collectibles[i], toward: target, dt: dt) {
+                    let node = chunks[c].collectibles[i].node
+                    RoofCollectibleVisualBuilder.showMagnetTrail(on: node, dx: target.x - node.position.x, dy: target.y - node.position.y)
+                }
             }
         }
     }

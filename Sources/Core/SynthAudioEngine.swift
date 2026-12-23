@@ -28,6 +28,7 @@ public final class SynthAudioEngine {
         case doubleJump
         case slide
         case perfect
+        case abilityPickup
         case dash
         case stumble
         case wallHit
@@ -429,6 +430,7 @@ public final class SynthAudioEngine {
         case .doubleJump: return doubleJump(rng: &rng)
         case .slide: return slide(rng: &rng)
         case .perfect: return perfect(rng: &rng)
+        case .abilityPickup: return abilityPickup(rng: &rng)
         case .dash: return dash(rng: &rng)
         case .stumble: return stumble(rng: &rng)
         case .wallHit: return wallHit(rng: &rng)
@@ -529,6 +531,18 @@ public final class SynthAudioEngine {
         addBell(&out, start: 0.07, duration: 0.48, freq: fifth, amplitude: 0.42, decay: 0.2)
         addBell(&out, start: 0.07, duration: 0.4, freq: fifth * 2, amplitude: 0.12, decay: 0.12)
         fadeOut(&out, seconds: 0.05)
+        return out
+    }
+
+    /// Three ascending notes with a soft octave shimmer, distinct from the perfect-jump cue.
+    private static func abilityPickup(rng: inout NoiseRNG) -> [Float] {
+        var out = silence(0.42)
+        let root = 523.25 * rng.range(0.998, 1.002)
+        addBell(&out, start: 0, duration: 0.22, freq: root, amplitude: 0.36, decay: 0.09)
+        addBell(&out, start: 0.06, duration: 0.24, freq: root * 1.5, amplitude: 0.35, decay: 0.10)
+        addBell(&out, start: 0.12, duration: 0.30, freq: root * 2, amplitude: 0.44, decay: 0.13)
+        addBell(&out, start: 0.12, duration: 0.25, freq: root * 4, amplitude: 0.09, decay: 0.09)
+        fadeOut(&out, seconds: 0.04)
         return out
     }
 

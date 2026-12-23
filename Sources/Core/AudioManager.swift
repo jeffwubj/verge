@@ -338,6 +338,11 @@ public final class AudioManager {
         }
     }
 
+    public func playAbilityPickup() {
+        warmUp()
+        playSynth(.abilityPickup, volume: 0.72)
+    }
+
     public func playSlide() {
         warmUp()
         if hasFile("crumble") {

@@ -165,7 +165,7 @@ public final class GameScene: SKScene {
     /// Scene-side mirror of `controller.activeAbility`, kept for the timer and visuals.
     private var activeAbility: RunAbility?
     private var abilityRemaining: TimeInterval = 0
-    private var abilityClock: TimeInterval = 0
+    private var abilityGuardFeedbackRemaining: TimeInterval = 0
     private let abilityEffectsLayer = SKNode()
     private let slowMotionTint = SKSpriteNode()
     private let officeMeeting = OfficeMeeting()
@@ -1349,7 +1349,12 @@ public final class GameScene: SKScene {
                 if isDouble {
                     audio.playJump(isDouble: true)
                     awardBonus(GameConfig.doubleJumpPay * max(1, combo))
-                    hud.triggerCallout(L10n.calloutDoubleJump, kind: .doubleJump)
+                    if activeAbility == .tripleJump {
+                        let feet = CGPoint(x: controller.position.x, y: controller.hitbox.minY)
+                        RoofCollectibleVisualBuilder.playAbilityTakeoff(at: feet, spring: false, in: abilityEffectsLayer)
+                    } else {
+                        hud.triggerCallout(L10n.calloutDoubleJump, kind: .doubleJump)
+                    }
                     lightHaptic.impactOccurred()
                 } else if isPerfect {
                     audio.playJump(isDouble: false)
@@ -1387,6 +1392,11 @@ public final class GameScene: SKScene {
                     mediumHaptic.impactOccurred()
                     mediumHaptic.prepare()
                 }
+
+            case .springBounced:
+                let feet = CGPoint(x: controller.position.x, y: controller.hitbox.minY)
+                RoofCollectibleVisualBuilder.playAbilityTakeoff(at: feet, spring: true, in: abilityEffectsLayer)
+                lightHaptic.impactOccurred()
 
             case .footstep(let onCrane):
                 audio.playFootstep(onCrane: onCrane)
@@ -1512,19 +1522,24 @@ public final class GameScene: SKScene {
                 highlights.log(.shieldSaved)
                 audio.playPerfect()
                 quake(0.032)
-                flashAlpha = max(flashAlpha, 0.22)
+                if !controller.lastGuardWasAbility {
+                    flashAlpha = max(flashAlpha, 0.22)
+                }
                 mediumHaptic.impactOccurred()
                 hud.shieldActive = controller.shieldCharges > 0
                 if controller.lastGuardWasAbility {
-                    // The briefcase takes the hit and flies off, ending the ability.
-                    hud.triggerCallout(L10n.abilityGuardSaved, kind: .surge)
+                    ejectAbilityBriefcase()
                     endAbility()
+                    abilityGuardFeedbackRemaining = 1.5
+                    hud.abilityGuardJustBlocked = true
                 } else {
                     hud.triggerCallout(L10n.shieldSavedCallout, kind: .surge)
                 }
                 let shieldColor = UIColor(red: 0.24, green: 0.95, blue: 0.78, alpha: 0.95)
-                playerNode.spawnJumpRing(at: controller.position, in: foregroundLayer, color: shieldColor)
-                playerNode.spawnDustPuff(at: controller.position, count: 10, in: foregroundLayer, color: shieldColor)
+                if !controller.lastGuardWasAbility {
+                    playerNode.spawnJumpRing(at: controller.position, in: foregroundLayer, color: shieldColor)
+                    playerNode.spawnDustPuff(at: controller.position, count: 10, in: foregroundLayer, color: shieldColor)
+                }
                 pushHUDStats(force: true)
 
             case .canopyBounced(let id):
@@ -2347,50 +2362,51 @@ public final class GameScene: SKScene {
 
     // MARK: - City ability
 
-    private static let abilityPurple = UIColor(red: 0.80, green: 0.45, blue: 1.0, alpha: 1)
-
-    /// Starts the city's ability: controller rules, timer, HUD pill, callout and the prop that shows it.
+    /// Starts the city's ability and presents its pickup feedback.
     private func startAbility(_ ability: RunAbility, at point: CGPoint) {
         guard !controller.isDead else { return }
         activeAbility = ability
         abilityRemaining = ability.duration
-        abilityClock = 0
+        abilityGuardFeedbackRemaining = 0
+        hud.abilityGuardJustBlocked = false
         controller.setAbility(ability)
-        playerNode.alpha = 1
         hud.activeAbility = ability
         hud.abilitySecondsLeft = Int(ability.duration.rounded(.up))
-        hud.shieldActive = controller.shieldCharges > 0 || controller.abilityGuardCharges > 0
-        hud.triggerCallout(L10n.abilityCallout(ability), kind: .surge)
-        audio.playPerfect()
+        hud.abilityJustAcquired = true
+        hud.abilityEnding = false
+        audio.playAbilityPickup()
         mediumHaptic.impactOccurred()
-        flashAlpha = max(flashAlpha, 0.18)
-        playerNode.spawnJumpRing(at: point, in: foregroundLayer, color: Self.abilityPurple)
-        playerNode.spawnDustPuff(at: point, count: 10, in: foregroundLayer, color: Self.abilityPurple)
         rebuildAbilityProp(ability)
+        RoofCollectibleVisualBuilder.playAbilityBurst(at: point, in: abilityEffectsLayer)
         if ability.timeScale < 1 {
             slowMotionTint.isHidden = false
             slowMotionTint.run(.fadeAlpha(to: 0.16, duration: 0.2))
         }
         playerNode.sync(with: controller, theme: hud.selectedTheme.palette, dt: 0)
+        updateAbilityProp(ability, wallDt: 0)
         pushHUDStats(force: true)
     }
 
-    /// Counts the ability down in wall-clock seconds and blinks the runner before it ends.
+    /// Uses wall-clock time so slow motion keeps the advertised duration.
     private func updateAbility(wallDt: TimeInterval) {
+        if abilityGuardFeedbackRemaining > 0 {
+            abilityGuardFeedbackRemaining -= wallDt
+            if abilityGuardFeedbackRemaining <= 0 { hud.abilityGuardJustBlocked = false }
+        }
         guard let ability = activeAbility else { return }
         guard !controller.isDead else { endAbility(); return }
         abilityRemaining -= wallDt
-        abilityClock += wallDt
         if abilityRemaining <= 0 {
             endAbility()
             return
         }
         let ending = abilityRemaining < RunAbility.endingWarning
-        // Blink the runner for the last stretch so the change back never surprises the player.
-        playerNode.alpha = ending && !MotionEffectsPolicy.prefersReducedMotion && Int(abilityClock * 10) % 2 == 0 ? 0.45 : 1
+        if hud.abilityEnding != ending { hud.abilityEnding = ending }
+        let justAcquired = ability.duration - abilityRemaining < 1.5
+        if hud.abilityJustAcquired != justAcquired { hud.abilityJustAcquired = justAcquired }
         let secondsLeft = Int(abilityRemaining.rounded(.up))
         if hud.abilitySecondsLeft != secondsLeft { hud.abilitySecondsLeft = secondsLeft }
-        updateAbilityProp(ability)
+        updateAbilityProp(ability, wallDt: wallDt)
     }
 
     /// Clears the ability and every visual that came with it. Safe to call when none is running.
@@ -2398,14 +2414,19 @@ public final class GameScene: SKScene {
         let hadAbility = activeAbility != nil
         activeAbility = nil
         abilityRemaining = 0
+        abilityGuardFeedbackRemaining = 0
+        abilityTrailTimer = 0
         controller.setAbility(nil)
-        playerNode.alpha = 1
         abilityEffectsLayer.removeAllChildren()
         slowMotionTint.removeAllActions()
         slowMotionTint.alpha = 0
         slowMotionTint.isHidden = true
         if hud.activeAbility != nil { hud.activeAbility = nil }
         if hud.abilitySecondsLeft != 0 { hud.abilitySecondsLeft = 0 }
+        if hud.abilityJustAcquired { hud.abilityJustAcquired = false }
+        if hud.abilityEnding { hud.abilityEnding = false }
+        if hud.abilityAirJumpsLeft != 0 { hud.abilityAirJumpsLeft = 0 }
+        if hud.abilityGuardJustBlocked { hud.abilityGuardJustBlocked = false }
         if hadAbility, hud.phase == .playing {
             hud.shieldActive = controller.shieldCharges > 0
             playerNode.sync(with: controller, theme: hud.selectedTheme.palette, dt: 0)
@@ -2435,23 +2456,14 @@ public final class GameScene: SKScene {
             shaft.strokeColor = .clear
             umbrella.addChild(shaft)
             abilityEffectsLayer.addChild(umbrella)
-        case .magnet:
-            // Reach ring: dollars inside it fly to the runner.
-            let ring = SKShapeNode(circleOfRadius: RunAbility.magnetRadius)
-            ring.name = "ability.magnet"
-            ring.strokeColor = Self.abilityPurple.withAlphaComponent(0.45)
-            ring.fillColor = Self.abilityPurple.withAlphaComponent(0.05)
-            ring.lineWidth = 2
-            ring.run(.repeatForever(.sequence([.fadeAlpha(to: 0.45, duration: 0.5), .fadeAlpha(to: 1, duration: 0.5)])))
-            abilityEffectsLayer.addChild(ring)
         case .briefcaseGuard:
-            let ring = SKShapeNode(circleOfRadius: 20)
-            ring.name = "ability.guard"
-            ring.strokeColor = UIColor(red: 0.95, green: 0.78, blue: 0.42, alpha: 0.9)
-            ring.fillColor = .clear
-            ring.lineWidth = 2
-            ring.run(.repeatForever(.sequence([.scale(to: 1.12, duration: 0.45), .scale(to: 1.0, duration: 0.45)])))
-            abilityEffectsLayer.addChild(ring)
+            let texture = AssetManifest.shared.texture(named: "shed-briefcase")
+            let briefcase = SKSpriteNode(texture: texture, size: CGSize(width: 17, height: 14))
+            briefcase.name = "ability.guard"
+            briefcase.zRotation = -0.16
+            briefcase.color = UIColor(red: 1, green: 0.82, blue: 0.42, alpha: 1)
+            briefcase.colorBlendFactor = 0.30
+            abilityEffectsLayer.addChild(briefcase)
         default:
             break
         }
@@ -2459,7 +2471,7 @@ public final class GameScene: SKScene {
 
     private var abilityTrailTimer: TimeInterval = 0
 
-    private func updateAbilityProp(_ ability: RunAbility) {
+    private func updateAbilityProp(_ ability: RunAbility, wallDt: TimeInterval) {
         let center = playerNode.position
         switch ability {
         case .umbrellaGlide:
@@ -2468,13 +2480,11 @@ public final class GameScene: SKScene {
                 // Tilts back while falling, upright on the roof.
                 umbrella.zRotation = controller.isOnFloor ? 0 : 0.12
             }
-        case .magnet:
-            abilityEffectsLayer.childNode(withName: "ability.magnet")?.position = center
         case .briefcaseGuard:
-            abilityEffectsLayer.childNode(withName: "ability.guard")?.position = center
+            abilityEffectsLayer.childNode(withName: "ability.guard")?.position = CGPoint(x: center.x + 17, y: center.y + 3)
         case .rush:
             // Speed streaks behind the runner.
-            abilityTrailTimer -= 1.0 / 60.0
+            abilityTrailTimer -= wallDt
             if abilityTrailTimer <= 0, !MotionEffectsPolicy.prefersReducedMotion {
                 abilityTrailTimer = 0.06
                 let streak = SKShapeNode(rect: CGRect(x: -14, y: -1, width: 14, height: 2))
@@ -2490,6 +2500,16 @@ public final class GameScene: SKScene {
         }
     }
 
+    private func ejectAbilityBriefcase() {
+        guard let briefcase = abilityEffectsLayer.childNode(withName: "ability.guard") else { return }
+        briefcase.move(toParent: foregroundLayer)
+        briefcase.zPosition = GameConfig.playerZ + 1
+        let fade = SKAction.fadeOut(withDuration: 0.28)
+        let exit: SKAction = MotionEffectsPolicy.prefersReducedMotion ? fade :
+            .group([fade, .moveBy(x: -30, y: 28, duration: 0.28), .rotate(byAngle: 1.4, duration: 0.28)])
+        briefcase.run(.sequence([exit, .removeFromParent()]))
+    }
+
     /// Magnet ability: pull in-flight dollars and last-train dollars toward the runner.
     private func pullFlightDollars(toward target: CGPoint, dt: TimeInterval) {
         let nodes = controller.isFlying ? flightPickupNodes : flightPickupNodes + lastTrainTicketNodes
@@ -2499,6 +2519,7 @@ public final class GameScene: SKScene {
             let distance = (dx * dx + dy * dy).squareRoot()
             guard distance > 1, distance <= RunAbility.magnetRadius else { continue }
             let step = min(distance, RunAbility.magnetPullSpeed * CGFloat(dt))
+            RoofCollectibleVisualBuilder.showMagnetTrail(on: node, dx: dx, dy: dy)
             node.position = CGPoint(x: node.position.x + dx / distance * step, y: node.position.y + dy / distance * step)
         }
     }
@@ -3181,7 +3202,11 @@ public final class GameScene: SKScene {
         if hud.outfitStage != visibleStage {
             hud.outfitStage = visibleStage
         }
-        let hasShield = controller.shieldCharges > 0 || controller.abilityGuardCharges > 0
+        if activeAbility == .tripleJump {
+            let jumps = controller.isOnFloor ? RunAbility.tripleJump.airJumps : controller.airJumpsRemaining
+            if hud.abilityAirJumpsLeft != jumps { hud.abilityAirJumpsLeft = jumps }
+        }
+        let hasShield = controller.shieldCharges > 0
         if hud.shieldActive != hasShield {
             hud.shieldActive = hasShield
         }

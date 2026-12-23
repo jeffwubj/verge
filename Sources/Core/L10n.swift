@@ -1077,19 +1077,27 @@ public enum L10n {
         }
     }
 
-    /// Pickup callout: the name plus the change the player should feel.
-    public static func abilityCallout(_ ability: RunAbility) -> String {
+    public static var abilityAcquired: String {
+        pick(zh: "已拾取", ja: "獲得", ko: "획득", en: "PICKED UP", fr: "OBTENU", es: "RECOGIDO")
+    }
+
+    public static func abilityHint(_ ability: RunAbility) -> String {
         switch ability {
-        case .grow: return pick(zh: "巨人！撞碎矮障碍", ja: "巨大化！低い障害を粉砕", ko: "거인! 낮은 장애물 파괴", en: "GIANT! SMASH LOW OBSTACLES", fr: "GÉANT ! BRISE LES OBSTACLES", es: "¡GIGANTE! ROMPE OBSTÁCULOS")
-        case .shrink: return pick(zh: "缩小！钻过横梁", ja: "ミニ化！梁の下をくぐれ", ko: "축소! 빔 아래로 통과", en: "TINY! WALK UNDER BEAMS", fr: "MINI ! PASSE SOUS LES POUTRES", es: "¡MINI! PASA BAJO LAS VIGAS")
-        case .slowMotion: return pick(zh: "慢动作！", ja: "スローモーション！", ko: "슬로모션!", en: "SLOW MOTION!", fr: "RALENTI !", es: "¡CÁMARA LENTA!")
-        case .springShoes: return pick(zh: "弹簧鞋！落地就弹", ja: "バネ靴！着地で跳ねる", ko: "스프링 신발! 착지하면 튕김", en: "SPRING SHOES! BOUNCE ON LANDING", fr: "RESSORTS ! REBOND À L'ATTERRISSAGE", es: "¡MUELLES! REBOTA AL ATERRIZAR")
-        case .umbrellaGlide: return pick(zh: "雨伞！下落变慢", ja: "傘！ゆっくり落下", ko: "우산! 천천히 낙하", en: "UMBRELLA! SLOW FALL", fr: "PARAPLUIE ! CHUTE LENTE", es: "¡PARAGUAS! CAÍDA LENTA")
-        case .tripleJump: return pick(zh: "三连跳！空中再跳两次", ja: "三段ジャンプ！空中で2回", ko: "3단 점프! 공중 2회", en: "TRIPLE JUMP! TWO AIR JUMPS", fr: "TRIPLE SAUT ! DEUX SAUTS EN L'AIR", es: "¡TRIPLE SALTO! DOS SALTOS EN EL AIRE")
-        case .briefcaseGuard: return pick(zh: "公文包！挡下一次撞击", ja: "カバン！一撃を防ぐ", ko: "서류가방! 한 번 방어", en: "BRIEFCASE! BLOCKS ONE HIT", fr: "MALLETTE ! BLOQUE UN COUP", es: "¡MALETÍN! BLOQUEA UN GOLPE")
-        case .magnet: return pick(zh: "吸金！美元飞过来", ja: "マグネット！ドルが飛んでくる", ko: "자석! 달러가 날아옴", en: "MAGNET! DOLLARS FLY IN", fr: "AIMANT ! LES DOLLARS ARRIVENT", es: "¡IMÁN! LOS DÓLARES VIENEN")
-        case .rush: return pick(zh: "冲刺！全速前进", ja: "ラッシュ！一気に加速", ko: "질주! 전력 질주", en: "RUSH! FULL SPEED", fr: "RUSH ! PLEINE VITESSE", es: "¡RUSH! A TODA VELOCIDAD")
+        case .grow: return pick(zh: "撞碎矮障碍", ja: "低い障害を粉砕", ko: "낮은 장애물 파괴", en: "Smash low obstacles", fr: "Brise les obstacles bas", es: "Rompe obstáculos bajos")
+        case .shrink: return pick(zh: "直接跑过横梁下方", ja: "梁の下を走り抜ける", ko: "빔 아래로 달려서 통과", en: "Run under beams", fr: "Cours sous les poutres", es: "Corre bajo las vigas")
+        case .slowMotion: return pick(zh: "整个世界变慢", ja: "世界がスローになる", ko: "세상이 느려짐", en: "The world slows down", fr: "Le monde ralentit", es: "El mundo se ralentiza")
+        case .springShoes: return pick(zh: "落地高弹 · 弹起后还能点两次", ja: "着地で高く跳ねる・空中でさらに2回", ko: "착지 시 높이 튕김 · 공중에서 두 번 더 탭", en: "High bounce · Tap twice in the air", fr: "Rebond haut · Deux sauts en l’air", es: "Rebote alto · Dos toques en el aire")
+        case .umbrellaGlide: return pick(zh: "在空中缓慢下落", ja: "空中でゆっくり落下", ko: "공중에서 천천히 낙하", en: "Fall more slowly", fr: "Tombe plus lentement", es: "Cae más despacio")
+        case .tripleJump: return pick(zh: "空中还能再点两次", ja: "空中でさらに2回タップ", ko: "공중에서 두 번 더 탭", en: "Tap twice more in the air", fr: "Touche deux fois en l’air", es: "Toca dos veces más en el aire")
+        case .briefcaseGuard: return pick(zh: "自动挡下一次撞击", ja: "一撃を自動で防ぐ", ko: "충돌을 한 번 자동으로 방어", en: "Auto-blocks one collision", fr: "Bloque un choc automatiquement", es: "Bloquea un choque automáticamente")
+        case .magnet: return pick(zh: "吸来附近的美元", ja: "近くのドルを引き寄せる", ko: "근처의 달러를 끌어당김", en: "Pulls in nearby dollars", fr: "Attire les dollars proches", es: "Atrae los dólares cercanos")
+        case .rush: return pick(zh: "奔跑速度提升", ja: "走る速度が上がる", ko: "달리기 속도 증가", en: "Run faster", fr: "Cours plus vite", es: "Corre más rápido")
         }
+    }
+
+    public static func abilityAirJumpsLeft(_ count: Int) -> String {
+        pick(zh: "剩余空中跳跃 \(count) 次", ja: "残り空中ジャンプ \(count) 回", ko: "남은 공중 점프 \(count)회",
+             en: "Air jumps left: \(count)", fr: "Sauts en l’air restants : \(count)", es: "Saltos aéreos restantes: \(count)")
     }
 
     public static var abilityGuardSaved: String {

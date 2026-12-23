@@ -1,4 +1,5 @@
 import AVFoundation
+import Combine
 import LinkPresentation
 import SwiftUI
 import UIKit
@@ -9,12 +10,18 @@ public struct GameOverView: View {
     public let hud: HUDState
     public let onRestart: () -> Void
     public let onReturnToMenu: () -> Void
-    /// Saves the highlight clip to Photos. Nil hides the highlight area (previews).
+    /// Saves the highlight clip to Photos when provided.
     public let onSaveHighlight: (() -> Void)?
 
     @State private var appeared = false
     @State private var systemShare: SystemShareItem?
     @State private var replayController = HighlightReplayController()
+    @State private var preparedReplay: PreparedReplay?
+
+    private struct PreparedReplay {
+        let url: URL
+        let firstFrame: UIImage
+    }
 
     public init(
         hud: HUDState,
@@ -58,28 +65,32 @@ public struct GameOverView: View {
         max(hud.runMode.isDaily ? hud.dailyBestScore : hud.bestScore, stats.isNewRecord ? stats.score : 0)
     }
 
-    /// True while this run is producing a clip, so the replay stage takes the centre of the card.
-    private var showsReplayStage: Bool {
-        hud.highlightCard != .none
+    private var exportedReplayURL: URL? {
+        hud.highlightCard == .ready ? hud.highlightClipURL : nil
+    }
+
+    private var availableReplay: PreparedReplay? {
+        guard let preparedReplay, preparedReplay.url == exportedReplayURL else { return nil }
+        return preparedReplay
     }
 
     public var body: some View {
+        let replay = availableReplay
+        let showsReplayStage = replay != nil
+        let clipURL = exportedReplayURL
+
         ZStack {
             // No dim: the death stays visible around and through the payslip.
             Color.clear
                 .ignoresSafeArea()
 
             VStack(spacing: 6) {
-                if showsReplayStage {
+                if let replay {
                     statusRow
-                    // Centre stage: the highlight replay is the biggest thing on the card.
-                    replayStage
+                    replayStage(replay)
                         .frame(maxWidth: .infinity, maxHeight: .infinity)
-                    compactResultRow
-                } else {
-                    // Short payslip in the middle; the clear card still shows the death.
-                    compactResultRow
                 }
+                compactResultRow
                 if !stats.epitaph.isEmpty {
                     causeLine
                 }
@@ -91,7 +102,7 @@ public struct GameOverView: View {
             .padding(.horizontal, 16)
             .padding(.vertical, showsReplayStage ? 10 : 8)
             .frame(maxWidth: showsReplayStage ? 760 : 720, maxHeight: showsReplayStage ? .infinity : nil)
-            .animation(.spring(response: 0.3, dampingFraction: 0.82), value: hud.highlightCard)
+            .animation(.spring(response: 0.3, dampingFraction: 0.82), value: showsReplayStage)
             .background(
                 // Clear enough to read the death behind the card. No material blur, which
                 // frosted the scene. A light black fill and text shadows keep the copy readable.
@@ -116,6 +127,18 @@ public struct GameOverView: View {
             .opacity(appeared ? 1.0 : 0.0)
             .padding(.horizontal, 16)
             .padding(.vertical, 10)
+        }
+        .task(id: clipURL) {
+            guard let clipURL else { return }
+            let asset = AVURLAsset(url: clipURL)
+            guard (try? await asset.load(.isPlayable)) == true, !Task.isCancelled else { return }
+            let generator = AVAssetImageGenerator(asset: asset)
+            generator.appliesPreferredTrackTransform = true
+            generator.maximumSize = CGSize(width: 1280, height: 1280)
+            // Keep the payslip on screen until AVFoundation can decode a frame.
+            guard let frame = try? await generator.image(at: .zero).image,
+                  !Task.isCancelled, exportedReplayURL == clipURL else { return }
+            preparedReplay = PreparedReplay(url: clipURL, firstFrame: UIImage(cgImage: frame))
         }
         .sheet(item: $systemShare, onDismiss: { replayController.play() }) { item in
             ActivityShareSheet(items: item.activityItems)
@@ -398,31 +421,18 @@ public struct GameOverView: View {
 
     // MARK: - Highlight replay (centre stage)
 
-    /// The looping replay once the clip is ready; before that, progress or why there is no clip.
-    @ViewBuilder
-    private var replayStage: some View {
-        ZStack {
-            RoundedRectangle(cornerRadius: 14, style: .continuous)
-                .fill(.black.opacity(0.55))
-
-            switch hud.highlightCard {
-            case .none:
-                EmptyView()
-            case .skippedLowStorage:
-                replayPlaceholder(icon: "externaldrive.badge.exclamationmark", text: L10n.highlightSkippedLowStorage, spinning: false)
-            case .skippedPerformance:
-                replayPlaceholder(icon: "speedometer", text: L10n.highlightSkippedPerformance, spinning: false)
-            case .preparing:
-                replayPlaceholder(icon: nil, text: L10n.highlightPreparing, spinning: true)
-            case .exporting(let progress):
-                replayPlaceholder(icon: nil, text: "\(L10n.highlightExporting) \(Int(min(max(progress, 0), 1) * 100))%", spinning: true)
-            case .failed:
-                replayPlaceholder(icon: "video.slash", text: L10n.highlightFailed, spinning: false)
-            case .ready:
-                if let url = hud.highlightClipURL {
-                    HighlightReplayView(url: url, controller: replayController)
-                        .transition(.opacity)
-                }
+    private func replayStage(_ replay: PreparedReplay) -> some View {
+        HighlightReplayView(url: replay.url, controller: replayController) {
+            if preparedReplay?.url == replay.url {
+                preparedReplay = nil
+            }
+        }
+        .background {
+            Color.black.overlay {
+                Image(uiImage: replay.firstFrame)
+                    .resizable()
+                    .scaledToFit()
+                    .accessibilityHidden(true)
             }
         }
         .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
@@ -432,12 +442,10 @@ public struct GameOverView: View {
                     .font(.system(size: 9, weight: .black))
                 Text(L10n.highlightTitle)
                     .font(.system(size: 11, weight: .black, design: .rounded))
-                if hud.highlightCard == .ready {
-                    Text(L10n.highlightDuration(hud.highlightClipDuration))
-                        .font(.system(size: 11, weight: .bold, design: .rounded))
-                        .monospacedDigit()
-                        .opacity(0.75)
-                }
+                Text(L10n.highlightDuration(hud.highlightClipDuration))
+                    .font(.system(size: 11, weight: .bold, design: .rounded))
+                    .monospacedDigit()
+                    .opacity(0.75)
             }
             .foregroundStyle(.white)
             .padding(.horizontal, 8)
@@ -446,42 +454,20 @@ public struct GameOverView: View {
             .padding(8)
         }
         .overlay(alignment: .bottom) {
-            if hud.highlightCard == .ready {
-                Text(highlightSaveMessage ?? L10n.highlightDeleteHint)
-                    .font(.system(size: 11, weight: .semibold, design: .rounded))
-                    .foregroundStyle(hud.highlightSaveState == .saved ? Color.green : .white.opacity(0.84))
-                    .lineLimit(1)
-                    .padding(.horizontal, 8)
-                    .padding(.vertical, 3)
-                    .background(Capsule().fill(.black.opacity(0.5)))
-                    .padding(.bottom, 6)
-            }
+            Text(highlightSaveMessage ?? L10n.highlightDeleteHint)
+                .font(.system(size: 11, weight: .semibold, design: .rounded))
+                .foregroundStyle(hud.highlightSaveState == .saved ? Color.green : .white.opacity(0.84))
+                .lineLimit(1)
+                .padding(.horizontal, 8)
+                .padding(.vertical, 3)
+                .background(Capsule().fill(.black.opacity(0.5)))
+                .padding(.bottom, 6)
         }
         .overlay(
             RoundedRectangle(cornerRadius: 14, style: .continuous)
-                .stroke(hud.highlightCard == .ready ? palette.accentColor.opacity(0.55) : .white.opacity(0.18), lineWidth: 1)
+                .stroke(palette.accentColor.opacity(0.55), lineWidth: 1)
         )
         .frame(minHeight: 120)
-    }
-
-    private func replayPlaceholder(icon: String?, text: String, spinning: Bool) -> some View {
-        VStack(spacing: 8) {
-            if spinning {
-                ProgressView()
-                    .controlSize(.regular)
-                    .tint(palette.accentColor)
-            } else if let icon {
-                Image(systemName: icon)
-                    .font(.system(size: 22, weight: .bold))
-                    .foregroundStyle(.white.opacity(0.55))
-            }
-            Text(text)
-                .font(.system(size: 12.5, weight: .semibold, design: .rounded))
-                .foregroundStyle(.white.opacity(0.72))
-                .lineLimit(1)
-                .minimumScaleFactor(0.75)
-        }
-        .padding(.horizontal, 12)
     }
 
     /// Distance, salary and the small stats on one line under the replay.
@@ -618,8 +604,8 @@ public struct GameOverView: View {
             }
             .buttonStyle(GameOverPressStyle())
 
-            if hud.highlightCard == .ready {
-                Button(action: { onSaveHighlight?() }) {
+            if availableReplay != nil, let onSaveHighlight {
+                Button(action: onSaveHighlight) {
                     Image(systemName: hud.highlightSaveState == .saved ? "checkmark" : "square.and.arrow.down")
                         .font(.system(size: 14, weight: .bold))
                         .foregroundStyle(hud.highlightSaveState == .saved ? Color.green : .white.opacity(0.9))
@@ -672,14 +658,13 @@ public struct GameOverView: View {
             text: shareText,
             title: "\(L10n.appTitle) · \(L10n.groupedNumber(stats.distanceMeters)) \(L10n.metersUnit)",
             image: card,
-            videoURL: hud.highlightCard == .ready ? shareableClipURL() : nil
+            videoURL: availableReplay.flatMap { shareableClipURL(from: $0.url) }
         )
     }
 
     /// Copies the clip to a readable file name. The share sheet shows that name, and a copy
     /// outside the highlight folder stays put if the result card is left while the sheet is up.
-    private func shareableClipURL() -> URL? {
-        guard let source = hud.highlightClipURL else { return nil }
+    private func shareableClipURL(from source: URL) -> URL? {
         let folder = FileManager.default.temporaryDirectory.appendingPathComponent("highlight-share", isDirectory: true)
         try? FileManager.default.removeItem(at: folder)
         try? FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
@@ -689,7 +674,7 @@ public struct GameOverView: View {
             try FileManager.default.copyItem(at: source, to: destination)
             return destination
         } catch {
-            return source
+            return FileManager.default.fileExists(atPath: source.path) ? source : nil
         }
     }
 
@@ -717,8 +702,8 @@ public struct GameOverView: View {
 
     /// A sharp frame from the clip for the score card. The on-screen thumbnail is only 480 px.
     private func shareBackdrop() -> UIImage? {
-        guard hud.highlightCard == .ready, let url = hud.highlightClipURL else { return nil }
-        let generator = AVAssetImageGenerator(asset: AVURLAsset(url: url))
+        guard let replay = availableReplay else { return nil }
+        let generator = AVAssetImageGenerator(asset: AVURLAsset(url: replay.url))
         generator.appliesPreferredTrackTransform = true
         generator.maximumSize = CGSize(width: 1280, height: 1280)
         let time = CMTime(seconds: 0.4, preferredTimescale: 600)
@@ -744,10 +729,23 @@ public struct GameOverView: View {
 /// Lets the result card pause the replay while a share sheet is up and resume it afterwards.
 @MainActor
 final class HighlightReplayController {
-    fileprivate weak var player: AVQueuePlayer?
+    private weak var player: AVQueuePlayer?
+    private var isPaused = false
 
-    func play() { player?.play() }
-    func pause() { player?.pause() }
+    func attach(_ player: AVQueuePlayer?) {
+        self.player = player
+        if !isPaused { player?.play() }
+    }
+
+    func play() {
+        isPaused = false
+        player?.play()
+    }
+
+    func pause() {
+        isPaused = true
+        player?.pause()
+    }
 }
 
 /// Looping, aspect-fit playback of the highlight clip. The clip carries the run's game audio;
@@ -755,18 +753,16 @@ final class HighlightReplayController {
 private struct HighlightReplayView: UIViewRepresentable {
     let url: URL
     let controller: HighlightReplayController
+    let onFailure: () -> Void
 
     func makeUIView(context: Context) -> HighlightReplayUIView {
-        let view = HighlightReplayUIView()
-        view.load(url: url)
-        controller.player = view.player
-        return view
+        HighlightReplayUIView()
     }
 
     func updateUIView(_ view: HighlightReplayUIView, context: Context) {
         if view.loadedURL != url {
-            view.load(url: url)
-            controller.player = view.player
+            view.load(url: url, onFailure: onFailure)
+            controller.attach(view.player)
         }
     }
 
@@ -780,11 +776,12 @@ final class HighlightReplayUIView: UIView {
     private var playerLayer: AVPlayerLayer { layer as! AVPlayerLayer }
     private(set) var player: AVQueuePlayer?
     private var looper: AVPlayerLooper?
+    private var failureObservers = Set<AnyCancellable>()
     private(set) var loadedURL: URL?
 
     override init(frame: CGRect) {
         super.init(frame: frame)
-        backgroundColor = .black
+        backgroundColor = .clear
         playerLayer.videoGravity = .resizeAspect
     }
 
@@ -792,17 +789,44 @@ final class HighlightReplayUIView: UIView {
         fatalError("init(coder:) is not supported")
     }
 
-    func load(url: URL) {
+    func load(url: URL, onFailure: @escaping () -> Void) {
         stop()
         let queue = AVQueuePlayer()
-        looper = AVPlayerLooper(player: queue, templateItem: AVPlayerItem(url: url))
+        let looper = AVPlayerLooper(player: queue, templateItem: AVPlayerItem(url: url))
+        self.looper = looper
         playerLayer.player = queue
         player = queue
         loadedURL = url
-        queue.play()
+
+        let itemFailed = queue.publisher(for: \.currentItem)
+            .map { item -> AnyPublisher<Bool, Never> in
+                guard let item else { return Just(false).eraseToAnyPublisher() }
+                return item.publisher(for: \.status).map { $0 == .failed }.eraseToAnyPublisher()
+            }
+            .switchToLatest()
+
+        Publishers.Merge3(
+            queue.publisher(for: \.status).map { $0 == .failed },
+            looper.publisher(for: \.status).map { $0 == .failed },
+            itemFailed
+        )
+        .filter { $0 }
+        .receive(on: DispatchQueue.main)
+        .sink { _ in onFailure() }
+        .store(in: &failureObservers)
+
+        NotificationCenter.default.publisher(for: .AVPlayerItemFailedToPlayToEndTime)
+            .receive(on: DispatchQueue.main)
+            .sink { [weak looper] notification in
+                guard let item = notification.object as? AVPlayerItem,
+                      looper?.loopingPlayerItems.contains(item) == true else { return }
+                onFailure()
+            }
+            .store(in: &failureObservers)
     }
 
     func stop() {
+        failureObservers.removeAll()
         player?.pause()
         looper?.disableLooping()
         player?.removeAllItems()

@@ -41,15 +41,25 @@ enum CitySpecialArt {
     }
 
     private static func line(_ points: [CGPoint], _ rgb: UInt32, _ width: CGFloat, _ z: CGFloat, _ root: SKNode) {
-        guard let first = points.first else { return }
-        let path = CGMutablePath()
-        path.move(to: first)
-        for point in points.dropFirst() { path.addLine(to: point) }
-        let node = SKShapeNode(path: path)
-        node.strokeColor = color(rgb)
-        node.lineWidth = width
-        node.zPosition = z
-        root.addChild(node)
+        guard points.count >= 2 else { return }
+        for index in 1..<points.count {
+            let start = points[index - 1]
+            let end = points[index]
+            let dx = end.x - start.x
+            let dy = end.y - start.y
+            let beam = SKSpriteNode(color: color(rgb), size: CGSize(width: max(0.5, hypot(dx, dy)), height: max(1, width)))
+            beam.position = CGPoint(x: (start.x + end.x) * 0.5, y: (start.y + end.y) * 0.5)
+            beam.zRotation = atan2(dy, dx)
+            beam.zPosition = z
+            root.addChild(beam)
+        }
+    }
+
+    private static func roundel(at point: CGPoint, z: CGFloat, root: SKNode) {
+        rect(CGRect(x: point.x - 11, y: point.y - 7, width: 22, height: 14), 0xB94345, z, root)
+        rect(CGRect(x: point.x - 7, y: point.y - 10, width: 14, height: 20), 0xB94345, z, root)
+        rect(CGRect(x: point.x - 5, y: point.y - 5, width: 10, height: 10), 0xF4F1EA, z + 0.05, root)
+        rect(CGRect(x: point.x - 14, y: point.y - 3, width: 28, height: 6), 0x3A4F7B, z + 0.1, root)
     }
 
     private static func polygon(_ points: [CGPoint], _ rgb: UInt32, _ z: CGFloat, _ root: SKNode) {
@@ -108,13 +118,7 @@ enum CitySpecialArt {
             rect(CGRect(x: featureX - 16, y: y + 34, width: 32, height: 20), s.dark, -2.8, root)
             label("終電", at: CGPoint(x: featureX, y: y + 44), size: 9, ink: s.light, z: -2.7, root: root)
         case .london:
-            let circle = SKShapeNode(circleOfRadius: 11)
-            circle.position = CGPoint(x: featureX, y: y + 43)
-            circle.strokeColor = color(0xB94345)
-            circle.lineWidth = 4
-            circle.zPosition = -2.8
-            root.addChild(circle)
-            rect(CGRect(x: featureX - 14, y: y + 40, width: 28, height: 6), 0x3A4F7B, -2.7, root)
+            roundel(at: CGPoint(x: featureX, y: y + 43), z: -2.8, root: root)
         case .barcelona:
             line([CGPoint(x: featureX - 14, y: y + 30), CGPoint(x: featureX - 9, y: y + 53), CGPoint(x: featureX + 9, y: y + 53), CGPoint(x: featureX + 14, y: y + 30)], s.trim, 3, -2.8, root)
         case .shanghai:
@@ -370,10 +374,12 @@ enum CitySpecialArt {
         let root = SKNode()
         let s = style(city)
         let y = frame.maxY
-        // Truss and cabin silhouettes stay below the collision top.
-        rect(CGRect(x: frame.minX, y: y - 10, width: frame.width, height: 4), s.trim, 2.3, root)
+        // Solid girder, then braces. A bare zigzag read as a wire drawing.
+        rect(CGRect(x: frame.minX, y: y - 40, width: frame.width, height: 30), s.dark, 2.05, root)
+        rect(CGRect(x: frame.minX, y: y - 10, width: frame.width, height: 5), s.trim, 2.3, root)
+        rect(CGRect(x: frame.minX, y: y - 40, width: frame.width, height: 4), s.trim, 2.3, root)
         for x in stride(from: frame.minX + 16, to: frame.maxX - 16, by: 32) {
-            line([CGPoint(x: x, y: y - 11), CGPoint(x: x + 16, y: y - 39), CGPoint(x: x + 32, y: y - 11)], s.trim, 2, 2.2, root)
+            line([CGPoint(x: x, y: y - 12), CGPoint(x: x + 16, y: y - 36), CGPoint(x: x + 32, y: y - 12)], s.trim, 3, 2.2, root)
         }
         let badgeX = frame.minX + min(110, frame.width * 0.25)
         rect(CGRect(x: badgeX - 28, y: y - 36, width: 56, height: 21), s.dark, 2.4, root)
@@ -385,7 +391,8 @@ enum CitySpecialArt {
             rect(CGRect(x: frame.maxX - 70, y: y - 38, width: 8, height: 28), s.light, 2.4, root)
             rect(CGRect(x: frame.maxX - 57, y: y - 38, width: 3, height: 28), s.trim, 2.4, root)
         case .sanFrancisco:
-            line([CGPoint(x: frame.minX + 45, y: y - 8), CGPoint(x: frame.midX, y: y - 32), CGPoint(x: frame.maxX - 45, y: y - 8)], 0xD25449, 3, 2.4, root)
+            rect(CGRect(x: frame.minX + 36, y: y - 22, width: frame.width - 72, height: 5), 0xD25449, 2.45, root)
+            rect(CGRect(x: frame.midX - 8, y: y - 34, width: 16, height: 16), 0x8E231B, 2.5, root)
         case .barcelona:
             for x in stride(from: frame.minX + 38, to: frame.maxX - 30, by: 24) {
                 rect(CGRect(x: x, y: y - 8, width: 8, height: 5), s.light, 2.4, root)
@@ -403,14 +410,7 @@ enum CitySpecialArt {
                 line([CGPoint(x: px, y: y - 9), CGPoint(x: px + dx, y: y - 21)], s.trim, 2, 2.4, root)
             }
         case .london:
-            let cx = frame.maxX - 48
-            let circle = SKShapeNode(circleOfRadius: 12)
-            circle.position = CGPoint(x: cx, y: y - 25)
-            circle.strokeColor = color(0xB94345)
-            circle.lineWidth = 4
-            circle.zPosition = 2.4
-            root.addChild(circle)
-            rect(CGRect(x: cx - 15, y: y - 28, width: 30, height: 6), 0x3A4F7B, 2.5, root)
+            roundel(at: CGPoint(x: frame.maxX - 48, y: y - 25), z: 2.4, root: root)
         }
         return root
     }

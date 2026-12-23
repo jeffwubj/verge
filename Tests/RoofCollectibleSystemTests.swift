@@ -77,13 +77,20 @@ final class RoofCollectibleSystemTests: XCTestCase {
     }
 
     @MainActor
-    func testRewardVisualHasSharedHaloAndSparkles() {
+    func testDollarPickupHasNoRingAndStaysSmall() {
         let node = RoofCollectibleVisualBuilder.make(texture: nil, at: CGPoint(x: 20, y: 209))
+        XCTAssertNil(node.childNode(withName: "reward.halo"))
+        XCTAssertNil(node.childNode(withName: "reward.groundGlow"))
+        let icon = node.childNode(withName: "reward.icon") as? SKSpriteNode
+        XCTAssertEqual(icon?.size, dollarIconSize)
+        XCTAssertLessThanOrEqual(icon?.size.width ?? 99, 16)
+    }
+
+    @MainActor
+    func testAbilityPickupKeepsItsMarker() {
+        let node = RoofCollectibleVisualBuilder.make(texture: nil, at: CGPoint(x: 20, y: 209), style: .ability)
         XCTAssertNotNil(node.childNode(withName: "reward.halo"))
         XCTAssertNotNil(node.childNode(withName: "reward.groundGlow"))
-        XCTAssertNotNil(node.childNode(withName: "reward.icon"))
-        XCTAssertTrue(node.childNode(withName: "reward.halo") is SKSpriteNode)
-        XCTAssertLessThanOrEqual(node.children.count, 3)
     }
 
     @MainActor

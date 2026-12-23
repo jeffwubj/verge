@@ -2134,10 +2134,9 @@ public final class GameScene: SKScene {
         guard let tex = dollarTexture() else { return }
         flightPickupIndex &+= 1
         tex.filteringMode = .nearest
-        let node = SKSpriteNode(texture: tex, size: pickupIconSize)
+        let node = SKSpriteNode(texture: tex, size: dollarIconSize)
         node.position = point
         node.zPosition = GameConfig.playerZ - 0.5
-        RoofCollectibleVisualBuilder.decorate(node)
         foregroundLayer.addChild(node)
         let bob = SKAction.repeatForever(.sequence([
             .moveBy(x: 0, y: 3, duration: 0.25),
@@ -2402,7 +2401,7 @@ public final class GameScene: SKScene {
         }
         let ending = abilityRemaining < RunAbility.endingWarning
         if hud.abilityEnding != ending { hud.abilityEnding = ending }
-        let justAcquired = ability.duration - abilityRemaining < 1.5
+        let justAcquired = ability.duration - abilityRemaining < RunAbility.pickupNoticeDuration
         if hud.abilityJustAcquired != justAcquired { hud.abilityJustAcquired = justAcquired }
         let secondsLeft = Int(abilityRemaining.rounded(.up))
         if hud.abilitySecondsLeft != secondsLeft { hud.abilitySecondsLeft = secondsLeft }
@@ -2600,10 +2599,9 @@ public final class GameScene: SKScene {
         for index in 0..<LastTrainEvent.ticketCount {
             let texture = flightPickupFrames[0]
             texture.filteringMode = .nearest
-            let node = SKSpriteNode(texture: texture, size: pickupIconSize)
+            let node = SKSpriteNode(texture: texture, size: dollarIconSize)
             node.position = CGPoint(x: origin.x + CGFloat(index) * LastTrainEvent.spacing, y: origin.y)
             node.zPosition = GameConfig.playerZ - 0.5
-            RoofCollectibleVisualBuilder.decorate(node, groundGlow: true)
             foregroundLayer.addChild(node)
             node.run(.repeatForever(.sequence([.moveBy(x: 0, y: 3, duration: 0.22), .moveBy(x: 0, y: -3, duration: 0.22)])))
             lastTrainTicketNodes.append(node)

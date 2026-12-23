@@ -206,6 +206,12 @@ final class CityRoofTests: XCTestCase {
             var hasDetail = false
             for style in choices + [.classicOffice, .cityAccent, .timesSquare] where style != .trafficOverpass {
                 let roof = CitySceneBuilders.buildRoof(frame: frame, city: city, style: style, theme: theme, seed: 42)
+                if city == .sanFrancisco, style == .sfGoldenGate {
+                    XCTAssertFalse(hasStrokedShape(roof.rootNode))
+                    XCTAssertEqual(roof.solidRects, [frame])
+                    hasDetail = true
+                    continue
+                }
                 XCTAssertTrue(roof.tintableSprites.first?.texture === texture, "\(city) \(style)")
                 XCTAssertEqual(roof.solidRects, [frame])
                 if choices.contains(style), style != .cityAccent, roof.decorNodes.count > base.decorNodes.count {
@@ -310,5 +316,12 @@ final class CityRoofTests: XCTestCase {
             XCTAssertGreaterThan(traffic.solidRects.count, 1)
             XCTAssertEqual(traffic.solidRects.first?.maxY, frame.maxY - 20)
         }
+    }
+
+    private func hasStrokedShape(_ node: SKNode) -> Bool {
+        if let shape = node as? SKShapeNode, shape.lineWidth > 0, shape.strokeColor != .clear {
+            return true
+        }
+        return node.children.contains { hasStrokedShape($0) }
     }
 }

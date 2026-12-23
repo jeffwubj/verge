@@ -119,8 +119,9 @@ public enum PickupStyle {
     }
 }
 
-/// On-screen size of the 16px pickup art. Larger than the runner so it reads at speed.
+/// On-screen size of the 16px ability art. Dollars use their native 16px so the stack stays small.
 public let pickupIconSize = CGSize(width: 24, height: 24)
+public let dollarIconSize = CGSize(width: 16, height: 16)
 
 /// A shared, high-contrast reward treatment across every city and weather theme:
 /// a dark plate behind the icon so it separates from pale skies, and a thick bright ring.
@@ -174,10 +175,14 @@ public enum RoofCollectibleVisualBuilder {
         root.position = center
         root.zPosition = GameConfig.playerZ - 0.5
 
-        decorate(root, groundGlow: true, style: style)
+        // Dollars are the stack itself. A plate and gold ring made them look oversized.
+        if style == .ability {
+            decorate(root, groundGlow: true, style: style)
+        }
 
         texture?.filteringMode = .nearest
-        let icon = SKSpriteNode(texture: texture, color: .white, size: pickupIconSize)
+        let iconSize = style == .ability ? pickupIconSize : dollarIconSize
+        let icon = SKSpriteNode(texture: texture, color: .white, size: iconSize)
         icon.name = "reward.icon"
         icon.zPosition = 1
         root.addChild(icon)
@@ -327,8 +332,9 @@ public enum RoofCollectibleVisualBuilder {
         trail.run(.sequence([.fadeOut(withDuration: 0.18), .removeFromParent()]), withKey: name)
     }
 
-    /// Applies the same reward marker to flight dollars and last-run event dollars.
+    /// Ability items keep the purple marker. Dollars are drawn as the stack alone.
     public static func decorate(_ root: SKNode, groundGlow: Bool = false, style: PickupStyle = .dollars) {
+        guard style == .ability else { return }
         guard root.childNode(withName: "reward.halo") == nil else { return }
 
         if groundGlow {

@@ -17,8 +17,9 @@ final class RunAbilityTests: XCTestCase {
         let placed = AbilityItemPlanner.plan(seed: 3, chunkRect: roof, roofY: 200, obstacles: [], meters: 400, lastPlacedMeters: nil)
         XCTAssertNotNil(placed)
         XCTAssertEqual(placed?.minY, 204)
-        XCTAssertNil(AbilityItemPlanner.plan(seed: 3, chunkRect: roof, roofY: 200, obstacles: [], meters: 600, lastPlacedMeters: 400))
-        XCTAssertNotNil(AbilityItemPlanner.plan(seed: 3, chunkRect: roof, roofY: 200, obstacles: [], meters: 680, lastPlacedMeters: 400))
+        XCTAssertEqual(AbilityItemPlanner.spacingMeters, CityDistrictCatalog.metersPerDistrict)
+        XCTAssertNil(AbilityItemPlanner.plan(seed: 3, chunkRect: roof, roofY: 200, obstacles: [], meters: 799, lastPlacedMeters: 400))
+        XCTAssertNotNil(AbilityItemPlanner.plan(seed: 3, chunkRect: roof, roofY: 200, obstacles: [], meters: 800, lastPlacedMeters: 400))
         // Only clean, wide roofs host the item.
         XCTAssertNil(AbilityItemPlanner.plan(seed: 3, chunkRect: roof, roofY: 200, obstacles: [CGRect(x: 100, y: 200, width: 20, height: 20)], meters: 500, lastPlacedMeters: nil))
         XCTAssertNil(AbilityItemPlanner.plan(seed: 3, chunkRect: CGRect(x: 0, y: -300, width: 240, height: 500), roofY: 200, obstacles: [], meters: 500, lastPlacedMeters: nil))

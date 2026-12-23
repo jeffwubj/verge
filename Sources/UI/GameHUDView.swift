@@ -106,7 +106,7 @@ public struct GameHUDView: View {
                     .frame(maxHeight: .infinity, alignment: .top)
 
                 if let district = hud.districtBanner, !district.isEmpty, hud.milestoneBanner == nil,
-                   hud.scorePopup == nil, hud.missionToast == nil, hud.coachCue == nil {
+                   hud.scorePopup == nil, hud.missionToast == nil, hud.coachCue == nil, !hud.abilityJustAcquired {
                     districtBannerPill(title: district)
                         .id(hud.districtBannerID)
                         .padding(.top, 54)
@@ -442,88 +442,138 @@ public struct GameHUDView: View {
 
     private var abilityOverlay: some View {
         let reduced = MotionEffectsPolicy.prefersReducedMotion
-        return Group {
-            if let ability = hud.activeAbility {
-                abilityCard(ability, blocked: false)
-                    .transition(reduced ? .opacity : .offset(y: -5).combined(with: .opacity))
-            } else if hud.abilityGuardJustBlocked {
-                abilityCard(.briefcaseGuard, blocked: true)
-                    .transition(.opacity)
+        let entrance: AnyTransition = reduced ? .opacity : .offset(y: -8).combined(with: .opacity)
+        return GeometryReader { geometry in
+            let width = min(282, geometry.size.width * 0.40)
+            ZStack(alignment: .topLeading) {
+                if let ability = hud.activeAbility {
+                    if hud.abilityJustAcquired {
+                        abilityPickupBanner(ability, width: width)
+                            .transition(entrance)
+                    } else {
+                        abilityStatus(ability)
+                            .transition(.opacity)
+                    }
+                } else if hud.abilityGuardJustBlocked {
+                    abilityStatus(.briefcaseGuard, blocked: true)
+                        .transition(entrance)
+                }
             }
+            .animation(.easeOut(duration: 0.18), value: hud.activeAbility)
+            .animation(.easeInOut(duration: 0.18), value: hud.abilityJustAcquired)
+            .animation(.easeOut(duration: 0.18), value: hud.abilityGuardJustBlocked)
         }
-        .animation(.easeOut(duration: 0.2), value: hud.activeAbility)
-        .animation(.easeOut(duration: 0.2), value: hud.abilityJustAcquired)
-        .animation(.easeOut(duration: 0.2), value: hud.abilityGuardJustBlocked)
     }
 
-    private func abilityCard(_ ability: RunAbility, blocked: Bool) -> some View {
-        let purple = Color(uiColor: PickupStyle.ability.ring)
-        let tint = blocked ? Color(red: 0.60, green: 0.98, blue: 0.83) : (hud.abilityEnding ? .orange : purple)
-        let acquired = hud.abilityJustAcquired && !blocked
-        return HStack(spacing: 8) {
-            Image(systemName: blocked ? "checkmark.shield.fill" : abilitySymbol(ability))
-                .font(.system(size: 16, weight: .semibold))
-                .foregroundStyle(acquired ? Color(red: 0.12, green: 0.06, blue: 0.19) : tint)
-                .frame(width: 32, height: 32)
-                .background(tint.opacity(acquired ? 1 : 0.18), in: RoundedRectangle(cornerRadius: 8))
-                .accessibilityHidden(true)
+    private var abilityTint: Color {
+        hud.abilityEnding ? .orange : Color(uiColor: PickupStyle.ability.ring)
+    }
 
-            VStack(alignment: .leading, spacing: 2) {
-                if acquired {
+    /// Long enough to read during a run; the quieter status takes over once the pickup is understood.
+    private func abilityPickupBanner(_ ability: RunAbility, width: CGFloat) -> some View {
+        let tint = abilityTint
+        let shape = RoundedRectangle(cornerRadius: 13)
+        return VStack(alignment: .leading, spacing: 7) {
+            HStack(spacing: 10) {
+                Image(systemName: abilitySymbol(ability))
+                    .font(.system(size: 23, weight: .semibold))
+                    .foregroundStyle(Color(red: 0.12, green: 0.06, blue: 0.19))
+                    .frame(width: 46, height: 46)
+                    .background(tint.gradient, in: RoundedRectangle(cornerRadius: 10))
+                    .accessibilityHidden(true)
+
+                VStack(alignment: .leading, spacing: 2) {
                     Text(L10n.abilityAcquired)
-                        .font(.system(size: 9, weight: .heavy, design: .rounded))
-                        .tracking(0.8)
+                        .font(.system(size: 11, weight: .heavy, design: .rounded))
+                        .tracking(0.9)
                         .foregroundStyle(tint)
-                }
-                HStack(spacing: 8) {
-                    Text(blocked ? L10n.abilityGuardSaved : L10n.abilityName(ability))
-                        .font(.system(size: 13, weight: .heavy, design: .rounded))
+                    Text(L10n.abilityName(ability))
+                        .font(.system(size: 23, weight: .black, design: .rounded))
                         .foregroundStyle(.white)
                         .lineLimit(1)
-                        .minimumScaleFactor(0.8)
-                    if !blocked {
-                        Text(Duration.seconds(Int64(hud.abilitySecondsLeft)).formatted(.units(allowed: [.seconds], width: .narrow)))
-                            .font(.system(size: 11, weight: .bold, design: .monospaced))
-                            .foregroundStyle(tint)
-                            .fixedSize()
-                    }
+                        .minimumScaleFactor(0.62)
+                        .fixedSize(horizontal: false, vertical: true)
                 }
-                if !blocked {
-                    HStack(spacing: 6) {
-                        Text(L10n.abilityHint(ability))
-                            .font(.system(size: 11, weight: .semibold))
-                            .foregroundStyle(.white.opacity(0.92))
-                            .lineLimit(2)
-                            .fixedSize(horizontal: false, vertical: true)
-                        if ability == .tripleJump {
-                            HStack(spacing: 3) {
-                                ForEach(0..<RunAbility.tripleJump.airJumps, id: \.self) { jump in
-                                    Image(systemName: jump < hud.abilityAirJumpsLeft ? "chevron.up.circle.fill" : "chevron.up.circle")
-                                        .font(.system(size: 13, weight: .semibold))
-                                        .foregroundStyle(jump < hud.abilityAirJumpsLeft ? tint : .white.opacity(0.42))
-                                }
-                            }
-                            .fixedSize()
-                            .accessibilityLabel(L10n.abilityAirJumpsLeft(hud.abilityAirJumpsLeft))
-                        }
-                    }
+                .layoutPriority(1)
+                Spacer(minLength: 2)
+                abilityTime(tint, size: 14)
+            }
+            HStack(spacing: 8) {
+                Text(L10n.abilityHint(ability))
+                    .font(.system(size: 14, weight: .semibold))
+                    .foregroundStyle(.white)
+                    .lineLimit(2)
+                    .fixedSize(horizontal: false, vertical: true)
+                if ability == .tripleJump {
+                    Spacer(minLength: 0)
+                    abilityJumpPips(tint, size: 15)
                 }
             }
         }
-        .padding(7)
-        .padding(.trailing, 3)
-        .frame(maxWidth: 221, alignment: .leading)
-        .fixedSize(horizontal: true, vertical: false)
-        .background(
-            RoundedRectangle(cornerRadius: 12)
-                .fill(Color(red: 0.075, green: 0.047, blue: 0.125).opacity(0.94))
-        )
-        .overlay {
-            RoundedRectangle(cornerRadius: 12)
-                .strokeBorder(tint.opacity(acquired || blocked || hud.abilityEnding ? 1 : 0.65), lineWidth: acquired ? 1.5 : 1)
+        .padding(11)
+        .padding(.leading, 3)
+        .frame(width: width, alignment: .leading)
+        .background {
+            shape.fill(LinearGradient(
+                colors: [Color(red: 0.18, green: 0.08, blue: 0.28), Color(red: 0.055, green: 0.035, blue: 0.11)],
+                startPoint: .topLeading, endPoint: .bottomTrailing
+            ))
         }
-        .shadow(color: acquired ? tint.opacity(0.45) : .black.opacity(0.36), radius: acquired ? 10 : 4, y: 2)
+        .overlay(alignment: .leading) {
+            Capsule().fill(tint).frame(width: 4)
+                .padding(.vertical, 10)
+        }
+        .overlay { shape.strokeBorder(tint, lineWidth: 1.5) }
+        .shadow(color: tint.opacity(0.36), radius: 9, y: 2)
         .accessibilityElement(children: .combine)
+    }
+
+    private func abilityStatus(_ ability: RunAbility, blocked: Bool = false) -> some View {
+        let tint = blocked ? Color(red: 0.60, green: 0.98, blue: 0.83) : abilityTint
+        return HStack(spacing: 7) {
+            Image(systemName: blocked ? "checkmark.shield.fill" : abilitySymbol(ability))
+                .font(.system(size: 16, weight: .semibold))
+                .foregroundStyle(tint)
+                .accessibilityHidden(true)
+            Text(blocked ? L10n.abilityGuardSaved : L10n.abilityName(ability))
+                .font(.system(size: blocked ? 17 : 14, weight: .heavy, design: .rounded))
+                .foregroundStyle(.white)
+                .lineLimit(1)
+                .minimumScaleFactor(0.8)
+            if !blocked {
+                abilityTime(tint, size: 12)
+                if ability == .tripleJump {
+                    abilityJumpPips(tint, size: 13)
+                }
+            }
+        }
+        .padding(.horizontal, 10)
+        .padding(.vertical, blocked ? 9 : 6)
+        .background(Color(red: 0.075, green: 0.047, blue: 0.125).opacity(0.94), in: Capsule())
+        .overlay { Capsule().strokeBorder(tint.opacity(0.75), lineWidth: 1) }
+        .shadow(color: .black.opacity(0.36), radius: 4, y: 2)
+        .accessibilityElement(children: .combine)
+    }
+
+    private func abilityTime(_ tint: Color, size: CGFloat) -> some View {
+        Text(Duration.seconds(Int64(hud.abilitySecondsLeft)).formatted(.units(allowed: [.seconds], width: .narrow)))
+            .font(.system(size: size, weight: .bold, design: .monospaced))
+            .foregroundStyle(tint)
+            .fixedSize()
+    }
+
+    private func abilityJumpPips(_ tint: Color, size: CGFloat) -> some View {
+        HStack(spacing: 3) {
+            ForEach(0..<RunAbility.tripleJump.airJumps, id: \.self) { jump in
+                let available = jump < hud.abilityAirJumpsLeft
+                Image(systemName: available ? "chevron.up.circle.fill" : "chevron.up.circle")
+                    .font(.system(size: size, weight: .semibold))
+                    .foregroundStyle(available ? tint : .white.opacity(0.42))
+            }
+        }
+        .fixedSize()
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(L10n.abilityAirJumpsLeft(hud.abilityAirJumpsLeft))
     }
 
     private func abilitySymbol(_ ability: RunAbility) -> String {

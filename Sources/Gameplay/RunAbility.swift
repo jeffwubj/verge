@@ -75,6 +75,8 @@ public enum RunAbility: String, CaseIterable, Equatable {
     /// Rush raises speed, jump and gravity together so arcs keep their shape.
     public var rushScale: CGFloat { self == .rush ? 1.2 : 1 }
 
+    public static let pickupNoticeDuration: TimeInterval = 2.5
+
     /// The HUD warns the player this long before the effect ends.
     public static let endingWarning: TimeInterval = 1.5
     /// Magnet reach in world points, and how fast a pulled dollar closes the gap.
@@ -86,8 +88,8 @@ public enum RunAbility: String, CaseIterable, Equatable {
 public enum AbilityItemPlanner {
     /// No ability items before the first district ends.
     public static let firstMeters = 400
-    /// Minimum distance between two ability items.
-    public static let spacingMeters = 280
+    /// At most one ability item per district. Dollars stay on the roofs in between.
+    public static let spacingMeters = CityDistrictCatalog.metersPerDistrict
     public static let itemSize: CGFloat = 22
 
     /// Returns the item rect when this roof can host the city's ability item.

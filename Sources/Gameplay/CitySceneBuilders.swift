@@ -44,6 +44,12 @@ public enum CitySceneBuilders {
         if style == .trafficOverpass {
             return buildTrafficJamOverpass(frame: frame, city: city, theme: theme, seed: seed, fillExit: fillTrafficExit)
         }
+        // The bridge district is the deck itself. Red cable scribbles on painted houses read as a wireframe.
+        if city == .sanFrancisco, style == .sfGoldenGate, frame.width >= 80 {
+            let bridge = buildSanFranciscoGoldenGate(frame: frame, theme: theme, seed: seed)
+            addCityTrim(frame: frame, city: city, to: bridge.rootNode)
+            return bridge
+        }
 
         let facade = buildCityFacade(frame: frame, city: city, theme: theme, seed: seed)
         // Keep signs below the running surface and skyline details behind the runner.
@@ -72,8 +78,6 @@ public enum CitySceneBuilders {
             detail = makeSwayingPaperLantern(anchor: CGPoint(x: x, y: panel.maxY), bodyColor: hex(0xFF6650),
                                              swayPhase: 0, swayDuration: 2)
             detail.zPosition = 2
-        case (.sanFrancisco, .sfGoldenGate):
-            detail = bridgeCables(frame: frame, intlOrange: hex(0xC0362C), lightOrange: hex(0xDF5246))
         case (.shanghai, .shanghaiLujiazui):
             detail = buildShanghaiSpireFins(frame: frame, theme: theme, rng: &rng)
             detail.zPosition = -1
@@ -149,20 +153,21 @@ public enum CitySceneBuilders {
         let edgeCableY = topY + 68
         let midCableY = topY + 26
         let ctrlY = midCableY * 2 - edgeCableY
-        let mainPath = CGMutablePath()
-        mainPath.move(to: CGPoint(x: frame.minX, y: edgeCableY))
-        mainPath.addQuadCurve(to: CGPoint(x: frame.maxX, y: edgeCableY), control: CGPoint(x: midX, y: ctrlY))
-        let mainCable = SKShapeNode(path: mainPath)
-        mainCable.strokeColor = lightOrange.withAlphaComponent(0.92)
-        mainCable.lineWidth = 3.2
-        cableContainer.addChild(mainCable)
+        let start = CGPoint(x: frame.minX, y: edgeCableY)
+        let control = CGPoint(x: midX, y: ctrlY)
+        let end = CGPoint(x: frame.maxX, y: edgeCableY)
+        addQuadCable(from: start, control: control, to: end, thickness: 5.5, color: intlOrange, z: 0.02, to: cableContainer)
+        addQuadCable(from: start, control: control, to: end, thickness: 2.2, color: lightOrange, z: 0.04, to: cableContainer)
 
         var sx = frame.minX + 18
         while sx < frame.maxX - 14 {
             let t = (sx - frame.minX) / max(1, frame.width)
             let cy = (1 - t) * (1 - t) * edgeCableY + 2 * (1 - t) * t * ctrlY + t * t * edgeCableY
             let cableH = max(8, cy - topY)
-            addColorRect(CGRect(x: sx - 0.8, y: topY, width: 1.6, height: cableH), color: intlOrange.withAlphaComponent(0.76), z: -0.05, to: cableContainer)
+            addColorRect(CGRect(x: sx - 1.6, y: topY, width: 3.2, height: cableH), color: intlOrange, z: -0.02, to: cableContainer)
+            addColorRect(CGRect(x: sx - 0.6, y: topY, width: 1.2, height: cableH), color: lightOrange, z: 0, to: cableContainer)
+            addColorRect(CGRect(x: sx - 3, y: cy - 2.5, width: 6, height: 5), color: lightOrange, z: 0.06, to: cableContainer)
+            addColorRect(CGRect(x: sx - 2.4, y: topY - 1, width: 4.8, height: 3.2), color: intlOrange, z: 0.05, to: cableContainer)
             sx += 22
         }
         return cableContainer
@@ -2599,10 +2604,11 @@ public enum CitySceneBuilders {
                 gablePath.closeSubpath()
                 let gable = SKShapeNode(path: gablePath)
                 gable.fillColor = roofSlate
-                gable.strokeColor = trimWhite
-                gable.lineWidth = 1.6
+                gable.strokeColor = .clear
+                gable.lineWidth = 0
                 gable.zPosition = -0.65
                 root.addChild(gable)
+                addColorRect(CGRect(x: bx + 3, y: topY - 2, width: max(4, w - 6), height: 2.5), color: trimWhite, z: -0.62, to: root)
                 decor.append(gable)
 
                 // Tiny white attic finial dot inside gable.
@@ -2630,9 +2636,9 @@ public enum CitySceneBuilders {
 
     // MARK: - 15. San Francisco Golden Gate
 
-    /// Signature International Orange (`#C0362C`) steel lattice truss deck, vertical
-    /// suspender cable lines rising gracefully behind the player, warm aviation beacon
-    /// accents, and crisp steel roadway edge along `frame.maxY`.
+    /// Signature International Orange (`#C0362C`) steel deck: solid plate, filled braces,
+    /// riveted chords, a thick main cable with clamped suspenders, and a roadway edge
+    /// along `frame.maxY`. No wireframe strokes.
     public static func buildSanFranciscoGoldenGate(
         frame: CGRect,
         theme: ThemePalette,
@@ -2664,30 +2670,46 @@ public enum CitySceneBuilders {
         addColorRect(CGRect(x: frame.minX, y: topY - 11, width: frame.width, height: 6), color: intlOrange, z: 0.65, to: root)
         addColorRect(CGRect(x: frame.minX, y: trussBottomY, width: frame.width, height: 6), color: darkOrange, z: 0.65, to: root)
         addColorRect(CGRect(x: frame.minX, y: topY - 11, width: frame.width, height: 1.5), color: lightOrange, z: 0.72, to: root)
+        var rivetX = frame.minX + 8
+        while rivetX < frame.maxX - 4 {
+            addColorRect(CGRect(x: rivetX, y: topY - 9.2, width: 2, height: 2), color: hex(0xF0C2B0), z: 0.78, to: root)
+            addColorRect(CGRect(x: rivetX, y: trussBottomY + 2, width: 2, height: 2), color: hex(0x5C1814), z: 0.78, to: root)
+            rivetX += 16
+        }
 
-        // Signature X-brace steel lattice truss panels.
+        // Solid plate, then filled X-braces with a lit edge. The deck reads as steel, not a sketch.
+        addColorRect(
+            CGRect(x: frame.minX, y: trussBottomY + 6, width: frame.width, height: max(4, deckDepth - 17)),
+            color: darkOrange,
+            z: 0.42,
+            to: root
+        )
         let panelW: CGFloat = 34
-        let trussPath = CGMutablePath()
         var px = frame.minX
         while px < frame.maxX - 2 {
             let x1 = min(frame.maxX, px + panelW)
             let y0 = trussBottomY + 5
             let y1 = topY - 10
-            trussPath.move(to: CGPoint(x: px, y: y0))
-            trussPath.addLine(to: CGPoint(x: x1, y: y1))
-            trussPath.move(to: CGPoint(x: x1, y: y0))
-            trussPath.addLine(to: CGPoint(x: px, y: y1))
-            // Vertical web post + gusset plate rivet dots.
-            addColorRect(CGRect(x: px - 1.5, y: trussBottomY + 4, width: 3, height: max(4, y1 - y0 + 2)), color: intlOrange, z: 0.58, to: root)
-            addColorRect(CGRect(x: px - 2.5, y: y1 - 2.5, width: 5, height: 5), color: lightOrange, z: 0.74, to: root)
-            addColorRect(CGRect(x: px - 2.5, y: y0 - 1.5, width: 5, height: 5), color: darkOrange, z: 0.74, to: root)
+            addBeam(from: CGPoint(x: px, y: y0), to: CGPoint(x: x1, y: y1), thickness: 5, color: intlOrange, z: 0.52, to: root)
+            addBeam(from: CGPoint(x: x1, y: y0), to: CGPoint(x: px, y: y1), thickness: 5, color: intlOrange, z: 0.52, to: root)
+            addBeam(from: CGPoint(x: px, y: y0), to: CGPoint(x: x1, y: y1), thickness: 1.6, color: lightOrange, z: 0.56, to: root)
+            addColorRect(CGRect(x: px - 2, y: trussBottomY + 4, width: 4, height: max(4, y1 - y0 + 2)), color: intlOrange, z: 0.58, to: root)
+            addColorRect(CGRect(x: px - 3, y: y1 - 3, width: 6, height: 6), color: lightOrange, z: 0.74, to: root)
+            addColorRect(CGRect(x: px - 1.2, y: y1 - 1.2, width: 2.4, height: 2.4), color: hex(0xF2C2B4), z: 0.76, to: root)
+            addColorRect(CGRect(x: px - 3, y: y0 - 2, width: 6, height: 6), color: darkOrange, z: 0.74, to: root)
             px += panelW
         }
-        let lattice = SKShapeNode(path: trussPath)
-        lattice.strokeColor = intlOrange
-        lattice.lineWidth = 2.6
-        lattice.zPosition = 0.5
-        root.addChild(lattice)
+
+        // One tower per wide deck, kept behind the runner.
+        if frame.width >= 220 {
+            let towerX = frame.midX
+            let towerH: CGFloat = 78
+            addColorRect(CGRect(x: towerX - 9, y: topY, width: 7, height: towerH), color: intlOrange, z: -0.8, to: root)
+            addColorRect(CGRect(x: towerX + 2, y: topY, width: 7, height: towerH), color: darkOrange, z: -0.78, to: root)
+            addColorRect(CGRect(x: towerX - 12, y: topY + 28, width: 24, height: 4), color: lightOrange, z: -0.76, to: root)
+            addColorRect(CGRect(x: towerX - 12, y: topY + 54, width: 24, height: 4), color: lightOrange, z: -0.76, to: root)
+            addColorRect(CGRect(x: towerX - 11, y: topY + towerH, width: 22, height: 6), color: intlOrange, z: -0.74, to: root)
+        }
 
         // Twin Art-Deco vertical support legs below the truss deck.
         if trussBottomY > frame.minY + 6 {
@@ -3567,34 +3589,25 @@ public enum CitySceneBuilders {
         pivot.position = base
         let palmColor = blendTint(hex(0x2B3942), theme: theme, factor: 0.25)
 
-        // Slender curved trunk built with CGMutablePath.
-        let trunkPath = CGMutablePath()
-        trunkPath.move(to: .zero)
-        trunkPath.addQuadCurve(to: CGPoint(x: lean, y: height), control: CGPoint(x: lean * 0.2, y: height * 0.55))
-        let trunk = SKShapeNode(path: trunkPath)
-        trunk.strokeColor = palmColor
-        trunk.lineWidth = 3.0
-        trunk.lineCap = .round
-        pivot.addChild(trunk)
+        // Filled trunk and fronds. Stroked curves looked like loose wires.
+        let trunkEnd = CGPoint(x: lean, y: height)
+        addQuadCable(from: .zero, control: CGPoint(x: lean * 0.2, y: height * 0.55), to: trunkEnd, thickness: 4.2, color: palmColor, z: 0, to: pivot)
 
-        // Drooping silhouette palm frond arcs.
-        let crown = CGPoint(x: lean, y: height)
+        let crown = trunkEnd
         let frondTargets: [CGPoint] = [
             CGPoint(x: -14, y: -4), CGPoint(x: -11, y: 6), CGPoint(x: -4, y: 10),
             CGPoint(x: 5, y: 10), CGPoint(x: 12, y: 5), CGPoint(x: 15, y: -3)
         ]
         for offset in frondTargets {
-            let fPath = CGMutablePath()
-            fPath.move(to: crown)
-            fPath.addQuadCurve(
+            addQuadCable(
+                from: crown,
+                control: CGPoint(x: crown.x + offset.x * 0.55, y: crown.y + max(5, offset.y + 7)),
                 to: CGPoint(x: crown.x + offset.x, y: crown.y + offset.y),
-                control: CGPoint(x: crown.x + offset.x * 0.55, y: crown.y + max(5, offset.y + 7))
+                thickness: 3.4,
+                color: palmColor,
+                z: 0.02,
+                to: pivot
             )
-            let frond = SKShapeNode(path: fPath)
-            frond.strokeColor = palmColor
-            frond.lineWidth = 2.6
-            frond.lineCap = .round
-            pivot.addChild(frond)
         }
 
         let sway = SKAction.sequence([
@@ -4397,16 +4410,15 @@ public enum CitySceneBuilders {
             for wireIdx in 0..<3 {
                 let yOffset = CGFloat(wireIdx) * 4.0
                 let sag = 10 + CGFloat(wireIdx) * 4.5 + rng.cgFloat(in: 0...5)
-                let path = CGMutablePath()
-                path.move(to: CGPoint(x: x0, y: poleTopY - 3 - yOffset))
-                path.addQuadCurve(
+                addQuadCable(
+                    from: CGPoint(x: x0, y: poleTopY - 3 - yOffset),
+                    control: CGPoint(x: midX, y: poleTopY - 3 - yOffset - sag),
                     to: CGPoint(x: x1, y: poleTopY - 3 - yOffset),
-                    control: CGPoint(x: midX, y: poleTopY - 3 - yOffset - sag)
+                    thickness: wireIdx == 0 ? 2.2 : 1.6,
+                    color: hex(0x14151B, alpha: 0.9),
+                    z: 0.02,
+                    to: node
                 )
-                let wire = SKShapeNode(path: path)
-                wire.strokeColor = hex(0x14151B, alpha: 0.85)
-                wire.lineWidth = (wireIdx == 0) ? 1.4 : 1.0
-                node.addChild(wire)
             }
         }
         return node
@@ -4424,13 +4436,15 @@ public enum CitySceneBuilders {
         while sx < maxX - 10 {
             let ex = min(maxX, sx + span)
             let midX = (sx + ex) * 0.5
-            let path = CGMutablePath()
-            path.move(to: CGPoint(x: sx, y: topY))
-            path.addQuadCurve(to: CGPoint(x: ex, y: topY), control: CGPoint(x: midX, y: topY - 9))
-            let cord = SKShapeNode(path: path)
-            cord.strokeColor = hex(0x1F1E24, alpha: 0.85)
-            cord.lineWidth = 1.0
-            node.addChild(cord)
+            addQuadCable(
+                from: CGPoint(x: sx, y: topY),
+                control: CGPoint(x: midX, y: topY - 9),
+                to: CGPoint(x: ex, y: topY),
+                thickness: 1.6,
+                color: hex(0x1F1E24, alpha: 0.9),
+                z: 0,
+                to: node
+            )
 
             let steps = 4
             for i in 1..<steps {
@@ -4497,22 +4511,18 @@ public enum CitySceneBuilders {
             }
         }
 
-        // Zig-zag diagonal stair connecting upper landing to lower landing.
-        let path = CGMutablePath()
-        path.move(to: CGPoint(x: minX + 4, y: upperY + 1))
-        path.addLine(to: CGPoint(x: maxX - 8, y: lowerY + 1))
-        let stringer = SKShapeNode(path: path)
-        stringer.strokeColor = iron
-        stringer.lineWidth = 2.0
-        node.addChild(stringer)
-
-        let upperRailPath = CGMutablePath()
-        upperRailPath.move(to: CGPoint(x: minX + 4, y: upperY + 7))
-        upperRailPath.addLine(to: CGPoint(x: maxX - 8, y: lowerY + 7))
-        let rail = SKShapeNode(path: upperRailPath)
-        rail.strokeColor = iron
-        rail.lineWidth = 1.2
-        node.addChild(rail)
+        // Filled stair stringer, rail, and treads. A single stroke reads as a scribble.
+        let stairStart = CGPoint(x: minX + 4, y: upperY + 1)
+        let stairEnd = CGPoint(x: maxX - 8, y: lowerY + 1)
+        addBeam(from: stairStart, to: stairEnd, thickness: 3.2, color: iron, z: 0.1, to: node)
+        addBeam(from: CGPoint(x: stairStart.x, y: stairStart.y + 6), to: CGPoint(x: stairEnd.x, y: stairEnd.y + 6), thickness: 1.8, color: iron, z: 0.12, to: node)
+        let steps = 6
+        for step in 0..<steps {
+            let t = CGFloat(step) / CGFloat(steps)
+            let x = stairStart.x + (stairEnd.x - stairStart.x) * t
+            let y = stairStart.y + (stairEnd.y - stairStart.y) * t
+            addColorRect(CGRect(x: x, y: y, width: 7, height: 1.8), color: iron, z: 0.14, to: node)
+        }
 
         // Vertical drop ladder dangling from lower landing.
         let lx = minX + 8
@@ -4542,15 +4552,8 @@ public enum CitySceneBuilders {
         let stiltH: CGFloat = 18
         addColorRect(CGRect(x: centerX - 10, y: baseY, width: 2, height: stiltH), color: steel, z: 0, to: node)
         addColorRect(CGRect(x: centerX + 8, y: baseY, width: 2, height: stiltH), color: steel, z: 0, to: node)
-        let brace = CGMutablePath()
-        brace.move(to: CGPoint(x: centerX - 9, y: baseY + 2))
-        brace.addLine(to: CGPoint(x: centerX + 9, y: baseY + stiltH - 2))
-        brace.move(to: CGPoint(x: centerX + 9, y: baseY + 2))
-        brace.addLine(to: CGPoint(x: centerX - 9, y: baseY + stiltH - 2))
-        let braceNode = SKShapeNode(path: brace)
-        braceNode.strokeColor = steel
-        braceNode.lineWidth = 1.0
-        node.addChild(braceNode)
+        addBeam(from: CGPoint(x: centerX - 9, y: baseY + 2), to: CGPoint(x: centerX + 9, y: baseY + stiltH - 2), thickness: 2, color: steel, z: 0.02, to: node)
+        addBeam(from: CGPoint(x: centerX + 9, y: baseY + 2), to: CGPoint(x: centerX - 9, y: baseY + stiltH - 2), thickness: 2, color: steel, z: 0.02, to: node)
 
         // Platform deck.
         let deckY = baseY + stiltH
@@ -4572,8 +4575,8 @@ public enum CitySceneBuilders {
         roofPath.closeSubpath()
         let roofNode = SKShapeNode(path: roofPath)
         roofNode.fillColor = roof
-        roofNode.strokeColor = steel
-        roofNode.lineWidth = 0.8
+        roofNode.strokeColor = .clear
+        roofNode.lineWidth = 0
         node.addChild(roofNode)
 
         return node
@@ -4638,6 +4641,49 @@ public enum CitySceneBuilders {
     }
 
     // MARK: - Low-Level Helpers
+
+    /// A filled steel member. Rotated sprites keep braces solid instead of hairline strokes.
+    @discardableResult
+    private static func addBeam(
+        from start: CGPoint,
+        to end: CGPoint,
+        thickness: CGFloat,
+        color: UIColor,
+        z: CGFloat,
+        to parent: SKNode
+    ) -> SKSpriteNode {
+        let dx = end.x - start.x
+        let dy = end.y - start.y
+        let beam = SKSpriteNode(color: color, size: CGSize(width: max(0.5, hypot(dx, dy)), height: max(0.5, thickness)))
+        beam.position = CGPoint(x: (start.x + end.x) * 0.5, y: (start.y + end.y) * 0.5)
+        beam.zRotation = atan2(dy, dx)
+        beam.zPosition = z
+        parent.addChild(beam)
+        return beam
+    }
+
+    private static func addQuadCable(
+        from start: CGPoint,
+        control: CGPoint,
+        to end: CGPoint,
+        thickness: CGFloat,
+        color: UIColor,
+        z: CGFloat,
+        to parent: SKNode
+    ) {
+        let samples = max(8, Int((abs(end.x - start.x) + abs(end.y - start.y)) / 6))
+        var previous = start
+        for step in 1...samples {
+            let t = CGFloat(step) / CGFloat(samples)
+            let u = 1 - t
+            let point = CGPoint(
+                x: u * u * start.x + 2 * u * t * control.x + t * t * end.x,
+                y: u * u * start.y + 2 * u * t * control.y + t * t * end.y
+            )
+            addBeam(from: previous, to: point, thickness: thickness, color: color, z: z, to: parent)
+            previous = point
+        }
+    }
 
     @discardableResult
     private static func addColorRect(

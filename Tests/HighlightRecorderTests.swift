@@ -9,8 +9,8 @@ final class HighlightRecorderTests: XCTestCase {
             nativeScale: 3,
             maxEdge: HighlightRecorder.maxFrameEdge
         )
-        XCTAssertEqual(size.width, 640)
-        XCTAssertEqual(size.height, 294)
+        XCTAssertEqual(size.width, 1280)
+        XCTAssertEqual(size.height, 588)
         XCTAssertEqual(Int(size.width) % 2, 0)
         XCTAssertEqual(Int(size.height) % 2, 0)
         XCTAssertLessThanOrEqual(max(size.width, size.height), HighlightRecorder.maxFrameEdge)
@@ -109,8 +109,8 @@ final class HighlightRecorderTests: XCTestCase {
         XCTAssertEqual(HighlightRecorder.targetFrameRate, 10)
         XCTAssertEqual(HighlightRecorder.reducedFrameRate, 6)
         XCTAssertEqual(HighlightRecorder.captureBudgetMs, 10)
-        XCTAssertEqual(HighlightRecorder.maxFrameEdge, 640)
-        XCTAssertEqual(HighlightRecorder.videoBitRate, 5_000_000)
+        XCTAssertEqual(HighlightRecorder.maxFrameEdge, 1280)
+        XCTAssertEqual(HighlightRecorder.videoBitRate, 10_000_000)
     }
 
     private func makeImage(width: Int, height: Int, fill: (UInt8, UInt8, UInt8)) -> CGImage? {

@@ -309,9 +309,13 @@ enum CitySetPiecePlanner {
         let approachOrigin = entrance.maxX + toApproach
         let boatOrigin = approachOrigin + approachWidth + toBoat
         let exitOrigin = boatOrigin + boatWidth + toExit
+        // Surface sits just under the boat. The body runs down to the street so the
+        // crossing reads as a canal between buildings, not a strip hanging in the air.
         let waterTop = boatTop - 12
-        let water = CGRect(x: approachOrigin + approachWidth, y: waterTop - 36,
-                           width: exitOrigin - (approachOrigin + approachWidth), height: 36)
+        let waterBottom: CGFloat = -280
+        let water = CGRect(x: approachOrigin + approachWidth, y: waterBottom,
+                           width: exitOrigin - (approachOrigin + approachWidth),
+                           height: waterTop - waterBottom)
         guard water.minX >= approachOrigin + approachWidth - 0.5, water.maxX <= exitOrigin + 0.5 else { return nil }
         var boat = step(.deck, x: boatOrigin, top: boatTop, width: boatWidth)
         boat.water = water

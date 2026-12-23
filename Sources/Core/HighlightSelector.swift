@@ -112,9 +112,9 @@ public struct HighlightSelection: Equatable, Sendable {
 /// 1. Detect combos (slide→jump, double jump→dive, dash smashes, flight, perfect-jump
 ///    chains, stumble recoveries, shield saves, moves right after an outfit shed).
 /// 2. Detect moments (death, new record, distance milestones, district changes, outfit sheds).
-/// 3. Score every candidate window by the combos and moments fully inside it. Prefer the
-///    window that ends on the death and shows the result card when its score is close to
-///    the best window; otherwise take the best combo and end it on a natural beat.
+/// 3. When the run died, the clip always ends on the death and the result card, so the
+///    ending the player just saw is in the highlight. Without a death, score candidate
+///    windows and take the best combo, ending it on a natural beat.
 /// 3b. Never cut a combo: extend the start to the lead-in and the end to the recovery.
 /// 4. Runs without notable events fall back to the whole run or the last seconds.
 /// 5. Clamp to the recorded range.
@@ -230,14 +230,10 @@ public enum HighlightSelector {
         }
 
         if let death {
-            let deathWindow = deathEndingWindow(death: death, cardTime: cardTime ?? death, items: items, combos: combos,
-                                                rangeStart: rangeStart, rangeEnd: rangeEnd, config: config)
-            guard let best else { return deathWindow }
-            // Strongly prefer the ending: viewers want to see how the run finished.
-            if deathWindow.score + 0.0001 >= best.score * config.deathPreferenceRatio {
-                return deathWindow
-            }
-            return best
+            // The highlight has to show how the run ended. A stronger combo earlier in the
+            // run is not a substitute for the death the player just watched.
+            return deathEndingWindow(death: death, cardTime: cardTime ?? death, items: items, combos: combos,
+                                     rangeStart: rangeStart, rangeEnd: rangeEnd, config: config)
         }
 
         if let best { return best }

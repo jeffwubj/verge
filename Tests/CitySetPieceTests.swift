@@ -167,6 +167,10 @@ final class CitySetPieceTests: XCTestCase {
         let level = try XCTUnwrap(builder)
         let water = try XCTUnwrap(level.chunks.flatMap(\.waterRects).first)
         let boat = try XCTUnwrap(level.chunks.first(where: \.isSetPieceBoat))
+        // The canal runs down to the street. A short strip under the boat reads as water in the air.
+        XCTAssertEqual(water.minY, -280, accuracy: 0.5)
+        XCTAssertGreaterThan(water.height, 200)
+        XCTAssertLessThan(water.maxY, boat.frame.maxY)
 
         // Standing on the boat stays above the water.
         let onBoat = CGRect(x: boat.frame.midX - 8, y: boat.frame.maxY, width: 16, height: 18)

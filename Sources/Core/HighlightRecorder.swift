@@ -50,15 +50,15 @@ public final class HighlightRecorder: NSObject, @unchecked Sendable {
     public static let targetFrameRate: Double = 10
     /// Longest edge of the recorded frame in pixels; bigger screens are scaled down.
     /// Gameplay already pays for a native scene snapshot, so this size mainly changes
-    /// how much of that snapshot is kept. 640 px keeps the runner readable without
-    /// raising the capture rate or adding main-thread draw work.
-    public static let maxFrameEdge: CGFloat = 640
+    /// how much of that snapshot is kept. 1280 px keeps the runner and rooftop edges
+    /// sharp when the clip is played full screen, without raising the capture rate.
+    public static let maxFrameEdge: CGFloat = 1280
     static let captureBudgetMs: Double = 10
     /// Capture rate used after a few slow draws, so recording continues without stealing the frame.
     static let reducedFrameRate: Double = 6
     /// Skip the opening beat: the first window snapshot was landing as a 50ms hitch at run start.
     private static let captureWarmup: TimeInterval = 0.7
-    public static let videoBitRate = 5_000_000
+    public static let videoBitRate = 10_000_000
     public static let audioBitRate = 128_000
     /// Shared RGB space for frame scaling. Created once; `CGColorSpaceCreateDeviceRGB()` per frame is wasted work.
     private static let rgbColorSpace = CGColorSpaceCreateDeviceRGB()

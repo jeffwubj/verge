@@ -113,7 +113,9 @@ final class BossEncounterTests: XCTestCase {
             let hit = events.contains(.bossProjectileHit)
             if hit || chunk.bossState?.phase == .resolved {
                 let elapsed = Double(frame - (try XCTUnwrap(launch))) * dt
-                XCTAssertTrue((0.47...0.501).contains(elapsed))
+                let flight = try XCTUnwrap(chunk.bossState?.flight)
+                XCTAssertEqual(elapsed, flight, accuracy: 0.04)
+                XCTAssertLessThan(flight, 0.52)
                 XCTAssertNil(node.childNode(withName: BossVisualBuilders.NodeName.target))
                 if dashDelay != nil {
                     XCTAssertEqual(BossParryRules.contact(parryEnabled: true, isDashing: runner.isDashing,
@@ -148,6 +150,17 @@ final class BossEncounterTests: XCTestCase {
             let hit = try runThrow(speed: 360, slideDelay: Double(frame) / 60)
             XCTAssertEqual(hit, frame == 30, "slide delayed by \(frame) frames")
         }
+    }
+
+    func testLaterBossRoofsThrowFasterThanTheFirst() {
+        XCTAssertEqual(BossState.flightDuration(distanceMeters: 1_600), 0.50, accuracy: 0.001)
+        XCTAssertEqual(BossState.flightDuration(distanceMeters: 1_800), 0.50, accuracy: 0.001)
+        let mid = BossState.flightDuration(distanceMeters: 3_000)
+        let late = BossState.flightDuration(distanceMeters: 4_200)
+        XCTAssertLessThan(mid, 0.50)
+        XCTAssertLessThan(late, mid)
+        XCTAssertEqual(late, 0.38, accuracy: 0.001)
+        XCTAssertEqual(BossState.flightDuration(distanceMeters: 8_000), late, accuracy: 0.001)
     }
 
     func testFastRunnerOutrunsLockedThrowAndLateDashStillParries() throws {

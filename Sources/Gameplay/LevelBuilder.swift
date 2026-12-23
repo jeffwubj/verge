@@ -617,7 +617,7 @@ public final class LevelBuilder {
                     // the chunk let the throw land while the boss was still off camera.
                     // Lock once, allowing slower runners to reach the roof before impact.
                     let lead = min(max(playerVelocityX, 0), BossState.leadSpeedLimit)
-                    let aimX = playerPosition.x + lead * CGFloat(BossState.windup + BossState.flight)
+                    let aimX = playerPosition.x + lead * CGFloat(BossState.windup + boss.flight)
                     if playerPosition.x > boss.bossNode.position.x - BossVisualMetrics.visibleAhead,
                        aimX >= chunk.frame.minX + 24 {
                         boss.phase = .telegraphing
@@ -643,7 +643,7 @@ public final class LevelBuilder {
                     }
                 case .launched:
                     boss.advanceProjectile(dt: clampedDT)
-                    let arrived = boss.flightTimer + 1e-9 >= BossState.flight
+                    let arrived = boss.flightTimer + 1e-9 >= boss.flight
                     let hit = boss.intersectsRunner(at: playerPosition, sliding: isPlayerSliding)
                     boss.previousRunner = playerPosition
                     if hit || arrived {
@@ -727,6 +727,9 @@ public final class LevelBuilder {
             // until both routes have passed the common landing roof.
             if let route = first.splitRoute, route.deck.width > 1_000,
                first.frame.minX <= route.entry.minX, route.deck.maxX >= cullX { break }
+            // The canal is drawn on the boat. Keep that chunk until the water's far
+            // edge has left the camera, or the exit gap goes empty while it is still on screen.
+            if first.isSetPieceBoat, let water = first.waterRects.first, water.maxX >= cullX { break }
             removeChunkNodes(first)
             endlessPlanRecords.removeValue(forKey: first.index)
             chunks.removeFirst()
@@ -1397,7 +1400,8 @@ public final class LevelBuilder {
                     y: -BossVisualMetrics.projectileHitSize.height * 0.5,
                     width: BossVisualMetrics.projectileHitSize.width,
                     height: BossVisualMetrics.projectileHitSize.height
-                )
+                ),
+                distanceMeters: max(0, Int((chunkFrame.minX / 10).rounded()))
             )
         }
 
@@ -1646,11 +1650,9 @@ public final class LevelBuilder {
                                   width: step.width, height: GameConfig.tileSize * 2)
             if step.role == .deck, plan.kind == .carRoofs {
                 CitySetPieceVisuals.addCar(to: rootNode, deck: deckRect, theme: theme)
-            } else if step.role == .deck || step.water != nil {
-                let boat = step.role == .deck ? deckRect : nil
-                if let water = step.water {
-                    CitySetPieceVisuals.addWater(to: rootNode, water: water, boat: boat, city: modifiers.city, theme: theme)
-                }
+            } else if step.role == .deck, let water = step.water {
+                // Draw the canal once, on the boat. The exit roof keeps the same fail rect.
+                CitySetPieceVisuals.addWater(to: rootNode, water: water, boat: deckRect, city: modifiers.city, theme: theme)
             }
             if plan.kind == .brokenBridge, step.role == .landing {
                 let landings = plan.steps.filter { $0.role == .landing }

@@ -72,12 +72,11 @@ final class HighlightSelectorTests: XCTestCase {
             .init(time: 60.0, kind: .died(cause: .wall))
         ]
         let selection = select(events, duration: 61.8, death: 60.0)
-        XCTAssertFalse(selection.endsOnDeath)
-        XCTAssertLessThanOrEqual(selection.start, 30.0)
-        XCTAssertGreaterThanOrEqual(selection.end, 30.7)
-        // Lead-in before the dash.
-        XCTAssertLessThanOrEqual(selection.start, 30.0 - 1.5)
-        XCTAssertLessThan(selection.end, 42.0, "the combo clip should end on its own beat, not run to the death")
+        // The death is required even when a stronger combo happened earlier.
+        XCTAssertTrue(selection.endsOnDeath)
+        XCTAssertEqual(selection.end, 61.8, accuracy: 0.001)
+        XCTAssertLessThanOrEqual(selection.start, 60.0)
+        XCTAssertGreaterThanOrEqual(selection.end, 60.0)
     }
 
     func testPerfectJumpChainScoresAboveSinglePerfectJumps() {
@@ -105,8 +104,9 @@ final class HighlightSelectorTests: XCTestCase {
         events.append(.init(time: 30.0, kind: .jump(isDouble: false, isPerfect: true)))
         events.append(.init(time: 45.0, kind: .died(cause: .fall)))
         let selection = select(events, duration: 46.2, death: 45.0)
-        XCTAssertLessThanOrEqual(selection.start, 10.0)
-        XCTAssertGreaterThanOrEqual(selection.end, 13.5)
+        XCTAssertTrue(selection.endsOnDeath)
+        XCTAssertEqual(selection.end, 46.2, accuracy: 0.001)
+        XCTAssertLessThanOrEqual(selection.start, 45.0)
     }
 
     func testDashSmashChainScoresWithSmashCount() {
@@ -145,8 +145,9 @@ final class HighlightSelectorTests: XCTestCase {
         XCTAssertEqual(flight?.end ?? 0, 24.0, accuracy: 0.001)
 
         let selection = select(events + [.init(time: 40, kind: .died(cause: .wall))], duration: 41.8, death: 40)
-        XCTAssertLessThanOrEqual(selection.start, 20.0 - 1.5)
-        XCTAssertGreaterThanOrEqual(selection.end, 24.0)
+        XCTAssertTrue(selection.endsOnDeath)
+        XCTAssertEqual(selection.end, 41.8, accuracy: 0.001)
+        XCTAssertLessThanOrEqual(selection.start, 40)
     }
 
     func testDeathEndingPreferredWhenScoresAreClose() {
@@ -178,10 +179,10 @@ final class HighlightSelectorTests: XCTestCase {
             .init(time: 60.0, kind: .died(cause: .fall))
         ]
         let selection = select(events, duration: 61.6, death: 60.0)
-        XCTAssertFalse(selection.endsOnDeath)
-        XCTAssertLessThanOrEqual(selection.start, 8.0 - 1.5)
-        XCTAssertGreaterThanOrEqual(selection.end, 14.8)
-        XCTAssertLessThan(selection.end, 25)
+        // An early flight does not replace the death.
+        XCTAssertTrue(selection.endsOnDeath)
+        XCTAssertEqual(selection.end, 61.6, accuracy: 0.001)
+        XCTAssertLessThanOrEqual(selection.start, 60.0)
     }
 
     func testComboNotSplitAtWindowEdges() {
@@ -212,12 +213,10 @@ final class HighlightSelectorTests: XCTestCase {
             .init(time: 50.0, kind: .died(cause: .wall))
         ]
         let midSelection = select(midEvents, duration: 51.8, death: 50.0)
-        XCTAssertFalse(midSelection.endsOnDeath)
+        XCTAssertTrue(midSelection.endsOnDeath)
+        XCTAssertEqual(midSelection.end, 51.8, accuracy: 0.001)
+        XCTAssertLessThanOrEqual(midSelection.start, 50.0)
         assertNoComboSplit(midSelection, events: midEvents, death: 50.0)
-        // Lead-in before the flight.
-        // Lead-in before whichever combo opens the clip.
-        let opener = combos(midEvents, death: 50.0).filter { $0.start >= midSelection.start }.map(\.start).min() ?? 0
-        XCTAssertLessThanOrEqual(midSelection.start, opener - 1.5)
     }
 
     func testShortRunFallbackUsesWholeRun() {
@@ -284,8 +283,9 @@ final class HighlightSelectorTests: XCTestCase {
 
         // Nothing else in a long run: the record moment anchors the clip.
         let selection = select(events + [.init(time: 95, kind: .died(cause: .wall))], duration: 96.8, death: 95)
-        XCTAssertLessThanOrEqual(selection.start, 63)
-        XCTAssertGreaterThanOrEqual(selection.end, 63)
+        XCTAssertTrue(selection.endsOnDeath)
+        XCTAssertEqual(selection.end, 96.8, accuracy: 0.001)
+        XCTAssertLessThanOrEqual(selection.start, 95)
     }
 
     func testUnsortedEventsGiveSameResult() {

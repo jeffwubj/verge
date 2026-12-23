@@ -1602,8 +1602,11 @@ public final class PlayerController {
         isDashing = false
         dashTimer = 0
         clearDashSmashRefund()
-        // Deliberately chaining surges can carry more speed than perfect jumps alone.
-        let bonus = retainedBoost(50, from: dashBaseVelocityX, ceiling: 560)
+        // A slow runner keeps enough of the swipe to finish above the chase pace
+        // plus the escape margin. At cruising speed the carry stays smaller, and
+        // chained dashes still settle near the old 560 ceiling.
+        let carried = dashBaseVelocityX < 360 ? CGFloat(150) : 70
+        let bonus = retainedBoost(carried, from: dashBaseVelocityX, ceiling: 560)
         let carriedSpeed = max(dashBaseVelocityX, min(velocity.x, dashBaseVelocityX + bonus))
         velocity.x = min(effectiveMaxVelocityX, carriedSpeed)
         if !isOnFloor {

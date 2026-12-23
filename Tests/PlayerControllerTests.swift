@@ -187,6 +187,30 @@ final class PlayerControllerTests: XCTestCase {
         XCTAssertEqual(controller.hitbox.minY, standingFeetY, accuracy: 0.5)
     }
 
+    func testDashEndsFasterThanTheSpeedBeforeTheSwipe() {
+        let (controller, floors) = makeGroundedController(floorWidth: 20_000)
+        controller.endlessPacingEnabled = true
+        // Settle near the slow pace that summons the chasing boss.
+        for _ in 0..<240 {
+            controller.advance(dt: dt, input: PlayerInput(), solidRects: floors, isNearTakeoffEdge: false)
+        }
+        let before = controller.velocity.x
+        controller.addEnergy(1)
+        controller.advance(dt: dt, input: PlayerInput(dashJustPressed: true), solidRects: floors, isNearTakeoffEdge: false)
+        XCTAssertTrue(controller.isDashing)
+        for _ in 0..<30 where controller.isDashing {
+            controller.advance(dt: dt, input: PlayerInput(), solidRects: floors, isNearTakeoffEdge: false)
+        }
+        XCTAssertFalse(controller.isDashing)
+        // The burst itself is not kept, but a slow swipe leaves a lasting gain.
+        if before < 360 {
+            XCTAssertGreaterThan(controller.velocity.x, before + 120)
+            XCTAssertLessThan(controller.velocity.x, before + 180)
+        } else {
+            XCTAssertGreaterThan(controller.velocity.x, before + 20)
+        }
+    }
+
     func testDashRequiresEnergyAndGrantsObstacleSmashing() {
         let (controller, floors) = makeGroundedController()
 

@@ -211,8 +211,15 @@ public struct BossState {
     /// `returned`: the device was parried and is flying back to the boss.
     public enum Phase: Equatable { case waiting, telegraphing, launched, contact, returned, resolved }
     static let windup: TimeInterval = 0.8
-    static let flight: TimeInterval = 0.5
+    /// The first boss roofs keep the readable half-second throw. Later roofs shorten it,
+    /// and the last step still leaves time to slide after the device leaves his hand.
+    static func flightDuration(distanceMeters: Int) -> TimeInterval {
+        let progress = min(1, max(0, Double(distanceMeters - 1_800) / 2_400))
+        return 0.50 - 0.12 * progress
+    }
     static let leadSpeedLimit: CGFloat = 480
+    /// Flight time locked when this boss was placed, from the roof's distance.
+    let flight: TimeInterval
     private static let gravity: CGFloat = 900
     var flightTimer: TimeInterval = 0
     var previousRunner: CGPoint = .zero
@@ -225,16 +232,17 @@ public struct BossState {
     public var telegraphTimer: TimeInterval
     public var previousProjectilePosition: CGPoint
     public var hitRect: CGRect
-    public init(bossNode: SKNode, projectileNode: SKNode, target: CGPoint, hitRect: CGRect) {
+    public init(bossNode: SKNode, projectileNode: SKNode, target: CGPoint, hitRect: CGRect, distanceMeters: Int = 400) {
         self.phase = .waiting; self.bossNode = bossNode; self.projectileNode = projectileNode
         self.target = target; self.projectilePosition = projectileNode.position; self.velocity = .zero
         self.telegraphTimer = 0; self.previousProjectilePosition = projectileNode.position; self.hitRect = hitRect
+        self.flight = Self.flightDuration(distanceMeters: distanceMeters)
         projectileNode.isHidden = true
     }
 
     mutating func launch(runner: CGPoint) {
         previousRunner = runner
-        let duration = CGFloat(Self.flight)
+        let duration = CGFloat(flight)
         velocity = CGVector(dx: (target.x - projectilePosition.x) / duration,
                             dy: (target.y - projectilePosition.y) / duration + Self.gravity * duration / 2)
     }
@@ -242,7 +250,7 @@ public struct BossState {
     /// Integrate constant gravity exactly and stop at the marker, including vertical throws.
     mutating func advanceProjectile(dt: TimeInterval) {
         previousProjectilePosition = projectilePosition
-        let step = CGFloat(min(dt, Self.flight - flightTimer))
+        let step = CGFloat(min(dt, flight - flightTimer))
         flightTimer += step
         projectilePosition.x += velocity.dx * step
         projectilePosition.y += (velocity.dy - Self.gravity * step / 2) * step

@@ -269,6 +269,21 @@ final class ChaseBossTests: XCTestCase {
         XCTAssertTrue(disappeared, "boss never left after giving up")
     }
 
+    func testDashCarryLetsASlowRunnerPullAway() {
+        let terrain = flatTerrain()
+        let (chase, x) = startedChase(terrain: terrain)
+        // Match the carry a right swipe leaves: burst for the dash, then the retained gain.
+        let carried: CGFloat = 300 + 150
+        var gaveUp = false
+        let result = run(chase, seconds: 8, startX: x, speed: { t in
+            t < GameConfig.dashDuration ? 300 + GameConfig.dashSpeedBoost : carried
+        }, terrain: terrain, startMeters: 1200) { chase, _ in
+            if chase.phase == .givingUp { gaveUp = true }
+        }
+        XCTAssertFalse(result.events.contains(.caught))
+        XCTAssertTrue(gaveUp, "holding the speed left after a swipe should shake the boss")
+    }
+
     func testSustainedSlownessLetsTheBossCatchTheRunner() {
         let terrain = flatTerrain()
         let (chase, x) = startedChase(terrain: terrain)

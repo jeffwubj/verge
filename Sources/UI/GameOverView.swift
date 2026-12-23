@@ -64,7 +64,7 @@ public struct GameOverView: View {
     }
 
     public var body: some View {
-        ZStack(alignment: showsReplayStage ? .center : .bottom) {
+        ZStack {
             // No dim: the death stays visible around and through the payslip.
             Color.clear
                 .ignoresSafeArea()
@@ -77,7 +77,7 @@ public struct GameOverView: View {
                         .frame(maxWidth: .infinity, maxHeight: .infinity)
                     compactResultRow
                 } else {
-                    // Short payslip at the bottom: the death stays in the open upper half.
+                    // Short payslip in the middle; the clear card still shows the death.
                     compactResultRow
                 }
                 if !stats.epitaph.isEmpty {
@@ -115,8 +115,7 @@ public struct GameOverView: View {
             .scaleEffect(appeared ? 1.0 : 0.92)
             .opacity(appeared ? 1.0 : 0.0)
             .padding(.horizontal, 16)
-            .padding(.bottom, showsReplayStage ? 10 : 8)
-            .padding(.top, showsReplayStage ? 10 : 0)
+            .padding(.vertical, 10)
         }
         .sheet(item: $systemShare, onDismiss: { replayController.play() }) { item in
             ActivityShareSheet(items: item.activityItems)

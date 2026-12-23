@@ -10,6 +10,8 @@ public enum DeathReason: String, Equatable {
     case cityCast
     /// Caught from behind by the boss in a suit during an endless chase.
     case bossCatch
+    /// Missed the boat and went into the canal. Not a fall off the building.
+    case water
 }
 
 /// Per-frame player control snapshot fed into `PlayerController.advance(...)`.
@@ -166,6 +168,19 @@ public final class PlayerController {
     // MARK: - Additional Exposed State for Visuals / Audio
 
     public private(set) var deathReason: DeathReason?
+    /// Water surface the runner sank under. Nil unless the death was a canal miss.
+    public private(set) var waterSurfaceY: CGFloat?
+    /// 0 at the splash, 1 once the body has sunk under the canal.
+    public var waterSinkProgress: CGFloat {
+        guard deathReason == .water, let surface = waterSurfaceY else { return 0 }
+        let submerged = Self.waterRestY(surface: surface)
+        let span = max(8, surface - submerged)
+        return min(1, max(0, (surface - position.y) / span))
+    }
+    /// Where the body stops: far enough under the surface that the sprite is hidden.
+    static func waterRestY(surface: CGFloat) -> CGFloat {
+        surface - 26
+    }
     public private(set) var stumbleTimer: TimeInterval = 0
     public private(set) var jumpHoldTimer: TimeInterval = -1
     public private(set) var jumpHoldLimit: TimeInterval = 0
@@ -280,6 +295,14 @@ public final class PlayerController {
         max(GameConfig.initialVelocityX * 0.5, GameConfig.maxVelocityX * speedMultiplier)
     }
 
+    #if DEBUG
+    /// Parks the runner in the air with almost no speed, for the canal death demo.
+    public func debugHang(at point: CGPoint) {
+        reset(at: point)
+        velocity = CGPoint(x: 28, y: -30)
+    }
+    #endif
+
     public func reset(at startPosition: CGPoint) {
         let initialVx = GameConfig.initialVelocityX * CGFloat(modifiers.speedScale)
         startX = startPosition.x
@@ -312,6 +335,7 @@ public final class PlayerController {
         epitaphKey = DeathReason.fall.rawValue
 
         deathReason = nil
+        waterSurfaceY = nil
         stumbleTimer = 0
         jumpHoldTimer = -1
         jumpHoldLimit = 0
@@ -535,8 +559,20 @@ public final class PlayerController {
         if reason == .wall || reason == .bomb {
             velocity.x = 0
         }
+        if reason == .water {
+            // The canal takes the run. Horizontal speed dies in the water, and the body sinks.
+            velocity.x *= 0.35
+            velocity.y = -70
+        }
 
         return [.died(reason: reason)]
+    }
+
+    /// Ends the run in the canal. `surfaceY` is the water line the body sinks under.
+    @discardableResult
+    public func drown(surfaceY: CGFloat) -> [PlayerEvent] {
+        waterSurfaceY = surfaceY
+        return kill(reason: .water)
     }
 
     // MARK: - Single Sub-step
@@ -546,6 +582,18 @@ public final class PlayerController {
         if deathReason == .wall || deathReason == .bomb {
             velocity.y = max(velocity.y - GameConfig.gravity * CGFloat(dt), -Self.deathMaxFallSpeed)
             position.y += velocity.y * CGFloat(dt)
+        } else if deathReason == .water {
+            // Sink under the surface and stop. A canal death does not keep falling like a gap.
+            velocity.x *= CGFloat(pow(0.08, dt))
+            position.x += velocity.x * CGFloat(dt)
+            position.y += velocity.y * CGFloat(dt)
+            if let surface = waterSurfaceY {
+                let submerged = Self.waterRestY(surface: surface)
+                if position.y < submerged {
+                    position.y = submerged
+                    velocity.y = 0
+                }
+            }
         }
     }
 

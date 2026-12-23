@@ -381,7 +381,9 @@ public final class GameScene: SKScene {
             _ = levelBuilder.update(dt: 1 / 60, playerPosition: CGPoint(x: probe, y: 220), playerVelocityX: 360,
                                     isPlayerDashing: false, cameraLeftX: 0, cameraRightX: probe + 600)
             if kind == "water", let water = levelBuilder.chunks.flatMap(\.waterRects).first {
-                deathPoint = CGPoint(x: water.midX, y: water.midY + GameConfig.playerHeight / 2)
+                // Drop into the open gap before the boat, not the middle of the canal
+                // where the body would already be under the street.
+                deathPoint = CGPoint(x: water.minX + 22, y: water.maxY + 54)
             } else if kind == "citycast", let cast = levelBuilder.chunks.compactMap(\.cityCast).first {
                 deathPoint = CGPoint(x: cast.hazardRect.midX, y: cast.figure.position.y + GameConfig.playerHeight / 2)
             }
@@ -395,15 +397,24 @@ public final class GameScene: SKScene {
                                              groundedFeetY: kind == "citycast" ? point.y - GameConfig.playerHeight / 2 : nil)
             handleLevelEvents(events)
         }
-        controller.reset(at: point)
-        let reason: DeathReason = kind == "citycast" ? .cityCast : .fall
-        if !controller.isDead {
-            handlePlayerEvents(controller.kill(reason: reason))
+        if kind == "water" {
+            // Let the fall, the splash and the sink play through the normal update.
+            controller.debugHang(at: point)
+        } else {
+            controller.reset(at: point)
+        }
+        if kind != "water" {
+            let reason: DeathReason = kind == "citycast" ? .cityCast : .fall
+            if !controller.isDead {
+                handlePlayerEvents(controller.kill(reason: reason))
+            }
         }
         currentCameraX = computeTargetCameraX(for: point.x)
-        currentCameraY = computeTargetCameraY(for: point.y, isOnFloor: kind != "water")
+        currentCameraY = computeTargetCameraY(for: point.y, isOnFloor: true)
         applyCameraTransform()
         refreshCameraOverlays()
+        // Let the canal sink play before the card, the same delay a real miss uses.
+        if kind == "water" { return }
         // The staged run skipped the real distance counter; show the staged distance on the card.
         lastDistanceMeters = max(0, Int((point.x / 10).rounded()))
         pushHUDStats(force: true)
@@ -1101,9 +1112,10 @@ public final class GameScene: SKScene {
         )
         handlePlayerEvents(playerEvents)
         // Water is a fail surface. Touching it ends the run immediately; there is no swimming.
-        if !controller.isDead, !controller.isFlying, levelBuilder.hitsWater(controller.hitbox) {
+        if !controller.isDead, !controller.isFlying, let water = levelBuilder.waterHit(controller.hitbox) {
             CitySetPieceSynth.shared.play(.waterFail)
-            handlePlayerEvents(controller.kill(reason: .fall))
+            splashIntoWater(at: CGPoint(x: controller.position.x, y: water.maxY))
+            handlePlayerEvents(controller.drown(surfaceY: water.maxY))
         }
         #if DEBUG
         applyDebugSurgePinIfNeeded()
@@ -1193,7 +1205,11 @@ public final class GameScene: SKScene {
         if controller.isDead {
             workdayStory.clear(removeMarkers: false)
             if deathDelayTimer < 0 {
-                deathDelayTimer = (controller.deathReason == .fall) ? 0.35 : 0.62
+                switch controller.deathReason {
+                case .fall: deathDelayTimer = 0.35
+                case .water: deathDelayTimer = 0.95
+                default: deathDelayTimer = 0.62
+                }
             } else {
                 deathDelayTimer -= dt
                 if deathDelayTimer <= 0 {
@@ -1474,7 +1490,8 @@ public final class GameScene: SKScene {
                 citySignature.clear()
                 canopyBounce.removeAll()
                 controller.setCanopyPads([])
-                highlights.noteDeath(cause: HighlightDeathCause(rawValue: reason.rawValue) ?? .wall)
+                let cause = HighlightDeathCause(rawValue: reason.rawValue) ?? (reason == .water ? .fall : .wall)
+                highlights.noteDeath(cause: cause)
                 clearInputs()
                 if reason == .wall {
                     audio.playWallHit()
@@ -1483,6 +1500,9 @@ public final class GameScene: SKScene {
                     audio.playBombHit()
                     quake(0.085)
                     flashAlpha = max(flashAlpha, 0.42)
+                } else if reason == .water {
+                    // The splash is the impact. A fall off the building keeps the short drop.
+                    quake(0.02)
                 } else {
                     quake(0.03)
                 }
@@ -2777,12 +2797,61 @@ public final class GameScene: SKScene {
         )
     }
 
+    /// Splash at the canal surface: a ring and a few drops. Not the dust of a roof fall.
+    private func splashIntoWater(at surface: CGPoint) {
+        let ring = SKShapeNode(circleOfRadius: 6)
+        ring.strokeColor = UIColor(white: 0.92, alpha: 0.9)
+        ring.lineWidth = 1.5
+        ring.fillColor = .clear
+        ring.position = surface
+        ring.zPosition = GameConfig.playerZ + 1
+        worldLayer.addChild(ring)
+        ring.run(.sequence([
+            .group([.scale(to: 3.2, duration: 0.28), .fadeOut(withDuration: 0.28)]),
+            .removeFromParent()
+        ]))
+        for index in 0..<7 {
+            let drop = SKSpriteNode(color: UIColor(red: 0.62, green: 0.82, blue: 0.92, alpha: 1), size: CGSize(width: 2, height: 3))
+            drop.position = surface
+            drop.zPosition = GameConfig.playerZ + 1
+            worldLayer.addChild(drop)
+            let dx = CGFloat(index - 3) * 7
+            drop.run(.sequence([
+                .group([
+                    .moveBy(x: dx, y: 16 + CGFloat(index % 3) * 4, duration: 0.18),
+                    .fadeOut(withDuration: 0.32)
+                ]),
+                .removeFromParent()
+            ]))
+        }
+        // Bubbles come up after the body goes under. A fall off the roof has none.
+        for index in 0..<4 {
+            let bubble = SKShapeNode(circleOfRadius: 1.6 + CGFloat(index % 2))
+            bubble.strokeColor = UIColor(white: 0.9, alpha: 0.8)
+            bubble.fillColor = UIColor(red: 0.7, green: 0.86, blue: 0.95, alpha: 0.35)
+            bubble.lineWidth = 0.6
+            bubble.position = CGPoint(x: surface.x + CGFloat(index - 1) * 5, y: surface.y - 8)
+            bubble.zPosition = GameConfig.playerZ + 2
+            bubble.alpha = 0
+            worldLayer.addChild(bubble)
+            bubble.run(.sequence([
+                .wait(forDuration: 0.28 + Double(index) * 0.08),
+                .fadeIn(withDuration: 0.06),
+                .group([
+                    .moveBy(x: CGFloat(index - 1) * 2, y: 14, duration: 0.42),
+                    .fadeOut(withDuration: 0.42)
+                ]),
+                .removeFromParent()
+            ]))
+        }
+    }
+
     private func updateCameraTracking(dt: TimeInterval) {
         let targetX = computeTargetCameraX(for: controller.position.x)
         let targetY = computeTargetCameraY(for: controller.position.y, isOnFloor: controller.isOnFloor)
 
-        if controller.isDead && controller.deathReason == .fall {
-            // Stop diving below the abyss so the skyline stays visible on death.
+        if controller.isDead && (controller.deathReason == .fall || controller.deathReason == .water) {
+            // A fall holds the skyline. A canal death holds the surface the body sank under.
             currentCameraX += (targetX - currentCameraX) * min(1, CGFloat(dt) * 2.0)
             return
         }

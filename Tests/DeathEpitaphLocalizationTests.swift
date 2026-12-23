@@ -126,7 +126,7 @@ final class DeathEpitaphLocalizationTests: XCTestCase {
 
     /// Every death reason, resolved through the level the way the scene does it, in all six languages.
     func testEveryDeathReasonProducesALocalizedEpitaph() throws {
-        let reasons: [DeathReason] = [.wall, .fall, .bomb, .bossProjectile, .cityCast, .bossCatch]
+        let reasons: [DeathReason] = [.wall, .fall, .bomb, .bossProjectile, .cityCast, .bossCatch, .water]
         for city in [GameCity.tokyo, .shanghai] {
             let builder = build(city: city, seed: 3, untilX: 14_000)
             for reason in reasons {
@@ -185,7 +185,7 @@ final class DeathEpitaphLocalizationTests: XCTestCase {
         for nearX in [water.midX, water.minX + 4] {
             for language in Self.languages {
                 L10n.preferredLanguage = language
-                let epitaph = builder.epitaph(for: DeathReason.fall.rawValue, distanceMeters: 950, nearX: nearX)
+                let epitaph = builder.epitaph(for: DeathReason.water.rawValue, distanceMeters: 950, nearX: nearX)
                 XCTAssertEqual(epitaph.title, L10n.epitaphWaterTitle, "\(language) at \(nearX)")
                 XCTAssertNotEqual(epitaph.title, L10n.epitaphGapTitle, "\(language) water fall still reads as a gap")
             }

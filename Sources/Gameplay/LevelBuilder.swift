@@ -922,6 +922,9 @@ public final class LevelBuilder {
         } else if key == "bosscatch" {
             title = L10n.epitaphBossCatchTitle
             flavor = L10n.epitaphBossCatchFlavor
+        } else if key == "water" {
+            title = L10n.epitaphWaterTitle
+            flavor = L10n.epitaphWaterFlavor
         } else if key == "wall" {
             switch seqType {
             case .hallway:

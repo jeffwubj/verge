@@ -57,6 +57,8 @@ public final class PlayerNode: SKNode {
     // MARK: - Nodes & State
 
     public let sprite: SKSpriteNode
+    private let waterCrop = SKCropNode()
+    private let waterMask = SKSpriteNode(color: .white, size: CGSize(width: 120, height: 240))
     private let flightOverlay: SKSpriteNode
     private let flightFlame: SKSpriteNode
     private let shieldRingNode: SKShapeNode
@@ -134,7 +136,14 @@ public final class PlayerNode: SKNode {
         sprite.texture?.filteringMode = .nearest
         sprite.position = Self.standingSpriteOffset
         sprite.zPosition = 0
-        addChild(sprite)
+        // The crop stays open in normal play. A canal death closes it at the water line
+        // so the body disappears under the surface instead of drawing on top of it.
+        waterMask.color = .white
+        waterMask.size = CGSize(width: 120, height: 240)
+        waterCrop.maskNode = waterMask
+        waterCrop.zPosition = 0
+        waterCrop.addChild(sprite)
+        addChild(waterCrop)
 
         addChild(shieldRingNode)
     }
@@ -218,7 +227,22 @@ public final class PlayerNode: SKNode {
         sprite.color = .white
         sprite.colorBlendFactor = 0
         sprite.position = Self.standingSpriteOffset
+        waterMask.size = CGSize(width: 120, height: 240)
+        waterMask.position = .zero
         applyFrame(index: 0, force: true)
+    }
+
+    /// Hides whatever part of the runner has gone under the canal.
+    private func updateWaterClip(_ controller: PlayerController) {
+        guard controller.deathReason == .water, let surface = controller.waterSurfaceY else {
+            waterMask.size = CGSize(width: 120, height: 240)
+            waterMask.position = .zero
+            return
+        }
+        let line = surface - controller.position.y
+        let height: CGFloat = 240
+        waterMask.size = CGSize(width: 120, height: height)
+        waterMask.position = CGPoint(x: 0, y: line + height / 2)
     }
 
     /// Switches the salaryman's progressive outfit stage (`0`..`4`).
@@ -251,6 +275,7 @@ public final class PlayerNode: SKNode {
     ) {
         let safeDt = max(0, dt)
         position = controller.position
+        updateWaterClip(controller)
 
         if let forced = forcedOutfitStage {
             setOutfitStage(forced, animated: false)
@@ -383,6 +408,12 @@ public final class PlayerNode: SKNode {
                     sprite.zRotation = -0.22
                     sprite.xScale = 0.90
                     sprite.yScale = 1.12
+                } else if controller.isDead, controller.deathReason == .water {
+                    // Soaked and tipping into the canal, not spinning away like a fall off the roof.
+                    sprite.zRotation = -0.85
+                    sprite.color = UIColor(red: 0.35, green: 0.62, blue: 0.78, alpha: 1)
+                    sprite.colorBlendFactor = 0.42
+                    sprite.alpha = 1
                 } else if controller.isDead {
                     sprite.zRotation += CGFloat(safeDt) * -6.5
                 } else {

@@ -183,11 +183,19 @@ final class CitySetPieceTests: XCTestCase {
 
         let runner = PlayerController(startPosition: CGPoint(x: water.midX, y: water.midY + 9))
         XCTAssertFalse(runner.isDead)
-        if level.hitsWater(runner.hitbox) {
-            runner.kill(reason: .fall)
+        if let water = level.waterHit(runner.hitbox) {
+            runner.drown(surfaceY: water.maxY)
         }
         XCTAssertTrue(runner.isDead)
-        XCTAssertEqual(runner.deathReason, .fall)
+        XCTAssertEqual(runner.deathReason, .water)
+        // The body sinks until the sprite is under the surface, then stops.
+        // A fall off the building keeps dropping past the street.
+        for _ in 0..<50 {
+            runner.advance(dt: 1 / 60, input: PlayerInput(), solidRects: [], isNearTakeoffEdge: false)
+        }
+        XCTAssertEqual(runner.position.y, water.maxY - 26, accuracy: 0.6)
+        XCTAssertGreaterThan(runner.position.y, water.minY + GameConfig.playerHeight)
+        XCTAssertEqual(runner.waterSinkProgress, 1, accuracy: 0.02)
     }
 
     func testDownhillExitLandsOnARoof() throws {

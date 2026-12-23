@@ -89,12 +89,17 @@ extension LevelBuilder {
 
     /// True when the runner's body touches water. Standing on the boat stays above it.
     public func hitsWater(_ rect: CGRect) -> Bool {
+        waterHit(rect) != nil
+    }
+
+    /// The water rectangle the body is touching, if any.
+    public func waterHit(_ rect: CGRect) -> CGRect? {
         for chunk in chunks {
-            for water in chunk.waterRects where water.intersects(rect) {
-                return true
+            if let water = chunk.waterRects.first(where: { $0.intersects(rect) }) {
+                return water
             }
         }
-        return false
+        return nil
     }
 
     /// Downhill roofs slide on their own. Jumps are legal only inside the marked lip.

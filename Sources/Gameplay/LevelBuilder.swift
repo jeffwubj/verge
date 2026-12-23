@@ -66,6 +66,27 @@ public final class LevelBuilder {
 
     /// Collision rects the runner can touch this frame. Far roofs never affect the step,
     /// and scanning them was showing up as physics hitches once several chunks were alive.
+    /// Roof or deck the grounded runner is standing on, captured before that support moves.
+    private var riddenSupport: (minX: CGFloat, maxX: CGFloat, top: CGFloat)?
+    /// How far that support moved this frame. Nil when nothing under the feet moved.
+    public private(set) var supportShiftY: CGFloat?
+
+    /// Records a support move when the runner was standing on that roof or deck.
+    private func noteSupportShift(chunk: SequenceChunk, previousTop: CGFloat) {
+        guard let ridden = riddenSupport else { return }
+        guard abs(ridden.top - previousTop) <= 0.5 else { return }
+        guard ridden.minX >= chunk.frame.minX - 1, ridden.maxX <= chunk.frame.maxX + 1 else { return }
+        supportShiftY = chunk.frame.maxY - previousTop
+    }
+
+    /// Vertical shift the grounded runner should follow so their feet stay on a moving support.
+    public func supportShift(playerX: CGFloat, feetY: CGFloat) -> CGFloat? {
+        guard let ridden = riddenSupport, let shift = supportShiftY, shift != 0 else { return nil }
+        guard playerX >= ridden.minX - 2, playerX <= ridden.maxX + 2 else { return nil }
+        guard abs(feetY - ridden.top) <= 3 else { return nil }
+        return shift
+    }
+
     public func solidRects(nearX x: CGFloat, margin: CGFloat = 280) -> [CGRect] {
         let minX = x - margin
         let maxX = x + margin
@@ -338,12 +359,23 @@ public final class LevelBuilder {
         )
 
         var anyDoveFlushed = false
+        riddenSupport = nil
+        supportShiftY = nil
+        if let feet = groundedFeetY {
+            for chunk in chunks where playerPosition.x >= chunk.frame.minX - 2 && playerPosition.x <= chunk.frame.maxX + 2 {
+                if abs(feet - chunk.frame.maxY) <= 3 {
+                    riddenSupport = (chunk.frame.minX, chunk.frame.maxX, chunk.frame.maxY)
+                    break
+                }
+            }
+        }
 
         for chunk in chunks {
             // Chunks far behind or far ahead have nothing to simulate. Set pieces stay live
             // until they finish, and a boss stays live once its roof is on the approach.
             let setPieceLive = chunk.collapseState != nil || chunk.bombState != nil
                 || chunk.legState != nil || chunk.bossState != nil
+                || chunk.deckMotion != nil
                 || (chunk.cityCast != nil && chunk.cityCast?.phase != .resolved)
             if !setPieceLive && (chunk.frame.maxX < playerPosition.x - 160 || chunk.frame.minX > playerPosition.x + 1200) {
                 continue
@@ -405,9 +437,22 @@ public final class LevelBuilder {
                 }
             }
 
-            // Collapsing building state machine.
+            // Boat decks ride the canal. The hull and the collision move together; the water does not.
+            if var motion = chunk.deckMotion, motion.amplitude > 0 {
+                motion.time += CGFloat(clampedDT)
+                let next = motion.sample()
+                let previousTop = chunk.frame.maxY
+                chunk.applyDeckOffset(next)
+                motion.offsetY = next
+                chunk.deckMotion = motion
+                noteSupportShift(chunk: chunk, previousTop: previousTop)
+            }
+
+            // Collapsing building state machine. The roof stays put until the runner's feet are on it.
             if var collapse = chunk.collapseState, !collapse.finished {
-                if !collapse.triggered && (playerPosition.x + pw * 0.5) >= chunk.frame.minX {
+                let feetOnRoof = groundedFeetY.map { abs($0 - chunk.frame.maxY) <= 3 } ?? false
+                let overRoof = playerPosition.x >= chunk.frame.minX - 2 && playerPosition.x <= chunk.frame.maxX + 2
+                if !collapse.triggered && feetOnRoof && overRoof {
                     collapse.triggered = true
                     events.append(.buildingCollapsed(at: CGPoint(x: chunk.frame.midX, y: chunk.frame.maxY)))
                     ShardBurstEmitter.emitGibs(
@@ -420,10 +465,15 @@ public final class LevelBuilder {
                     )
                 }
                 if collapse.triggered {
+                    collapse.contactTimer += clampedDT
+                }
+                if collapse.triggered && collapse.contactTimer >= collapse.contactDelay {
                     let fdt = CGFloat(clampedDT)
+                    let previousTop = chunk.frame.maxY
                     collapse.fallVelocityY = max(collapse.maxFallSpeed, collapse.fallVelocityY + collapse.accelerationY * fdt)
                     collapse.offsetY += collapse.fallVelocityY * fdt
                     chunk.applyCollapseOffset(collapse.offsetY)
+                    noteSupportShift(chunk: chunk, previousTop: previousTop)
 
                     collapse.debrisTimer += clampedDT
                     if collapse.debrisTimer >= 0.22 {
@@ -1146,8 +1196,13 @@ public final class LevelBuilder {
             }
 
             if generationMode == .endless, prev.type == .collapse {
-                // Reserve vertical reach for the deck sinking during the crossing.
-                topY = min(topY, prev.frame.maxY + tile)
+                // The runner leaves from the sunk lip, not the height the roof had before contact.
+                let sink = prev.collapseState?.plannedSink ?? 0
+                let lip = prev.frame.maxY - sink
+                topY = min(topY, lip + tile)
+                let rise = topY - lip
+                let gap = computeSafeGap(velocityX: vx, rise: rise, isHallway: seqType == .hallway)
+                originX = prev.frame.maxX + gap
             }
             if generationMode == .endless, seqType == .hallway {
                 // The facade is solid up to the skyline. Size its opening from the
@@ -1372,12 +1427,22 @@ public final class LevelBuilder {
         // Set-piece interactive actors.
         if seqType == .collapse {
             if generationMode == .endless {
-                // Scale the fall to crossing time. Sink 16pt during a normal
-                // crossing, then keep accelerating as the runner leaves.
-                let crossing = width / vx
-                collapseState = CollapseState(fallVelocityY: -8 / crossing, accelerationY: -16 / (crossing * crossing))
+                // Each roof draws its own sink and pause inside the band for this distance.
+                // A separate stream keeps the rest of the layout on the run seed.
+                let meters = max(0, Int((originX / 10).rounded()))
+                var sinkRNG = SeededRNG(seed: currentSeed ^ 0xC011_A95E ^ (UInt64(curIndex) &* 0x9E37_79B9))
+                let sink = CitySetPiecePlanner.collapseSink(meters: meters, rng: &sinkRNG)
+                let hold = CitySetPiecePlanner.collapseHold(meters: meters, rng: &sinkRNG)
+                let crossing = max(0.35, width / vx)
+                collapseState = CollapseState(
+                    fallVelocityY: -sink / (2 * crossing),
+                    accelerationY: -sink / (crossing * crossing),
+                    contactDelay: hold,
+                    plannedSink: sink
+                )
             } else {
-                collapseState = CollapseState()
+                // Daily runs keep the classic fall, but it still waits for contact.
+                collapseState = CollapseState(contactDelay: 0.08)
             }
         } else if seqType == .bomb {
             bombState = makeBombState(for: chunkFrame, into: rootNode)
@@ -1643,6 +1708,19 @@ public final class LevelBuilder {
             chunk.forcesDownhillSlide = step.role == .slope && plan.kind.forcesSlide
             chunk.isSetPieceBoat = step.role == .deck && plan.kind == .waterCrossing
             chunk.isSetPieceExit = step.role == .exit
+            if chunk.isSetPieceBoat {
+                let meters = max(0, Int((step.originX / 10).rounded()))
+                // Reduce Motion keeps the deck still. The exit gap was planned for the bob, so a still deck stays reachable.
+                let amplitude = MotionEffectsPolicy.prefersReducedMotion ? 0 : CitySetPiecePlanner.boatBobAmplitude(meters: meters)
+                if amplitude > 0 {
+                    // Start at the rest height so the deck does not jump on the first frame.
+                    chunk.deckMotion = DeckMotion(
+                        amplitude: amplitude,
+                        period: CitySetPiecePlanner.boatBobPeriod(meters: meters),
+                        phase: 0
+                    )
+                }
+            }
             if let water = step.water {
                 chunk.waterRects = [water]
             }

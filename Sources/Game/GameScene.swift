@@ -1138,6 +1138,17 @@ public final class GameScene: SKScene {
             isPlayerFlying: controller.isFlying
         )
         handleLevelEvents(levelEvents)
+        // A roof or deck that moved this frame carries a runner who is still standing on it.
+        if controller.isOnFloor, !controller.isDead,
+           let shift = levelBuilder.supportShift(playerX: controller.position.x, feetY: controller.hitbox.minY) {
+            controller.rideSupport(deltaY: shift)
+        }
+        // Riding down can meet the canal. Check again after the support has moved.
+        if !controller.isDead, !controller.isFlying, let water = levelBuilder.waterHit(controller.hitbox) {
+            CitySetPieceSynth.shared.play(.waterFail)
+            splashIntoWater(at: CGPoint(x: controller.position.x, y: water.maxY))
+            handlePlayerEvents(controller.drown(surfaceY: water.maxY))
+        }
         if citySignature.update(runner: controller, input: frameInput, cameraRight: camRight) {
             audio.playPerfect()
             lightHaptic.impactOccurred()

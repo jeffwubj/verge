@@ -93,6 +93,13 @@ public struct CollapseState {
     public var debrisTimer: TimeInterval
     public var finished: Bool
 
+    /// Seconds the roof holds after the runner's feet actually land, before it starts to sink.
+    public var contactDelay: TimeInterval
+    /// Time already spent in that hold.
+    public var contactTimer: TimeInterval
+    /// How far the roof is meant to sink during one normal crossing. The next roof is planned from this.
+    public var plannedSink: CGFloat
+
     public init(
         triggered: Bool = false,
         fallVelocityY: CGFloat = -60,
@@ -100,7 +107,10 @@ public struct CollapseState {
         maxFallSpeed: CGFloat = -300,
         offsetY: CGFloat = 0,
         debrisTimer: TimeInterval = 0,
-        finished: Bool = false
+        finished: Bool = false,
+        contactDelay: TimeInterval = 0,
+        contactTimer: TimeInterval = 0,
+        plannedSink: CGFloat = 0
     ) {
         self.triggered = triggered
         self.fallVelocityY = fallVelocityY
@@ -109,6 +119,32 @@ public struct CollapseState {
         self.offsetY = offsetY
         self.debrisTimer = debrisTimer
         self.finished = finished
+        self.contactDelay = contactDelay
+        self.contactTimer = contactTimer
+        self.plannedSink = plannedSink
+    }
+}
+
+/// A boat deck that rides the canal. Collision follows the same offset as the hull.
+public struct DeckMotion {
+    public var amplitude: CGFloat
+    public var period: CGFloat
+    public var phase: CGFloat
+    public var time: CGFloat
+    public var offsetY: CGFloat
+
+    public init(amplitude: CGFloat, period: CGFloat, phase: CGFloat, time: CGFloat = 0, offsetY: CGFloat = 0) {
+        self.amplitude = amplitude
+        self.period = period
+        self.phase = phase
+        self.time = time
+        self.offsetY = offsetY
+    }
+
+    /// Vertical offset at the current time. Zero amplitude stays still.
+    public func sample() -> CGFloat {
+        guard amplitude > 0, period > 0 else { return 0 }
+        return amplitude * sin(time * 2 * .pi / period + phase)
     }
 }
 
@@ -313,6 +349,8 @@ public final class SequenceChunk {
     public var forcesDownhillSlide = false
     /// Boat decks are thin solids. A miss falls past them into the water instead of hitting a wall.
     public var isSetPieceBoat = false
+    /// Vertical ride of a boat deck. Nil on a still deck and on every roof.
+    public var deckMotion: DeckMotion?
     /// The ordinary roof a city set piece leaves onto. Endless runs may stand a character here.
     public var isSetPieceExit = false
     /// Iconic city character on this ordinary roof. Nil outside endless encounters.
@@ -395,5 +433,22 @@ public final class SequenceChunk {
         for i in collectibles.indices where !collectibles[i].collected {
             collectibles[i].worldRect = collectibles[i].worldRect.offsetBy(dx: 0, dy: offsetY)
         }
+    }
+
+    /// Moves the boat deck and its hull. The canal stays where it was drawn.
+    func applyDeckOffset(_ offsetY: CGFloat) {
+        let dy = offsetY - (deckMotion?.offsetY ?? 0)
+        frame = baseFrame.offsetBy(dx: 0, dy: offsetY)
+        solidRects = baseSolidRects.map { $0.offsetBy(dx: 0, dy: offsetY) }
+        takeoffEdge.x = baseTakeoffEdge.x
+        takeoffEdge.y = baseTakeoffEdge.y + offsetY
+        guard dy != 0 else { return }
+        for node in rootNode.children where node.name == "setPieceBoat" || node.name == "setPieceBoatReflection" {
+            node.position.y += dy
+        }
+        for marker in edgeMarkerNodes {
+            marker.position.y += dy
+        }
+        edgeGlowNode?.position.y += dy
     }
 }

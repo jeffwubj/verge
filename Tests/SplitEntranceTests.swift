@@ -129,7 +129,9 @@ final class SplitEntranceTests: XCTestCase {
     func testGeneratedEntrancesAfterGap() throws {
         for speed: CGFloat in [260, 410] {
             var kinds = Set<SplitRoute.Kind>()
-            for seed in UInt64(1)...12 where kinds.count < 5 {
+            // Collapse exits now leave from a sunk lip, which shifts later roofs.
+            // Twelve seeds can miss one entrance kind; keep sampling until every kind appears.
+            for seed in UInt64(1)...24 where kinds.count < 5 {
             let world = SKNode(), foreground = SKNode()
             defer { withExtendedLifetime((world, foreground)) {} }
             let builder = LevelBuilder(worldLayer: world, foregroundLayer: foreground, theme: GameTheme.day.palette)

@@ -295,6 +295,13 @@ public final class PlayerController {
         max(GameConfig.initialVelocityX * 0.5, GameConfig.maxVelocityX * speedMultiplier)
     }
 
+    /// Keeps a grounded runner on a roof or deck that just moved vertically.
+    /// A jump has already left the floor, so this does not pull an airborne runner back down.
+    public func rideSupport(deltaY: CGFloat) {
+        guard !isDead, !isFlying, isOnFloor, deltaY != 0 else { return }
+        position.y += deltaY
+    }
+
     #if DEBUG
     /// Parks the runner in the air with almost no speed, for the canal death demo.
     public func debugHang(at point: CGPoint) {

@@ -152,11 +152,17 @@ final class TraversalProbeTests: XCTestCase {
                                         isNearTakeoffEdge: false)
             if jump {
                 XCTAssertTrue(events.contains(.jumped(isDouble: false, isPerfect: false)))
+                // Contact starts the sink. By the lip the roof has already dropped.
                 XCTAssertLessThan(roof.frame.maxY, roof.baseFrame.maxY)
                 jumped = true
             }
             _ = builder.update(dt: dt, playerPosition: CGPoint(x: player.position.x - dx, y: player.position.y),
-                               playerVelocityX: player.velocity.x, isPlayerDashing: false, cameraLeftX: 0, cameraRightX: 15_000)
+                               playerVelocityX: player.velocity.x, isPlayerDashing: false, cameraLeftX: 0, cameraRightX: 15_000,
+                               groundedFeetY: player.isOnFloor ? player.hitbox.minY : nil)
+            if player.isOnFloor,
+               let shift = builder.supportShift(playerX: player.position.x - dx, feetY: player.hitbox.minY) {
+                player.rideSupport(deltaY: shift)
+            }
             if player.isDead || player.doubleJumpCounter > 0 { break }
             if x > next.frame.minX && player.isOnFloor { break }
         }

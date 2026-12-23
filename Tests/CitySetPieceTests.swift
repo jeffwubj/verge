@@ -283,4 +283,163 @@ final class CitySetPieceTests: XCTestCase {
             }
         }
     }
+
+    func testMovingSupportsStayGentleEarlyAndGrowLater() {
+        var earlyRNG = SeededRNG(seed: 4)
+        var lateRNG = SeededRNG(seed: 4)
+        let earlySink = CitySetPiecePlanner.collapseSink(meters: 800, rng: &earlyRNG)
+        let lateSink = CitySetPiecePlanner.collapseSink(meters: 3_600, rng: &lateRNG)
+        XCTAssertTrue(CitySetPiecePlanner.collapseSinkRange(meters: 800).contains(earlySink))
+        XCTAssertTrue(CitySetPiecePlanner.collapseSinkRange(meters: 3_600).contains(lateSink))
+        XCTAssertLessThan(CitySetPiecePlanner.collapseSinkRange(meters: 800).upperBound,
+                          CitySetPiecePlanner.collapseSinkRange(meters: 3_600).lowerBound)
+        var holdRNG = SeededRNG(seed: 9)
+        var lateHoldRNG = SeededRNG(seed: 9)
+        XCTAssertGreaterThan(CitySetPiecePlanner.collapseHold(meters: 800, rng: &holdRNG),
+                             CitySetPiecePlanner.collapseHold(meters: 3_600, rng: &lateHoldRNG))
+        XCTAssertEqual(CitySetPiecePlanner.boatBobAmplitude(meters: 900), 0)
+        XCTAssertEqual(CitySetPiecePlanner.boatBobAmplitude(meters: 2_000), 3)
+        XCTAssertEqual(CitySetPiecePlanner.boatBobAmplitude(meters: 3_600), 5.5)
+    }
+
+    func testCollapseRoofWaitsForContactAndThenCarriesTheRunner() throws {
+        let builder = try collapseLevel()
+        let roof = try XCTUnwrap(builder.chunks.first { $0.collapseState != nil })
+        let startTop = roof.frame.maxY
+        // Passing overhead is not contact. The roof stays where it was built.
+        for _ in 0..<30 {
+            _ = builder.update(dt: 1 / 60, playerPosition: CGPoint(x: roof.frame.midX, y: startTop + 40),
+                               playerVelocityX: 280, isPlayerDashing: false,
+                               cameraLeftX: roof.frame.minX - 200, cameraRightX: roof.frame.maxX + 400)
+        }
+        XCTAssertEqual(roof.frame.maxY, startTop, accuracy: 0.01)
+        XCTAssertFalse(roof.collapseState?.triggered ?? true)
+
+        let standX = roof.frame.minX + 36
+        let runner = PlayerController(startPosition: CGPoint(
+            x: standX,
+            y: startTop + GameConfig.playerHeight / 2
+        ))
+        runner.reset(at: CGPoint(x: standX, y: startTop + GameConfig.playerHeight / 2))
+        var lowestGap: CGFloat = 0
+        for _ in 0..<48 {
+            step(runner, on: builder, input: PlayerInput())
+            lowestGap = max(lowestGap, abs(runner.hitbox.minY - roof.frame.maxY))
+            XCTAssertTrue(runner.isOnFloor, "the sinking roof dropped the runner at y=\(runner.position.y)")
+            XCTAssertFalse(runner.isDead)
+        }
+        XCTAssertTrue(roof.collapseState?.triggered ?? false)
+        XCTAssertLessThan(roof.frame.maxY, startTop - 1, "a contacted roof should sink")
+        XCTAssertLessThan(lowestGap, 1.2, "feet left the sinking roof by \(lowestGap)")
+        XCTAssertEqual(runner.hitbox.minY, roof.frame.maxY, accuracy: 1.0)
+    }
+
+    func testJumpingOffASinkingRoofIsNotPulledBackDown() throws {
+        let builder = try collapseLevel()
+        let roof = try XCTUnwrap(builder.chunks.first { $0.collapseState != nil })
+        let standX = roof.frame.minX + 36
+        let runner = PlayerController(startPosition: CGPoint(
+            x: standX,
+            y: roof.frame.maxY + GameConfig.playerHeight / 2
+        ))
+        runner.reset(at: CGPoint(x: standX, y: roof.frame.maxY + GameConfig.playerHeight / 2))
+        for _ in 0..<20 {
+            step(runner, on: builder, input: PlayerInput())
+        }
+        XCTAssertTrue(runner.isOnFloor)
+        let roofAtJump = roof.frame.maxY
+        step(runner, on: builder, input: PlayerInput(jumpHeld: true, jumpJustPressed: true))
+        XCTAssertFalse(runner.isOnFloor)
+        for _ in 0..<8 {
+            step(runner, on: builder, input: PlayerInput(jumpHeld: true))
+        }
+        XCTAssertGreaterThan(runner.hitbox.minY, roof.frame.maxY + 8)
+        XCTAssertGreaterThan(runner.hitbox.minY, roofAtJump)
+    }
+
+    func testLateBoatBobCarriesTheRunnerAndLeavesTheCanalStill() throws {
+        let previous = MotionEffectsPolicy.reduceMotionOverride
+        MotionEffectsPolicy.reduceMotionOverride = false
+        defer { MotionEffectsPolicy.reduceMotionOverride = previous }
+
+        var builder: LevelBuilder?
+        var boat: SequenceChunk?
+        for seed in UInt64(1)...10 {
+            let candidate = build(city: .shanghai, seed: seed, mode: .endless, untilX: 36_000)
+            if let found = candidate.chunks.first(where: { $0.isSetPieceBoat && $0.deckMotion != nil }) {
+                builder = candidate
+                boat = found
+                break
+            }
+        }
+        let level = try XCTUnwrap(builder)
+        let deck = try XCTUnwrap(boat)
+        let water = try XCTUnwrap(deck.waterRects.first)
+        let waterTop = water.maxY
+        let standX = deck.frame.minX + 28
+        let runner = PlayerController(startPosition: CGPoint(
+            x: standX,
+            y: deck.frame.maxY + GameConfig.playerHeight / 2
+        ))
+        runner.reset(at: CGPoint(x: standX, y: deck.frame.maxY + GameConfig.playerHeight / 2))
+        var sawMotion = false
+        let startTop = deck.frame.maxY
+        for _ in 0..<70 {
+            step(runner, on: level, input: PlayerInput())
+            guard runner.position.x < deck.frame.maxX - 8 else { break }
+            if abs(deck.frame.maxY - startTop) > 0.4 { sawMotion = true }
+            XCTAssertEqual(deck.waterRects.first?.maxY ?? -1, waterTop, accuracy: 0.01)
+            XCTAssertTrue(runner.isOnFloor)
+            XCTAssertEqual(runner.hitbox.minY, deck.frame.maxY, accuracy: 1.0)
+            XCTAssertFalse(level.hitsWater(runner.hitbox), "a rider on the bobbing deck touched the canal")
+            XCTAssertFalse(runner.isDead)
+        }
+        XCTAssertTrue(sawMotion, "a late boat should bob")
+        XCTAssertGreaterThan(deck.frame.maxY - (deck.deckMotion?.amplitude ?? 0), waterTop)
+    }
+
+    func testCollapseSinkVariesAcrossRoofsAndRepeatsForTheSameSeed() {
+        var sinks: Set<Int> = []
+        var signatures: [[String]] = []
+        for seed in [UInt64(3), 3, 11] {
+            let builder = build(city: .london, seed: seed, mode: .endless, untilX: 28_000)
+            var signature: [String] = []
+            for chunk in builder.chunks {
+                guard let collapse = chunk.collapseState else { continue }
+                let meters = max(0, Int((chunk.baseFrame.minX / 10).rounded()))
+                let band = CitySetPiecePlanner.collapseSinkRange(meters: meters)
+                XCTAssertTrue(band.contains(collapse.plannedSink), "sink \(collapse.plannedSink) outside \(band) at \(meters)m")
+                XCTAssertGreaterThan(collapse.plannedSink, 0)
+                sinks.insert(Int(collapse.plannedSink.rounded()))
+                signature.append("\(chunk.index):\(Int(collapse.plannedSink)):\(Int((collapse.contactDelay * 100).rounded()))")
+            }
+            signatures.append(signature)
+        }
+        XCTAssertEqual(signatures[0], signatures[1], "the same seed must sink the same roofs by the same amount")
+        XCTAssertGreaterThan(sinks.count, 1, "collapse roofs all sank by the same amount: \(sinks)")
+    }
+
+    private func collapseLevel() throws -> LevelBuilder {
+        for city in [GameCity.london, .newYork, .tokyo] {
+            for seed in UInt64(1)...8 {
+                let builder = build(city: city, seed: seed, mode: .endless, untilX: 22_000)
+                if builder.chunks.contains(where: { $0.collapseState != nil }) { return builder }
+            }
+        }
+        throw XCTSkip("no collapse roof in the sampled seeds")
+    }
+
+    /// Same order as a played frame: collide, move the supports, then carry a grounded rider.
+    private func step(_ runner: PlayerController, on builder: LevelBuilder, input: PlayerInput) {
+        runner.advance(dt: 1 / 60, input: input,
+                       solidRects: builder.solidRects(nearX: runner.position.x),
+                       isNearTakeoffEdge: false)
+        _ = builder.update(dt: 1 / 60, playerPosition: runner.position, playerVelocityX: runner.velocity.x,
+                           isPlayerDashing: false, cameraLeftX: runner.position.x - 240,
+                           cameraRightX: runner.position.x + 480,
+                           groundedFeetY: runner.isOnFloor ? runner.hitbox.minY : nil)
+        if runner.isOnFloor, let shift = builder.supportShift(playerX: runner.position.x, feetY: runner.hitbox.minY) {
+            runner.rideSupport(deltaY: shift)
+        }
+    }
 }

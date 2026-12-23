@@ -167,6 +167,39 @@ enum CitySetPiecePlanner {
         return meters >= closeSpacingMeters ? ordinaryRoofsBetweenLate : ordinaryRoofsBetween
     }
 
+    /// Sink band for one normal crossing. Early roofs stay shallow; later bands sit lower.
+    static func collapseSinkRange(meters: Int) -> ClosedRange<CGFloat> {
+        if meters < introductionEndMeters { return 6...11 }
+        if meters < closeSpacingMeters { return 12...20 }
+        return 20...32
+    }
+
+    /// One roof's sink, drawn inside the band for its distance. Same seed, same sink.
+    static func collapseSink(meters: Int, rng: inout SeededRNG) -> CGFloat {
+        let range = collapseSinkRange(meters: meters)
+        return rng.cgFloat(in: range).rounded()
+    }
+
+    /// Seconds a contacted roof holds before it sinks. The pause also varies, but a later
+    /// band never holds longer than the band before it.
+    static func collapseHold(meters: Int, rng: inout SeededRNG) -> TimeInterval {
+        if meters < introductionEndMeters { return rng.double(in: 0.14...0.20) }
+        if meters < closeSpacingMeters { return rng.double(in: 0.08...0.12) }
+        return rng.double(in: 0.03...0.06)
+    }
+
+    /// Boat deck bob. The first crossings stay still so the jump is the only read.
+    /// The builder holds the deck still when Reduce Motion is on.
+    static func boatBobAmplitude(meters: Int) -> CGFloat {
+        if meters < introductionEndMeters { return 0 }
+        if meters < closeSpacingMeters { return 3 }
+        return 5.5
+    }
+
+    static func boatBobPeriod(meters: Int) -> CGFloat {
+        meters < closeSpacingMeters ? 1.7 : 1.25
+    }
+
     /// Conservative single-jump reach at the speed the chunk is generated with.
     /// Matches the builder's gap rule so a set piece is not judged more finely at high speed.
     static func safeReach(speed: CGFloat, rise: CGFloat) -> CGFloat {
@@ -303,9 +336,13 @@ enum CitySetPiecePlanner {
         guard boatTop >= 48 else { return nil }
         let toApproach = gap(speed: speed, rise: 0, rng: &rng)
         let toBoat = boatGapGuess
-        let toExit = gap(speed: speed, rise: tile, rng: &rng)
+        // A bobbing deck can be at its lowest when the runner leaves, so the exit jump
+        // is planned for that extra rise. A still deck keeps the ordinary one-tile climb.
+        let bob = boatBobAmplitude(meters: max(0, Int((entrance.maxX / 10).rounded())))
+        let exitRise = tile + bob
+        let toExit = gap(speed: speed, rise: exitRise, rng: &rng)
         guard toBoat <= safeReach(speed: speed, rise: -tile) + 0.5,
-              toExit <= safeReach(speed: speed, rise: tile) + 0.5 else { return nil }
+              toExit <= safeReach(speed: speed, rise: exitRise) + 0.5 else { return nil }
         let approachOrigin = entrance.maxX + toApproach
         let boatOrigin = approachOrigin + approachWidth + toBoat
         let exitOrigin = boatOrigin + boatWidth + toExit
@@ -606,6 +643,7 @@ enum CitySetPieceVisuals {
         reflection.yScale = -0.5
         reflection.alpha = 0.28
         reflection.zPosition = 3.4
+        reflection.name = "setPieceBoatReflection"
         root.addChild(reflection)
         if !MotionEffectsPolicy.prefersReducedMotion {
             let bob = SKAction.repeatForever(SKAction.sequence([

@@ -11,6 +11,7 @@ struct ChaseBossSceneState {
     var runnerX: CGFloat
     var runnerSpeed: CGFloat
     var runnerFeetY: CGFloat
+    var runnerHeight: CGFloat = GameConfig.playerHeight
     var runnerAlive: Bool
     var exclusion: ChaseBossExclusion?
 }
@@ -65,7 +66,7 @@ final class ChaseBossSystem {
         let frame = ChaseBossFrame(
             dt: state.dt, isEndless: state.isEndless, distanceMeters: state.distanceMeters,
             runnerX: state.runnerX, runnerSpeed: state.runnerSpeed, runnerFeetY: state.runnerFeetY,
-            runnerAlive: state.runnerAlive, exclusion: state.exclusion,
+            runnerHeight: state.runnerHeight, runnerAlive: state.runnerAlive, exclusion: state.exclusion,
             terrain: ChaseBossTerrain.from(chunks: levelBuilder.chunks)
         )
         let events = chase.update(frame)

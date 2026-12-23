@@ -14,9 +14,6 @@ import UIKit
 /// (`cleanUpAtLaunch`). Copies the player saved to Photos are never touched.
 @MainActor
 public final class HighlightDirector {
-    /// Seconds of the result card kept at the end of the recording.
-    public static let resultCardTail: TimeInterval = 1.2
-
     private let hud: HUDState
     private let recorder = HighlightRecorder()
     private var events: [HighlightEvent] = []
@@ -106,21 +103,14 @@ public final class HighlightDirector {
         events.append(HighlightEvent(time: time, kind: .died(cause: cause)))
     }
 
-    /// The result card is about to appear. Records `resultCardTail` more seconds, then stops,
-    /// selects and exports the clip.
+    /// The result card is about to appear. Stop on the death scene: the card is not part of the clip.
     public func resultCardWillAppear() {
         guard isRecordingRun else { return }
         resultCardTime = now
-        // The card is SwiftUI, so the last seconds of the clip draw it over the frozen scene.
-        recorder.capturesResultCard = true
         hud.highlightCard = .preparing
-        let gen = generation
         stopTask?.cancel()
-        stopTask = Task { [weak self] in
-            try? await Task.sleep(nanoseconds: UInt64(Self.resultCardTail * 1_000_000_000))
-            guard !Task.isCancelled, let self, gen == self.generation else { return }
-            self.finishRecording(generation: gen)
-        }
+        stopTask = nil
+        finishRecording(generation: generation)
     }
 
     /// Returning to the menu: stop everything and delete the run's files.

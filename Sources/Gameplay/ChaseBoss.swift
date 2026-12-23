@@ -28,7 +28,11 @@ enum ChaseBossTuning {
     static let escapeSeconds: TimeInterval = 2.5
     /// Once giving up, the boss leaves when he is this far behind.
     static let giveUpGap: CGFloat = 300
-    /// The runner is caught when the gap closes to this.
+    /// The runner is caught only when the bodies touch. A boss who jumps past without
+    /// touching has not caught anyone. Half-width follows the drawn suit, not the empty sprite margin.
+    static let bodyHalfWidth: CGFloat = 24
+    static let bodyHeight: CGFloat = 128
+    /// Still used for jump takeoff and spawn, not for the catch itself.
     static let catchGap: CGFloat = 18
     /// Where the boss lands when the chase starts: just behind the visible left edge.
     static let spawnBehind: CGFloat = 150
@@ -121,6 +125,8 @@ struct ChaseBossFrame {
     var runnerX: CGFloat
     var runnerSpeed: CGFloat
     var runnerFeetY: CGFloat
+    /// Standing height unless the runner is sliding. Defaults keep older call sites valid.
+    var runnerHeight: CGFloat = GameConfig.playerHeight
     var runnerAlive: Bool
     var exclusion: ChaseBossExclusion?
     var terrain: ChaseBossTerrain
@@ -193,6 +199,27 @@ final class ChaseBoss {
 
     /// Distance from the boss centre to the runner.
     func gap(runnerX: CGFloat) -> CGFloat { runnerX - boss.x }
+
+    /// True only when the boss body overlaps the runner. Being ahead, or jumping past, is not a catch.
+    static func bodiesTouch(
+        bossX: CGFloat, bossFeetY: CGFloat,
+        runnerX: CGFloat, runnerFeetY: CGFloat, runnerHeight: CGFloat
+    ) -> Bool {
+        let bossLeft = bossX - ChaseBossTuning.bodyHalfWidth
+        let bossRight = bossX + ChaseBossTuning.bodyHalfWidth
+        let runnerLeft = runnerX - GameConfig.playerWidth / 2
+        let runnerRight = runnerX + GameConfig.playerWidth / 2
+        let horizontal = bossLeft < runnerRight && bossRight > runnerLeft
+        let vertical = bossFeetY < runnerFeetY + runnerHeight && bossFeetY + ChaseBossTuning.bodyHeight > runnerFeetY
+        return horizontal && vertical
+    }
+
+    func touchesRunner(_ frame: ChaseBossFrame) -> Bool {
+        Self.bodiesTouch(
+            bossX: boss.x, bossFeetY: boss.y,
+            runnerX: frame.runnerX, runnerFeetY: frame.runnerFeetY, runnerHeight: frame.runnerHeight
+        )
+    }
 
     /// Average runner speed over the last `window` seconds. Nil until the window is full.
     func averageSpeed(window: TimeInterval) -> CGFloat? {
@@ -315,7 +342,7 @@ final class ChaseBoss {
                     phase = .givingUp
                     escapeTimer = 0
                     events.append(.gaveUp)
-                } else if gap(runnerX: frame.runnerX) <= ChaseBossTuning.catchGap, boss.grounded || abs(boss.y - frame.runnerFeetY) < 40 {
+                } else if touchesRunner(frame) {
                     phase = .caught
                     boss.vx = 0
                     events.append(.caught)

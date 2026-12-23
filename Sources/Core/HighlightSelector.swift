@@ -231,7 +231,8 @@ public enum HighlightSelector {
 
         if let death {
             // The highlight has to show how the run ended. A stronger combo earlier in the
-            // run is not a substitute for the death the player just watched.
+            // run is not a substitute for the death the player just watched. The recording
+            // stops before the result card, so the clip ends on the death scene.
             return deathEndingWindow(death: death, cardTime: cardTime ?? death, items: items, combos: combos,
                                      rangeStart: rangeStart, rangeEnd: rangeEnd, config: config)
         }
@@ -575,8 +576,8 @@ public enum HighlightSelector {
         return HighlightSelection(start: s, end: e, endsOnDeath: false, score: score(window: s, e, items: items, config: config))
     }
 
-    /// Window ending at the end of the recording (result card visible), extended so the
-    /// combo that led into the death is shown whole.
+    /// Window ending at the end of the recording (the death, before the result card),
+    /// extended so the combo that led into the death is shown whole.
     private static func deathEndingWindow(
         death: TimeInterval,
         cardTime: TimeInterval,

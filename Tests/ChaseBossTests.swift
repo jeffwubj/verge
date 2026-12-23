@@ -284,13 +284,34 @@ final class ChaseBossTests: XCTestCase {
         XCTAssertTrue(gaveUp, "holding the speed left after a swipe should shake the boss")
     }
 
+    func testBossAheadOfTheRunnerIsNotACatch() {
+        // Jumping past the runner used to count, because any gap under 18 did, including a negative one.
+        XCTAssertFalse(ChaseBoss.bodiesTouch(
+            bossX: 140, bossFeetY: 200,
+            runnerX: 100, runnerFeetY: 200, runnerHeight: GameConfig.playerHeight
+        ))
+        // Standing just behind, the bodies overlap and that is a catch.
+        XCTAssertTrue(ChaseBoss.bodiesTouch(
+            bossX: 84, bossFeetY: 200,
+            runnerX: 100, runnerFeetY: 200, runnerHeight: GameConfig.playerHeight
+        ))
+        // A jump that clears the runner's head does not touch.
+        XCTAssertFalse(ChaseBoss.bodiesTouch(
+            bossX: 100, bossFeetY: 200 + GameConfig.playerHeight + 4,
+            runnerX: 100, runnerFeetY: 200, runnerHeight: GameConfig.playerHeight
+        ))
+    }
+
     func testSustainedSlownessLetsTheBossCatchTheRunner() {
         let terrain = flatTerrain()
         let (chase, x) = startedChase(terrain: terrain)
         let result = run(chase, seconds: 15, startX: x, speed: { _ in 300 }, terrain: terrain, startMeters: 1200)
         XCTAssertTrue(result.events.contains(.caught))
         XCTAssertEqual(chase.phase, .caught)
-        XCTAssertLessThanOrEqual(chase.gap(runnerX: result.runnerX), ChaseBossTuning.catchGap)
+        XCTAssertTrue(chase.touchesRunner(ChaseBossFrame(
+            dt: dt, isEndless: true, distanceMeters: 1200, runnerX: result.runnerX, runnerSpeed: 0,
+            runnerFeetY: 200, runnerAlive: true, exclusion: nil, terrain: terrain
+        )))
 
         // The catch ends the run with the new death reason and its epitaph.
         let runner = PlayerController(startPosition: CGPoint(x: 100, y: 209))

@@ -1696,7 +1696,8 @@ public final class GameScene: SKScene {
             ChaseBossSceneState(
                 dt: dt, isEndless: !hud.runMode.isDaily, distanceMeters: controller.distanceMeters,
                 runnerX: controller.position.x, runnerSpeed: controller.isDead ? 0 : controller.velocity.x,
-                runnerFeetY: controller.hitbox.minY, runnerAlive: !controller.isDead, exclusion: exclusion
+                runnerFeetY: controller.hitbox.minY, runnerHeight: controller.hitbox.height,
+                runnerAlive: !controller.isDead, exclusion: exclusion
             ),
             levelBuilder: levelBuilder, worldLayer: worldLayer, cameraLeft: cameraLeft,
             cameraY: currentCameraY, viewHeight: viewportSize.height * currentZoom
@@ -2701,6 +2702,8 @@ public final class GameScene: SKScene {
         if isNew {
             hud.triggerCallout(L10n.milestoneNewRecord, kind: .newRecord)
         }
+        // Stop the recording on the death itself. The result card is not part of the clip.
+        highlights.resultCardWillAppear()
         hud.phase = .gameOver
         telemetryDeathDate = Date()
         let recentPattern = levelBuilder.chunks.last(where: { $0.frame.minX <= controller.position.x }).map { String($0.type.rawValue) }
@@ -2712,12 +2715,10 @@ public final class GameScene: SKScene {
         )
         telemetryRunID = snapshot.id
         _ = telemetry.record(snapshot)
-        // Keep recording through the card's spring entrance so the clip can end on the result.
         // The replay on the card carries the run's own sound, so the live music steps aside.
         if hud.highlightCard == .preparing {
             audio.pauseMusic()
         }
-        highlights.resultCardWillAppear()
     }
 
     private func updateBeatAndMissionToasts(dt: TimeInterval) {

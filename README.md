@@ -1,10 +1,10 @@
 # 准点下班：逃离 / OFF THE CLOCK: ESCAPE (Verge)
 
-[玩法扩展与开发计划](GAMEPLAY_VARIETY.md) · [上一轮关卡设计](GAMEPLAY_PLAN.md)
+[玩法扩展与开发计划](GAMEPLAY_VARIETY.md) · [上一轮关卡设计](GAMEPLAY_PLAN.md) · [交接文档](HANDOFF.md)
 
-> **今天坚决不加班。** 推开会议室大门，踩着办公室杂物，甩开丢笔记本的暴怒老板——哪怕跑丢公文包、跑掉皮鞋、脱到只剩白背心，也要准点逃离这栋写字楼！
+> **今天坚决不加班。** 晚上 9:55，推开办公室大门，甩开丢笔记本的暴怒老板，穿过九座城市的屋顶。跑丢公文包、跑掉皮鞋、脱到只剩白背心，也要准点逃离。
 
-一款基于 **Swift + SpriteKit + SwiftUI** 的 iOS 17+ 横屏单手像素风跑酷游戏（仓库名 `Verge`，Bundle ID `net.hyperpurity.offtheclock`）。
+一款基于 **Swift + SpriteKit + SwiftUI** 的 iOS 17+ 横屏单手像素风无尽跑酷游戏（仓库名 `Verge`，Bundle ID `net.hyperpurity.offtheclock`）。当前版本 0.0.4（build 38），在 TestFlight 内测，尚未提交 App Store 正式审核。单机运行，无账号、无服务器、不采集玩家数据。
 
 桌面名称跟随系统语言，并保持短名以免主屏幕截断：简体中文「准点下班」、日本語「定時退社」、한국어「정시 퇴근」、English「Off The Clock」、Français「Fin de service」、Español「Fin de jornada」。游戏内标题带上逃离：准点下班：逃离、定時退社：脱出、정시 퇴근: 탈출、OFF THE CLOCK: ESCAPE、FIN DE SERVICE : ÉVASION、FIN DE JORNADA: ESCAPE。其他语言显示英文名。繁体中文设备使用简体中文文案。App Store 主名称是 Off The Clock: Escape。
 
@@ -12,9 +12,7 @@
 
 ## 游戏背景 / Story
 
-晚上 **9:55**，写字楼依然灯火通明。
-
-主角是一位穿着**卡其色风衣、西装皮鞋、拎着棕色公文包**的中年上班族。他终于忍无可忍，一脚推开办公室大门开始逃亡！背后是咆哮着疯狂甩出笔记本电脑的**巨型暴怒老板**，天上悬着嗡嗡作响的**巨型吊扇**，前方随时会有**办公桌、台式电脑、白板、转椅、文件柜、饮水机、低垂荧光灯管**，甚至从天而降的**「驳回」巨型印章**和**发光笔记本电脑**。
+主角是一位穿着**卡其风衣、西装皮鞋、拎着棕色公文包**的中年上班族。他终于忍无可忍，一脚推开办公室大门开始逃亡。背后是咆哮着疯狂甩出笔记本电脑的**巨型暴怒老板**，前方是办公桌、电脑、转椅、低垂荧光灯管，以及从天而降的「驳回」巨型印章。跑出写字楼后，路线穿过城市的街区、天桥、电车和江边。
 
 跑得越远，他越狼狈——也越自由：
 
@@ -28,25 +26,71 @@
 
 ---
 
-## 核心特色 / Features
+## 操作 / Controls
 
-- **纯单手手势操作（无底部按钮）**：
-  - **轻触 / 长按**：跳跃（空中再点二段跳，按住越久跳越高）；落下后 90ms 判定窗口保证滑动不会误触发起跳。
-  - **下滑**：地面滑铲（穿行低垂荧光灯管），空中速降；手指保持在起点下方可延长滑铲。
-  - **右滑**：蓄力 ≥ **50%** 时发动**冲刺**（无敌撞碎办公障碍物，**冲刺期间不会跌落**，且空中结束冲刺会保留一段跳跃/土狼时间）。
-- **新手与实时提示**：开局下滑手势动画提示、第一根低垂灯管前智能提示、顶部**实时蓄力环 + `XX%` 百分比 + 50% 阈值进度条**、满半格后 **`XX% · 右滑冲刺`** 动画提示。
-- **7 套「打工人时刻表」主题**（支持标题页与局内实时切换）：
-  `阴天早八 (MORNING)` · `晚六点下班 (6:00 PM)` · `深夜通宵 (OVERTIME)` · `台风通勤 (TYPHOON)` · `带薪休假 (PTO DAY)` · `DDL 警报 (DEADLINE)` · `凌晨三点 (3:00 AM)`
-- **职场成长与收藏**：等级职称（`实习生` → `专员` → `主管` → `经理` → `摸鱼宗师`）、每日挑战与无尽模式、5 套办公室主题冲刺尾迹皮肤（`下班残影`、`PPT 幻彩`、`Excel 荧光线`、`咖啡热气`、`消息电弧`）、距离/分数里程碑横幅、黑色幽默职场墓志铭。
-- **100% 原创自包含美术资源**：全部 **140 张像素图**由 `scripts/generate_art.py` 确定性生成并随仓库存放在 `Assets/images/` 中，无任何第三方专有图片依赖；App 图标由 `scripts/generate_icon.swift` 生成。
+纯手势，无屏幕按钮：
+
+- **轻触 / 长按**：跳跃。按住越久跳得越高，空中再点二段跳。落地后约 90ms 的判定窗口避免滑动被误认为起跳。
+- **下滑**：地面滑铲（钻过低垂荧光灯管），空中速降。手指停在起点下方可延长滑铲。
+- **右滑**：蓄力 ≥ **50%** 时冲刺，无敌并撞碎普通障碍，冲刺期间不会坠落。
+
+开局有手势动画教学，顶部 HUD 显示蓄力环和百分比。模拟器 / iPad 键盘：`Space / W / ↑` 跳跃，`S / ↓` 滑铲 / 速降，`Shift / D / →` 冲刺，`T` 切换天气，`P / Esc` 暂停，`R` 重开。
+
+---
+
+## 玩法 / Gameplay
+
+### 模式
+
+- **无尽**：完整玩法。失误后，尚未生成的路段会放缓节奏。
+- **每日**：按日期生成地图，记录当日最佳。保留旧版规则：没有下方的无尽专属互动，也不按个人失误调整难度。
+
+### 九座城市
+
+每座城市有自己的地形节奏、4 个约 400m 的街区，以及一个限时能力道具（只在无尽模式出现）。
+
+| 城市 | 节奏 | 街区 | 能力道具 |
+|---|---|---|---|
+| 纽约 | 高空广告牌 | 格林威治红砖 · 布鲁克林大桥 · 时代广场 · 曼哈顿尖塔 | 变大，撞碎普通低障 |
+| 洛杉矶 | 快节奏吊车 | 好莱坞影棚 · 405 高速公路 · 日落大道 · 圣莫尼卡海岸 | 慢动作 |
+| 旧金山 | 高差大长坡 | 彩绘女士街 · 鲍威尔街缆车线 · 金门大桥 · 旧金山湾 | 弹簧鞋，落地弹起 |
+| 东京 | 霓虹电车 | 涩谷十字路口 · 首都高速 · 山手线高架 · 东京塔 | 缩小，钻过所有横梁 |
+| 伦敦 | 绵密缓落 | 维多利亚砖巷 · 牛津街 · 伦敦地铁高架 · 大本钟 | 雨伞滑翔 |
+| 巴塞罗那 | 短屋顶节奏 | 哥特老城区 · 对角线大道 · 马赛克步道 · 地中海滨 | 三段跳 |
+| 北京 | 经典早高峰 | 北京胡同 · 北京二环路 · 国贸 CBD · 长安街 | 公文包挡住一次绊倒或撞墙 |
+| 上海 | 高密连廊 | 石库门里弄 · 延安高架 · 陆家嘴霓虹 · 外滩 | 磁铁，吸附附近工资 |
+| 曼谷 | 密集横梁 | 素坤逸路 · BTS 轻轨高架 · 霓虹夜市 · 湄南河畔 | 加速，起跳弧线不变 |
+
+内测期间 9 座城市全部开放。代码里已预留等级门槛和内购商品 ID，但未启用，也没有接入 StoreKit。
+
+### 五种天气
+
+晴天（能量恢复 +25%）· 白天（基准）· 晚上（更快，卡点有节奏加成）· 雨（重力略低，有阵风，工资 ×1.15）· 雪（下落更慢，工资 ×1.20）。每座城市有默认推荐天气。
+
+### 无尽模式的互动
+
+主路只用跳跃和滑铲就能走完。奖励路线可以放弃，错过不罚：
+
+- 上下分层路线：跳上金边上层拿工资，或留在下层按原节奏通过。
+- 驳回章：落下前有警示灯和折线预告；抬起后湿墨区可滑过回能。
+- 鸽群引路、遮阳棚借力弹跳、吊车滑轨蓄能、玻璃天窗、可冲破的隔断。
+- 冲刺撞碎障碍部分返能；抓准时机右滑，把老板丢来的东西打回去。
+- 追逐老板、办公室会议、末班车，以及三段两步式职场小剧情：找回文件、代打卡、赶末班车。
+- 塌楼靠近时下沉，三种塌法各有不同的支撑时间。
+
+### 局外成长与分享
+
+- 等级职称：`实习生` → `专员` → `主管` → `经理` → `摸鱼宗师`。任务系统记录卡点边缘起跳、滑过灯管、冲刺撞飞办公桌、累计距离等目标。
+- 5 种冲刺尾迹：`下班残影`、`PPT 幻彩`、`Excel 荧光线`、`咖啡热气`、`消息电弧`。
+- 死亡后结算是一张「工资条」，显示逃离距离和本局工资，可分享到 X 或其他 App。每局自动录一段高光短片，可回放、保存到相册。录制失败不影响游戏。
 
 ---
 
 ## 资源与授权说明 / Assets
 
-- `Assets/images/`：全部 **140 张原创 Verge 像素图**，直接打入 Debug、Release、CI 与 TestFlight 包中。
-- `Sources/Assets.xcassets/AppIcon.appiconset/AppIcon-1024.png`：原创 64×64 像素风 App 图标（晚霞、9:55 加班钟楼、绿灯 EXIT 与跳出的风衣上班族）。
-- 音频：`BundleAssets/sound/` 与 `BundleAssets/music/` 仅作可选本地扩展（已 gitignore）；缺失时自动使用内置 `SynthAudioEngine` 合成音效与背景音乐。
+- `Assets/images/`：原创像素图（根目录 147 张，加上九座城市的 `city/<city>/` 素材共 296 张）。由 `scripts/generate_art.py`、`scripts/generate_powerups.py` 和 `scripts/generate_city_*.py` 确定性生成，随仓库提交并打入安装包。
+- `Sources/Assets.xcassets/AppIcon.appiconset/AppIcon-1024.png`：原创像素风 App 图标，由 `scripts/generate_icon.swift` 生成。
+- 音频：克隆仓库后，音效和配乐由内置 `SynthAudioEngine` 合成。`BundleAssets/` 是本地忽略目录；放入音频文件可替换合成音，但该目录不提交。
 
 ---
 
@@ -55,19 +99,16 @@
 ```text
 verge/
 ├── project.yml                  # XcodeGen 工程定义 (iOS 17+, 横屏)
-├── Assets/images/               # 140 张原创像素图（角色5阶段/办公障碍/老板/吊扇/钟楼/建筑）
-├── scripts/
-│   ├── generate_art.py          # 确定性像素美术生成器（含双骨骼 IK 跑步动画）
-│   ├── generate_icon.swift      # 1024x1024 像素风 App 图标生成器
-│   ├── check_assets.sh          # 资源清单、尺寸校验与媒体守卫
-│   └── verify_build.sh          # 模拟器构建与截屏辅助脚本
+├── Assets/images/               # 原创像素图，含 city/<city>/ 城市素材
+├── scripts/                     # 美术/图标生成、资源审计、模拟器构建与截屏
 ├── Sources/
-│   ├── Core/                    # 配置、状态、L10n 双语、主题、任务、里程碑、手势识别、资源加载、音频
-│   ├── Gameplay/                # PlayerController, PlayerNode, LevelBuilder, PropNodes, SequenceTypes
-│   ├── Atmosphere/              # ParallaxBackground, WeatherEffects (飘散白纸屑等)
-│   ├── UI/                      # MenuOverlayView, GameHUDView, GameOverView, GestureCueView, CelebrationViews
-│   └── Game/                    # VergeApp, GameContainerView, GameScene
-└── Tests/                       # 单元测试（44 个用例）
+│   ├── Core/                    # 配置、状态、L10n、天气、城市与街区、任务、里程碑、手势、资源、音频、高光录制
+│   ├── Gameplay/                # 角色物理、关卡生成、节奏导演、分层路线、城市事件、老板、能力道具
+│   ├── Atmosphere/              # 视差背景与天气粒子
+│   ├── UI/                      # 主菜单、HUD、工资条结算、手势提示
+│   └── Game/                    # App 入口、GameScene、镜头、高光导演
+├── Tests/                       # 单元与回放测试（469 个用例）
+└── .github/workflows/ci.yml     # 推送到 main 或提 PR 时跑模拟器测试
 ```
 
 ---
@@ -77,14 +118,10 @@ verge/
 环境要求：Xcode 17+、[XcodeGen](https://github.com/yonaskolb/XcodeGen)，以及 Python 3 + Pillow（仅重新生成图片时需要）。
 
 ```bash
-# 可选：重新生成原创像素图与 App 图标
-python3 scripts/generate_art.py --out Assets/images
-swift scripts/generate_icon.swift
-
 # 校验资源与媒体守卫
 scripts/check_assets.sh --guard
 
-# 生成 Xcode 工程并运行单元测试
+# 生成 Xcode 工程并运行测试
 xcodegen generate
 xcodebuild -project Verge.xcodeproj \
   -scheme Verge \
@@ -93,8 +130,7 @@ xcodebuild -project Verge.xcodeproj \
   -derivedDataPath DerivedData \
   CODE_SIGNING_ALLOWED=NO \
   test
+
+# 构建、安装、启动并截屏到 /tmp/verge-verify/
+scripts/verify_build.sh --shots 4
 ```
-
-### 键盘操作（模拟器 / iPad）
-
-`Space / W / ↑` 跳跃 · `S / ↓` 滑铲 / 速降 · `Shift / D / →` 冲刺 · `T` 切换主题 · `P / Esc` 暂停 · `R` 重开

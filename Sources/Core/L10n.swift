@@ -1060,6 +1060,42 @@ public enum L10n {
         pick(zh: "护盾挡下！", ja: "シールド発動！", ko: "보호막 방어!", en: "SHIELD SAVED!", fr: "BOUCLIER !", es: "¡ESCUDO!")
     }
 
+    // MARK: - City Abilities
+
+    /// Short name shown on the HUD pill while the ability runs.
+    public static func abilityName(_ ability: RunAbility) -> String {
+        switch ability {
+        case .grow: return pick(zh: "巨人", ja: "巨大化", ko: "거인", en: "GIANT", fr: "GÉANT", es: "GIGANTE")
+        case .shrink: return pick(zh: "缩小", ja: "ミニ化", ko: "축소", en: "TINY", fr: "MINI", es: "MINI")
+        case .slowMotion: return pick(zh: "慢动作", ja: "スロー", ko: "슬로모션", en: "SLOW-MO", fr: "RALENTI", es: "CÁMARA LENTA")
+        case .springShoes: return pick(zh: "弹簧鞋", ja: "バネ靴", ko: "스프링 신발", en: "SPRINGS", fr: "RESSORTS", es: "MUELLES")
+        case .umbrellaGlide: return pick(zh: "雨伞滑翔", ja: "傘グライド", ko: "우산 활공", en: "GLIDE", fr: "PLANÉ", es: "PLANEO")
+        case .tripleJump: return pick(zh: "三连跳", ja: "三段ジャンプ", ko: "3단 점프", en: "TRIPLE JUMP", fr: "TRIPLE SAUT", es: "TRIPLE SALTO")
+        case .briefcaseGuard: return pick(zh: "公文包", ja: "カバン防御", ko: "서류가방", en: "BRIEFCASE", fr: "MALLETTE", es: "MALETÍN")
+        case .magnet: return pick(zh: "吸金", ja: "マグネット", ko: "자석", en: "MAGNET", fr: "AIMANT", es: "IMÁN")
+        case .rush: return pick(zh: "冲刺", ja: "ラッシュ", ko: "질주", en: "RUSH", fr: "RUSH", es: "RUSH")
+        }
+    }
+
+    /// Pickup callout: the name plus the change the player should feel.
+    public static func abilityCallout(_ ability: RunAbility) -> String {
+        switch ability {
+        case .grow: return pick(zh: "巨人！撞碎矮障碍", ja: "巨大化！低い障害を粉砕", ko: "거인! 낮은 장애물 파괴", en: "GIANT! SMASH LOW OBSTACLES", fr: "GÉANT ! BRISE LES OBSTACLES", es: "¡GIGANTE! ROMPE OBSTÁCULOS")
+        case .shrink: return pick(zh: "缩小！钻过横梁", ja: "ミニ化！梁の下をくぐれ", ko: "축소! 빔 아래로 통과", en: "TINY! WALK UNDER BEAMS", fr: "MINI ! PASSE SOUS LES POUTRES", es: "¡MINI! PASA BAJO LAS VIGAS")
+        case .slowMotion: return pick(zh: "慢动作！", ja: "スローモーション！", ko: "슬로모션!", en: "SLOW MOTION!", fr: "RALENTI !", es: "¡CÁMARA LENTA!")
+        case .springShoes: return pick(zh: "弹簧鞋！落地就弹", ja: "バネ靴！着地で跳ねる", ko: "스프링 신발! 착지하면 튕김", en: "SPRING SHOES! BOUNCE ON LANDING", fr: "RESSORTS ! REBOND À L'ATTERRISSAGE", es: "¡MUELLES! REBOTA AL ATERRIZAR")
+        case .umbrellaGlide: return pick(zh: "雨伞！下落变慢", ja: "傘！ゆっくり落下", ko: "우산! 천천히 낙하", en: "UMBRELLA! SLOW FALL", fr: "PARAPLUIE ! CHUTE LENTE", es: "¡PARAGUAS! CAÍDA LENTA")
+        case .tripleJump: return pick(zh: "三连跳！空中再跳两次", ja: "三段ジャンプ！空中で2回", ko: "3단 점프! 공중 2회", en: "TRIPLE JUMP! TWO AIR JUMPS", fr: "TRIPLE SAUT ! DEUX SAUTS EN L'AIR", es: "¡TRIPLE SALTO! DOS SALTOS EN EL AIRE")
+        case .briefcaseGuard: return pick(zh: "公文包！挡下一次撞击", ja: "カバン！一撃を防ぐ", ko: "서류가방! 한 번 방어", en: "BRIEFCASE! BLOCKS ONE HIT", fr: "MALLETTE ! BLOQUE UN COUP", es: "¡MALETÍN! BLOQUEA UN GOLPE")
+        case .magnet: return pick(zh: "吸金！美元飞过来", ja: "マグネット！ドルが飛んでくる", ko: "자석! 달러가 날아옴", en: "MAGNET! DOLLARS FLY IN", fr: "AIMANT ! LES DOLLARS ARRIVENT", es: "¡IMÁN! LOS DÓLARES VIENEN")
+        case .rush: return pick(zh: "冲刺！全速前进", ja: "ラッシュ！一気に加速", ko: "질주! 전력 질주", en: "RUSH! FULL SPEED", fr: "RUSH ! PLEINE VITESSE", es: "¡RUSH! A TODA VELOCIDAD")
+        }
+    }
+
+    public static var abilityGuardSaved: String {
+        pick(zh: "公文包挡下！", ja: "カバンが守った！", ko: "서류가방 방어!", en: "BRIEFCASE SAVED!", fr: "MALLETTE !", es: "¡MALETÍN!")
+    }
+
     public static var windTailwindLabel: String {
         pick(zh: "顺风加速", ja: "追い風", ko: "순풍", en: "TAILWIND", fr: "VENT ARRIÈRE", es: "VIENTO A FAVOR")
     }

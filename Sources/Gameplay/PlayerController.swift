@@ -199,6 +199,35 @@ public final class PlayerController {
     public private(set) var shedInvulnTimer: TimeInterval = 0
     /// Run-wide city/theme modifiers. Defaults to identity (`1.0` scales, all flags `false`).
     public var modifiers: RunModifiers = RunModifiers(city: .beijing, theme: .day)
+    /// City ability currently in effect. The scene sets it on pickup and clears it when the timer ends.
+    public private(set) var activeAbility: RunAbility?
+    /// Briefcase guard: blocks the next stumble or wall hit.
+    public private(set) var abilityGuardCharges: Int = 0
+    /// Set when the briefcase, not the theme shield, blocked the last hit. The scene reads it for the callout.
+    public private(set) var lastGuardWasAbility = false
+    /// True while the runner's hitbox is shrunk below standing height.
+    public var isShrunk: Bool { activeAbility?.hitboxScale ?? 1 < 1 }
+    /// Sprite scale for the active ability. Grow changes only the look, not the hitbox.
+    public var abilityVisualScale: CGFloat { activeAbility?.visualScale ?? 1 }
+    private var rushScale: CGFloat { activeAbility?.rushScale ?? 1 }
+    /// Standing height for the current ability. Sliding still drops to `slideHeight`.
+    private var standingHeight: CGFloat { GameConfig.playerHeight * (activeAbility?.hitboxScale ?? 1) }
+
+    /// Starts or ends an ability. Feet stay planted when the hitbox height changes.
+    public func setAbility(_ ability: RunAbility?) {
+        let feet = hitbox.minY
+        let wasShrunk = isShrunk
+        activeAbility = ability
+        abilityGuardCharges = ability?.blocksOneHit == true ? 1 : 0
+        guard !isSliding else { return }
+        size.height = standingHeight
+        if isOnFloor || wasShrunk != isShrunk {
+            position.y = feet + size.height * 0.5
+        }
+        if ability?.airJumps ?? 1 > airJumpsRemaining, !isOnFloor {
+            airJumpsRemaining = ability?.airJumps ?? airJumpsRemaining
+        }
+    }
     /// Optional typhoon wind horizontal speed bias applied by `GameScene`, clamped to `-0.18...0.18`.
     public var windSpeedBias: CGFloat = 0 {
         didSet {
@@ -288,11 +317,17 @@ public final class PlayerController {
 
     private var speedMultiplier: CGFloat {
         let clampedWind = min(max(windSpeedBias, -0.18), 0.18)
-        return max(0.25, CGFloat(modifiers.speedScale) * (1.0 + clampedWind))
+        return max(0.25, CGFloat(modifiers.speedScale) * (1.0 + clampedWind) * rushScale)
     }
 
     private var effectiveMaxVelocityX: CGFloat {
         max(GameConfig.initialVelocityX * 0.5, GameConfig.maxVelocityX * speedMultiplier)
+    }
+
+    /// Gravity including the rush ability. Rush scales speed, jump and gravity together,
+    /// so every arc keeps its shape and gaps stay exactly as jumpable as before.
+    private var abilityGravity: CGFloat {
+        GameConfig.gravity * rushScale * rushScale
     }
 
     /// Keeps a grounded runner on a roof or deck that just moved vertically.
@@ -321,6 +356,8 @@ public final class PlayerController {
         shieldCharges = modifiers.hasOneTimeShield ? 1 : 0
         shieldInvulnTimer = 0
         clearDashSmashRefund()
+        activeAbility = nil
+        abilityGuardCharges = 0
 
         isOnFloor = false
         isSliding = false
@@ -498,6 +535,19 @@ public final class PlayerController {
             return []
         }
 
+        // Grow: the giant runner smashes ordinary low obstacles like a dash would,
+        // without the dash's energy refund.
+        if kind == .low, activeAbility?.smashesLowObstacles == true, isBreakable {
+            return [.smashedObstacle]
+        }
+
+        // Beijing's briefcase takes the hit. The obstacle breaks, the runner keeps pace.
+        if abilityGuardCharges > 0 {
+            abilityGuardCharges -= 1
+            lastGuardWasAbility = true
+            return [.shieldSaved]
+        }
+
         let wasRecovering = isStumbling
         var events: [PlayerEvent] = []
         let speedFactor: CGFloat
@@ -618,7 +668,7 @@ public final class PlayerController {
         if isOnFloor {
             coyoteTimer = GameConfig.coyoteTime
             coyotePerfectEligible = isNearTakeoffEdge
-            airJumpsRemaining = 1
+            airJumpsRemaining = activeAbility?.airJumps ?? 1
         } else {
             coyoteTimer = max(0, coyoteTimer - dt)
             if coyoteTimer == 0 {
@@ -762,9 +812,9 @@ public final class PlayerController {
                     if jumpHoldTimer > jumpHoldLimit {
                         jumpHoldTimer = -1
                     } else if jumpHoldTimer < Self.initialJumpHoldThreshold {
-                        velocity.y = GameConfig.maxJumpSpeed * Self.initialJumpVelocityScale
+                        velocity.y = GameConfig.maxJumpSpeed * rushScale * Self.initialJumpVelocityScale
                     } else {
-                        velocity.y = GameConfig.maxJumpSpeed
+                        velocity.y = GameConfig.maxJumpSpeed * rushScale
                     }
                 } else {
                     jumpHoldTimer = -1
@@ -802,8 +852,10 @@ public final class PlayerController {
             if !gliding { flightExitRoofAhead = false }
             let isFloatingFall = velocity.y < 0 && !isFastFalling && !isSliding && !isStumbling
             let fallScale = isFloatingFall ? CGFloat(modifiers.fallSpeedScale) : 1.0
-            let baseGravity = GameConfig.gravity * CGFloat(modifiers.gravityScale) * fallScale
-            let gravity = holdingForRoof ? 0 : (gliding ? baseGravity * 0.28 : baseGravity)
+            // Umbrella glide: a slow fall while descending, unless the player deliberately dives.
+            let umbrella = activeAbility?.glides == true && velocity.y < 0 && !isFastFalling
+            let baseGravity = abilityGravity * CGFloat(modifiers.gravityScale) * fallScale
+            let gravity = holdingForRoof ? 0 : (gliding ? baseGravity * 0.28 : (umbrella ? baseGravity * 0.32 : baseGravity))
             let maxFallSpeed: CGFloat
             if isFastFalling {
                 maxFallSpeed = GameConfig.fastFallVelocity
@@ -811,8 +863,10 @@ public final class PlayerController {
                 maxFallSpeed = 0
             } else if gliding {
                 maxFallSpeed = -GameConfig.maxJumpSpeed * 0.45 * fallScale
+            } else if umbrella {
+                maxFallSpeed = -GameConfig.maxJumpSpeed * 0.30 * fallScale
             } else {
-                maxFallSpeed = -GameConfig.maxJumpSpeed * fallScale
+                maxFallSpeed = -GameConfig.maxJumpSpeed * fallScale * rushScale
             }
             velocity.y -= gravity * fdt
             if velocity.y < maxFallSpeed {
@@ -949,8 +1003,9 @@ public final class PlayerController {
                 return
             }
 
-            if shieldCharges > 0 {
-                shieldCharges -= 1
+            if shieldCharges > 0 || abilityGuardCharges > 0 {
+                lastGuardWasAbility = shieldCharges == 0
+                if shieldCharges > 0 { shieldCharges -= 1 } else { abilityGuardCharges -= 1 }
                 position.y = max(position.y, rect.maxY + size.height * 0.5)
                 velocity.y = max(velocity.y, GameConfig.maxJumpSpeed * 0.95)
                 isFastFalling = false
@@ -1061,10 +1116,22 @@ public final class PlayerController {
             }
 
             isOnFloor = true
-            airJumpsRemaining = 1
+            airJumpsRemaining = activeAbility?.airJumps ?? 1
             coyoteTimer = GameConfig.coyoteTime
             coyotePerfectEligible = isNearTakeoffEdge
             flightGlideTimer = 0
+
+            // Spring shoes: every landing pops the runner back up unless they are sliding or diving.
+            if !wasOnFloor, activeAbility?.bouncesOnLanding == true, !input.slideHeld, !isFastFalling,
+               !isSliding, !isDashing, !isStumbling, landingImpactSpeed > 60 {
+                maxFallTimer = 0
+                velocity.y = GameConfig.maxJumpSpeed * 0.72 * rushScale
+                isOnFloor = false
+                jumpHoldTimer = -1
+                events.append(.landed(hard: false, impactSpeed: landingImpactSpeed))
+                events.append(.jumped(isDouble: false, isPerfect: false))
+                return
+            }
 
             if !wasOnFloor {
                 if isFastFalling || input.slideHeld {
@@ -1154,7 +1221,7 @@ public final class PlayerController {
             max(Self.minJumpHoldLimit, Double(velocity.x / (effectiveMaxVelocityX * 2.5)))
         )
         jumpHoldTimer = 0.0001
-        velocity.y = GameConfig.maxJumpSpeed * Self.initialJumpVelocityScale
+        velocity.y = GameConfig.maxJumpSpeed * rushScale * Self.initialJumpVelocityScale
 
         routeJumpStart = nil
         if let route = splitRoute, !route.launched, abs(hitbox.minY - route.roof.maxY) < 1 {
@@ -1191,7 +1258,7 @@ public final class PlayerController {
         airJumpsRemaining = max(0, airJumpsRemaining - 1)
         jumpBufferTimer = 0
         jumpHoldTimer = -1
-        velocity.y = GameConfig.doubleJumpVelocity
+        velocity.y = GameConfig.doubleJumpVelocity * rushScale
         isFastFalling = false
         isStumbling = false
         stumbleTimer = 0
@@ -1203,11 +1270,13 @@ public final class PlayerController {
 
     private func beginSlide(events: inout [PlayerEvent]) {
         guard !isSliding else { return }
-        let heightDelta = size.height - GameConfig.slideHeight
+        // A shrunk runner is already lower than the slide height; keep the smaller box.
+        let slideBox = min(GameConfig.slideHeight, standingHeight)
+        let heightDelta = size.height - slideBox
         if heightDelta > 0 {
             position.y -= heightDelta * 0.5
         }
-        size.height = GameConfig.slideHeight
+        size.height = slideBox
         isSliding = true
         slideTimer = GameConfig.slideDuration
         isStumbling = false
@@ -1217,11 +1286,11 @@ public final class PlayerController {
 
     private func endSlide(applyCooldown: Bool, events: inout [PlayerEvent]) {
         guard isSliding else { return }
-        let heightDelta = GameConfig.playerHeight - size.height
+        let heightDelta = standingHeight - size.height
         if heightDelta > 0 {
             position.y += heightDelta * 0.5
         }
-        size.height = GameConfig.playerHeight
+        size.height = standingHeight
         isSliding = false
         slideTimer = 0
         if applyCooldown {
@@ -1694,7 +1763,7 @@ public final class PlayerController {
 
     private func canStandUp(in solidRects: [CGRect]) -> Bool {
         let feetY = hitbox.minY
-        let standingSize = CGSize(width: size.width, height: GameConfig.playerHeight)
+        let standingSize = CGSize(width: size.width, height: standingHeight)
         let standingCenter = CGPoint(x: position.x, y: feetY + standingSize.height * 0.5)
         return canOccupy(center: standingCenter, size: standingSize, excluding: nil, in: solidRects)
     }

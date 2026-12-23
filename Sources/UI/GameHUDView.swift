@@ -390,12 +390,18 @@ public struct GameHUDView: View {
                     .transition(.scale(scale: 0.8).combined(with: .opacity))
             }
 
+            if let ability = hud.activeAbility {
+                abilityStatusBadge(ability, secondsLeft: hud.abilitySecondsLeft)
+                    .transition(.scale(scale: 0.8).combined(with: .opacity))
+            }
+
             if hud.windDirection != 0 {
                 windStatusBadge
                     .transition(.scale(scale: 0.8).combined(with: .opacity))
             }
         }
         .animation(.spring(response: 0.24, dampingFraction: 0.8), value: hud.shieldActive)
+        .animation(.spring(response: 0.24, dampingFraction: 0.8), value: hud.activeAbility)
         .animation(.spring(response: 0.24, dampingFraction: 0.8), value: hud.windDirection)
     }
 
@@ -432,6 +438,29 @@ public struct GameHUDView: View {
             .overlay(Capsule().stroke(shieldCyan.opacity(0.82), lineWidth: 1.0))
             .shadow(color: shieldCyan.opacity(0.55), radius: 6, x: 0, y: 0)
             .accessibilityLabel(L10n.shieldSavedCallout)
+    }
+
+    /// Purple pill matching the ability pickup ring: the ability name and the seconds left.
+    private func abilityStatusBadge(_ ability: RunAbility, secondsLeft: Int) -> some View {
+        let abilityPurple = Color(red: 0.80, green: 0.45, blue: 1.0)
+        return HStack(spacing: 4) {
+            Text(L10n.abilityName(ability))
+                .font(.system(size: 11, weight: .black, design: .rounded))
+            Text("\(secondsLeft)s")
+                .font(.system(size: 11, weight: .bold, design: .monospaced))
+                .opacity(0.85)
+        }
+        .foregroundStyle(abilityPurple)
+        .padding(.horizontal, 7)
+        .padding(.vertical, 4)
+        .background(
+            Capsule()
+                .fill(palette.hudBgColor.opacity(0.84))
+                .overlay(Capsule().fill(abilityPurple.opacity(0.18)))
+        )
+        .overlay(Capsule().stroke(abilityPurple.opacity(0.82), lineWidth: 1.0))
+        .shadow(color: abilityPurple.opacity(0.55), radius: 6, x: 0, y: 0)
+        .accessibilityLabel("\(L10n.abilityName(ability)) \(secondsLeft)")
     }
 
     private var windStatusBadge: some View {

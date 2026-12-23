@@ -3,8 +3,9 @@ import Foundation
 import SpriteKit
 import UIKit
 
+/// Roof pickups come in exactly two kinds: dollars, and the city's single ability item.
 public enum RoofCollectibleKind: String, Equatable, CaseIterable {
-    case food, ticket, badge, work
+    case money, ability
 }
 
 public struct RoofCollectible {
@@ -31,7 +32,8 @@ public struct RoofCollectiblePlacement: Equatable {
 
 /// Pure deterministic planner used by the level builder and tests.
 public enum RoofCollectiblePlanner {
-    private static let itemSize: CGFloat = 14
+    /// Pickup hitbox. The 16px art is drawn at 24pt inside a larger halo, so the box is generous.
+    public static let itemSize: CGFloat = 22
     private static let edgeMargin: CGFloat = 72
     private static let obstacleClearance: CGFloat = 56
     private static let minimumClearRun: CGFloat = 140
@@ -41,6 +43,7 @@ public enum RoofCollectiblePlanner {
         return "\(cityName)-\(kind.rawValue)"
     }
 
+    /// Every ordinary roof pickup is dollars. `city` only names the item for telemetry.
     public static func plan(seed: UInt64, chunkRect: CGRect, roofY: CGFloat, obstacles: [CGRect], city: GameCity, featured: Bool = false) -> RoofCollectiblePlacement? {
         // A reward is a breather, so leave obstacle combinations entirely clear.
         guard chunkRect.width >= edgeMargin * 2 + minimumClearRun,
@@ -48,7 +51,7 @@ public enum RoofCollectiblePlanner {
               abs(chunkRect.maxY - roofY) < 1 else { return nil }
         var state = seed == 0 ? 1 : seed
         func next() -> UInt64 { state = state &* 6364136223846793005 &+ 1442695040888963407; return state }
-        let kind = RoofCollectibleKind.allCases[Int(next() % UInt64(RoofCollectibleKind.allCases.count))]
+        let kind = RoofCollectibleKind.money
         var clearRuns: [ClosedRange<CGFloat>] = [
             (chunkRect.minX + edgeMargin)...(chunkRect.maxX - edgeMargin)
         ]
@@ -73,6 +76,22 @@ public enum RoofCollectiblePlanner {
         return RoofCollectiblePlacement(kind: kind, itemIdentifier: itemIdentifier(city: city, kind: kind), value: featured ? 4 : 1, rect: rect)
     }
 
+    /// Moves a dollar toward the runner while the magnet ability is active. Returns true while pulling.
+    @discardableResult
+    public static func pull(_ collectible: inout RoofCollectible, toward target: CGPoint, dt: TimeInterval) -> Bool {
+        guard !collectible.collected, collectible.kind == .money else { return false }
+        let center = CGPoint(x: collectible.worldRect.midX, y: collectible.worldRect.midY)
+        let dx = target.x - center.x
+        let dy = target.y - center.y
+        let distance = (dx * dx + dy * dy).squareRoot()
+        guard distance > 1, distance <= RunAbility.magnetRadius else { return false }
+        let step = min(distance, RunAbility.magnetPullSpeed * CGFloat(dt))
+        let offset = CGPoint(x: dx / distance * step, y: dy / distance * step)
+        collectible.worldRect = collectible.worldRect.offsetBy(dx: offset.x, dy: offset.y)
+        collectible.node.position = CGPoint(x: collectible.worldRect.midX, y: collectible.worldRect.midY)
+        return true
+    }
+
     public static func collect(_ collectible: inout RoofCollectible, playerRect: CGRect, previous: CGRect? = nil) -> Int? {
         guard !collectible.collected, PickupContact.intersects(collectible.worldRect, from: previous ?? playerRect, to: playerRect) else { return nil }
         collectible.collected = true
@@ -81,78 +100,121 @@ public enum RoofCollectiblePlanner {
     }
 }
 
-/// A shared, high-contrast reward treatment across every city and weather theme.
+/// Which ring a pickup wears. Gold means dollars; purple always means a city ability.
+public enum PickupStyle {
+    case dollars, ability
+
+    var ring: UIColor {
+        switch self {
+        case .dollars: return UIColor(red: 1, green: 0.82, blue: 0.25, alpha: 1)
+        case .ability: return UIColor(red: 0.80, green: 0.45, blue: 1, alpha: 1)
+        }
+    }
+
+    var plate: UIColor {
+        switch self {
+        case .dollars: return UIColor(red: 0.10, green: 0.22, blue: 0.12, alpha: 0.82)
+        case .ability: return UIColor(red: 0.20, green: 0.08, blue: 0.30, alpha: 0.85)
+        }
+    }
+}
+
+/// On-screen size of the 16px pickup art. Larger than the runner so it reads at speed.
+public let pickupIconSize = CGSize(width: 24, height: 24)
+
+/// A shared, high-contrast reward treatment across every city and weather theme:
+/// a dark plate behind the icon so it separates from pale skies, and a thick bright ring.
 @MainActor
 public enum RoofCollectibleVisualBuilder {
-    private static var cachedHaloTexture: SKTexture?
+    private static var haloCache: [String: SKTexture] = [:]
 
-    private static func haloTexture() -> SKTexture {
-        if let cachedHaloTexture { return cachedHaloTexture }
+    static func haloTexture(_ style: PickupStyle) -> SKTexture {
+        let key = style == .dollars ? "dollars" : "ability"
+        if let cached = haloCache[key] { return cached }
         let format = UIGraphicsImageRendererFormat()
         format.scale = 1
         format.opaque = false
-        let image = UIGraphicsImageRenderer(size: CGSize(width: 40, height: 40), format: format).image { renderer in
+        let side: CGFloat = 48
+        let image = UIGraphicsImageRenderer(size: CGSize(width: side, height: side), format: format).image { renderer in
             let context = renderer.cgContext
-            let gold = UIColor(red: 1, green: 0.82, blue: 0.25, alpha: 1)
-            for (radius, alpha) in [(18.0, 0.06), (15.0, 0.10), (12.0, 0.16), (9.0, 0.28)] {
-                context.setFillColor(gold.withAlphaComponent(alpha).cgColor)
-                context.fillEllipse(in: CGRect(x: 20 - radius, y: 20 - radius, width: radius * 2, height: radius * 2))
+            let ring = style.ring
+            // Soft outer glow.
+            for (radius, alpha) in [(23.0, 0.10), (20.5, 0.16), (18.0, 0.24)] {
+                context.setFillColor(ring.withAlphaComponent(alpha).cgColor)
+                context.fillEllipse(in: CGRect(x: 24 - radius, y: 24 - radius, width: radius * 2, height: radius * 2))
             }
-            context.setStrokeColor(gold.cgColor)
-            context.setLineWidth(2)
-            context.strokeEllipse(in: CGRect(x: 9, y: 9, width: 22, height: 22))
-            context.setFillColor(UIColor.white.cgColor)
-            context.fill(CGRect(x: 3, y: 19, width: 4, height: 2))
-            context.fill(CGRect(x: 33, y: 19, width: 4, height: 2))
+            // Dark plate: contrast on light backgrounds where a pale ring disappears.
+            context.setFillColor(style.plate.cgColor)
+            context.fillEllipse(in: CGRect(x: 7, y: 7, width: 34, height: 34))
+            // Thick ring with a dark outer edge.
+            context.setStrokeColor(UIColor(white: 0.05, alpha: 0.7).cgColor)
+            context.setLineWidth(5)
+            context.strokeEllipse(in: CGRect(x: 7.5, y: 7.5, width: 33, height: 33))
+            context.setStrokeColor(ring.cgColor)
+            context.setLineWidth(3)
+            context.strokeEllipse(in: CGRect(x: 7.5, y: 7.5, width: 33, height: 33))
+            if style == .ability {
+                // Four sparkle ticks mark ability items even for colour-blind players.
+                context.setFillColor(UIColor.white.cgColor)
+                context.fill(CGRect(x: 22, y: 0, width: 4, height: 5))
+                context.fill(CGRect(x: 22, y: 43, width: 4, height: 5))
+                context.fill(CGRect(x: 0, y: 22, width: 5, height: 4))
+                context.fill(CGRect(x: 43, y: 22, width: 5, height: 4))
+            }
         }
         let texture = SKTexture(image: image)
         texture.filteringMode = .linear
-        cachedHaloTexture = texture
+        haloCache[key] = texture
         return texture
     }
 
-    public static func make(texture: SKTexture?, at center: CGPoint) -> SKNode {
+    public static func make(texture: SKTexture?, at center: CGPoint, style: PickupStyle = .dollars) -> SKNode {
         let root = SKNode()
-        root.name = "reward.pickup"
+        root.name = style == .ability ? "reward.ability" : "reward.pickup"
         root.position = center
         root.zPosition = GameConfig.playerZ - 0.5
 
-        decorate(root, groundGlow: true)
+        decorate(root, groundGlow: true, style: style)
 
-        let icon = SKSpriteNode(texture: texture, color: .white, size: CGSize(width: 16, height: 16))
+        texture?.filteringMode = .nearest
+        let icon = SKSpriteNode(texture: texture, color: .white, size: pickupIconSize)
         icon.name = "reward.icon"
         icon.zPosition = 1
-        icon.colorBlendFactor = 0.3
         root.addChild(icon)
+        let bob: CGFloat = style == .ability ? 3 : 1.5
         icon.run(.repeatForever(.sequence([
-            .moveBy(x: 0, y: 1.5, duration: 0.5),
-            .moveBy(x: 0, y: -1.5, duration: 0.5)
+            .moveBy(x: 0, y: bob, duration: 0.5),
+            .moveBy(x: 0, y: -bob, duration: 0.5)
         ])))
+        if style == .ability {
+            icon.run(.repeatForever(.sequence([.scale(to: 1.1, duration: 0.35), .scale(to: 1.0, duration: 0.35)])))
+        }
         return root
     }
 
-    /// Applies the same reward marker to flight pickups and event tickets.
-    public static func decorate(_ root: SKNode, groundGlow: Bool = false) {
+    /// Applies the same reward marker to flight dollars and last-run event dollars.
+    public static func decorate(_ root: SKNode, groundGlow: Bool = false, style: PickupStyle = .dollars) {
         guard root.childNode(withName: "reward.halo") == nil else { return }
 
         if groundGlow {
-            let ground = SKSpriteNode(texture: haloTexture(), size: CGSize(width: 24, height: 5))
+            let ground = SKShapeNode(ellipseOf: CGSize(width: 26, height: 6))
             ground.name = "reward.groundGlow"
-            ground.position.y = -7
-            ground.alpha = 0.55
+            ground.fillColor = UIColor(white: 0, alpha: 0.35)
+            ground.strokeColor = .clear
+            ground.position.y = -13
             ground.zPosition = -1
             root.addChild(ground)
         }
 
-        let halo = SKSpriteNode(texture: haloTexture(), size: CGSize(width: 40, height: 40))
+        let side: CGFloat = style == .ability ? 52 : 44
+        let halo = SKSpriteNode(texture: haloTexture(style), size: CGSize(width: side, height: side))
         halo.name = "reward.halo"
         halo.zPosition = -0.5
         root.addChild(halo)
         halo.run(.repeatForever(.sequence([
-            .group([.scale(to: 1.18, duration: 0.42), .fadeAlpha(to: 0.55, duration: 0.42)]),
-            .group([.scale(to: 0.92, duration: 0.42), .fadeAlpha(to: 1, duration: 0.42)])
+            .group([.scale(to: 1.12, duration: 0.42), .fadeAlpha(to: 0.7, duration: 0.42)]),
+            .group([.scale(to: 0.96, duration: 0.42), .fadeAlpha(to: 1, duration: 0.42)])
         ])))
-
     }
 }
 

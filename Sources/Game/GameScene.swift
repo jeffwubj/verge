@@ -159,6 +159,15 @@ public final class GameScene: SKScene {
     private let bossParry = BossParryEncounter()
     private var lastTrainTicketNodes: [SKSpriteNode] = []
     private var ticketRoof: Int?
+
+    // MARK: - City ability (endless only)
+
+    /// Scene-side mirror of `controller.activeAbility`, kept for the timer and visuals.
+    private var activeAbility: RunAbility?
+    private var abilityRemaining: TimeInterval = 0
+    private var abilityClock: TimeInterval = 0
+    private let abilityEffectsLayer = SKNode()
+    private let slowMotionTint = SKSpriteNode()
     private let officeMeeting = OfficeMeeting()
     private let workdayStory = WorkdayStory()
     /// Optional rooftop pigeon reward arcs; endless runs only.
@@ -241,6 +250,9 @@ public final class GameScene: SKScene {
         }
         addChild(playerNode)
 
+        abilityEffectsLayer.zPosition = GameConfig.playerZ + 1
+        addChild(abilityEffectsLayer)
+
         foregroundLayer.zPosition = 20
         addChild(foregroundLayer)
 
@@ -260,6 +272,16 @@ public final class GameScene: SKScene {
         spotlightOverlay.alpha = activeModifiers.isSpotlightNight ? Self.nightSpotlightAlpha : 0.0
         spotlightOverlay.isHidden = !activeModifiers.isSpotlightNight
         cameraNode.addChild(spotlightOverlay)
+
+        // Slow motion: a cool wash over the whole view while the world plays back slower.
+        slowMotionTint.color = UIColor(red: 0.30, green: 0.55, blue: 1.0, alpha: 1)
+        slowMotionTint.colorBlendFactor = 1
+        slowMotionTint.blendMode = .add
+        slowMotionTint.zPosition = 90
+        slowMotionTint.alpha = 0
+        slowMotionTint.isHidden = true
+        slowMotionTint.size = ViewportCamera.fullScreenOverlaySize(viewportSize: viewportSize, baseScale: 1.4)
+        cameraNode.addChild(slowMotionTint)
         refreshCameraOverlays()
 
         weather = WeatherEffects(viewportSize: viewportSize, theme: palette)
@@ -359,6 +381,14 @@ public final class GameScene: SKScene {
         if args.contains("--autostart") {
             startRun()
         }
+        #if DEBUG
+        // `--ability-demo[=ability]` starts the city's ability (or the named one) so it can be captured.
+        if let flag = args.first(where: { $0.hasPrefix("--ability-demo") }), hud.phase == .playing {
+            let named = String(flag.dropFirst("--ability-demo".count).drop(while: { $0 == "=" }))
+            let ability = RunAbility(rawValue: named) ?? RunAbility.ability(for: hud.selectedCity)
+            startAbility(ability, at: controller.position)
+        }
+        #endif
         #if DEBUG
         // `--death-demo=citycast|water` ends a staged run on that cause so the payslip can be captured.
         if let flag = args.first(where: { $0.hasPrefix("--death-demo=") }) {
@@ -502,6 +532,7 @@ public final class GameScene: SKScene {
             highlights.returnToMenu()
         }
         clearInputs()
+        endAbility()
         clearFlightPickups()
         lastTrainEvent.cancel()
         removeLastTrainTickets()
@@ -751,6 +782,7 @@ public final class GameScene: SKScene {
         removeLastTrainTickets()
         lastTrainEvent.reset()
         bossParry.reset()
+        endAbility()
         clearCraneRails()
         officeMeeting.reset()
         workdayStory.reset()
@@ -995,8 +1027,11 @@ public final class GameScene: SKScene {
 
     // MARK: - Active Gameplay Update
 
-    private func updatePlaying(dt: TimeInterval, rawGapMs: Double) {
+    private func updatePlaying(dt wallDt: TimeInterval, rawGapMs: Double) {
         let palette = hud.selectedTheme.palette
+        // Slow motion plays the whole simulation back slower, wall-clock timers excepted.
+        updateAbility(wallDt: wallDt)
+        let dt = wallDt * (activeAbility?.timeScale ?? 1)
 
         #if DEBUG
         let tStart = CACurrentMediaTime()
@@ -1102,6 +1137,10 @@ public final class GameScene: SKScene {
                            cameraLeft: currentCameraX - (viewportSize.width * currentZoom) * 0.5)
         controller.setCityPlatforms(citySignature.platforms(nearX: controller.position.x))
         controller.splitRoute = levelBuilder.splitRoute(nearX: controller.position.x)
+        if activeAbility?.pullsDollars == true, !controller.isDead {
+            levelBuilder.pullDollars(toward: controller.position, dt: dt)
+            pullFlightDollars(toward: controller.position, dt: dt)
+        }
         let previousHitbox = controller.hitbox
         let wasGrounded = controller.isOnFloor
         let playerEvents = controller.advance(
@@ -1476,7 +1515,13 @@ public final class GameScene: SKScene {
                 flashAlpha = max(flashAlpha, 0.22)
                 mediumHaptic.impactOccurred()
                 hud.shieldActive = controller.shieldCharges > 0
-                hud.triggerCallout(L10n.shieldSavedCallout, kind: .surge)
+                if controller.lastGuardWasAbility {
+                    // The briefcase takes the hit and flies off, ending the ability.
+                    hud.triggerCallout(L10n.abilityGuardSaved, kind: .surge)
+                    endAbility()
+                } else {
+                    hud.triggerCallout(L10n.shieldSavedCallout, kind: .surge)
+                }
                 let shieldColor = UIColor(red: 0.24, green: 0.95, blue: 0.78, alpha: 0.95)
                 playerNode.spawnJumpRing(at: controller.position, in: foregroundLayer, color: shieldColor)
                 playerNode.spawnDustPuff(at: controller.position, count: 10, in: foregroundLayer, color: shieldColor)
@@ -1490,6 +1535,7 @@ public final class GameScene: SKScene {
                 playerNode.spawnDustPuff(at: feet, count: MotionEffectsPolicy.scaledParticleCount(8), in: foregroundLayer, color: UIColor(red: 1.0, green: 0.86, blue: 0.40, alpha: 0.95))
 
             case .died(let reason):
+                endAbility()
                 clearFlightPickups()
                 lastTrainEvent.cancel()
                 removeLastTrainTickets()
@@ -1635,6 +1681,9 @@ public final class GameScene: SKScene {
                 audio.playPerfect()
                 lightHaptic.impactOccurred()
                 playerNode.spawnDustPuff(at: at, count: 5, in: foregroundLayer, color: UIColor(red: 1.0, green: 0.88, blue: 0.34, alpha: 1.0))
+
+            case .abilityCollected(let at):
+                startAbility(RunAbility.ability(for: hud.selectedCity), at: at)
 
             case .citySetPieceEntered(let kind):
                 if let cue = CitySetPieceSynth.Cue.enter(for: CitySetPieceVisuals.artPiece(kind: kind, city: hud.selectedCity)) {
@@ -2067,14 +2116,10 @@ public final class GameScene: SKScene {
             rightEdge: edge, previous: flightPickupNodes.last?.position,
             solids: levelBuilder.allSolidRects, blockers: blockers
         ) else { return }
-        if flightPickupFrames.isEmpty {
-            flightPickupFrames = AssetManifest.shared.sliceHorizontalSheet(named: "flight-pickup", frameWidth: 12, frameHeight: 12)
-        }
-        guard !flightPickupFrames.isEmpty else { return }
-        let tex = flightPickupFrames[flightPickupIndex % flightPickupFrames.count]
+        guard let tex = dollarTexture() else { return }
         flightPickupIndex &+= 1
         tex.filteringMode = .nearest
-        let node = SKSpriteNode(texture: tex, size: CGSize(width: 14, height: 14))
+        let node = SKSpriteNode(texture: tex, size: pickupIconSize)
         node.position = point
         node.zPosition = GameConfig.playerZ - 0.5
         RoofCollectibleVisualBuilder.decorate(node)
@@ -2300,6 +2345,173 @@ public final class GameScene: SKScene {
         )
     }
 
+    // MARK: - City ability
+
+    private static let abilityPurple = UIColor(red: 0.80, green: 0.45, blue: 1.0, alpha: 1)
+
+    /// Starts the city's ability: controller rules, timer, HUD pill, callout and the prop that shows it.
+    private func startAbility(_ ability: RunAbility, at point: CGPoint) {
+        guard !controller.isDead else { return }
+        activeAbility = ability
+        abilityRemaining = ability.duration
+        abilityClock = 0
+        controller.setAbility(ability)
+        playerNode.alpha = 1
+        hud.activeAbility = ability
+        hud.abilitySecondsLeft = Int(ability.duration.rounded(.up))
+        hud.shieldActive = controller.shieldCharges > 0 || controller.abilityGuardCharges > 0
+        hud.triggerCallout(L10n.abilityCallout(ability), kind: .surge)
+        audio.playPerfect()
+        mediumHaptic.impactOccurred()
+        flashAlpha = max(flashAlpha, 0.18)
+        playerNode.spawnJumpRing(at: point, in: foregroundLayer, color: Self.abilityPurple)
+        playerNode.spawnDustPuff(at: point, count: 10, in: foregroundLayer, color: Self.abilityPurple)
+        rebuildAbilityProp(ability)
+        if ability.timeScale < 1 {
+            slowMotionTint.isHidden = false
+            slowMotionTint.run(.fadeAlpha(to: 0.16, duration: 0.2))
+        }
+        playerNode.sync(with: controller, theme: hud.selectedTheme.palette, dt: 0)
+        pushHUDStats(force: true)
+    }
+
+    /// Counts the ability down in wall-clock seconds and blinks the runner before it ends.
+    private func updateAbility(wallDt: TimeInterval) {
+        guard let ability = activeAbility else { return }
+        guard !controller.isDead else { endAbility(); return }
+        abilityRemaining -= wallDt
+        abilityClock += wallDt
+        if abilityRemaining <= 0 {
+            endAbility()
+            return
+        }
+        let ending = abilityRemaining < RunAbility.endingWarning
+        // Blink the runner for the last stretch so the change back never surprises the player.
+        playerNode.alpha = ending && !MotionEffectsPolicy.prefersReducedMotion && Int(abilityClock * 10) % 2 == 0 ? 0.45 : 1
+        let secondsLeft = Int(abilityRemaining.rounded(.up))
+        if hud.abilitySecondsLeft != secondsLeft { hud.abilitySecondsLeft = secondsLeft }
+        updateAbilityProp(ability)
+    }
+
+    /// Clears the ability and every visual that came with it. Safe to call when none is running.
+    private func endAbility() {
+        let hadAbility = activeAbility != nil
+        activeAbility = nil
+        abilityRemaining = 0
+        controller.setAbility(nil)
+        playerNode.alpha = 1
+        abilityEffectsLayer.removeAllChildren()
+        slowMotionTint.removeAllActions()
+        slowMotionTint.alpha = 0
+        slowMotionTint.isHidden = true
+        if hud.activeAbility != nil { hud.activeAbility = nil }
+        if hud.abilitySecondsLeft != 0 { hud.abilitySecondsLeft = 0 }
+        if hadAbility, hud.phase == .playing {
+            hud.shieldActive = controller.shieldCharges > 0
+            playerNode.sync(with: controller, theme: hud.selectedTheme.palette, dt: 0)
+        }
+    }
+
+    private func rebuildAbilityProp(_ ability: RunAbility) {
+        abilityEffectsLayer.removeAllChildren()
+        switch ability {
+        case .umbrellaGlide:
+            // Open umbrella held over the runner's head.
+            let canopy = CGMutablePath()
+            canopy.move(to: CGPoint(x: -15, y: 0))
+            canopy.addQuadCurve(to: CGPoint(x: 15, y: 0), control: CGPoint(x: 0, y: 20))
+            canopy.addQuadCurve(to: CGPoint(x: 7.5, y: 0), control: CGPoint(x: 11, y: 4))
+            canopy.addQuadCurve(to: CGPoint(x: 0, y: 0), control: CGPoint(x: 3.5, y: 4))
+            canopy.addQuadCurve(to: CGPoint(x: -7.5, y: 0), control: CGPoint(x: -3.5, y: 4))
+            canopy.addQuadCurve(to: CGPoint(x: -15, y: 0), control: CGPoint(x: -11, y: 4))
+            canopy.closeSubpath()
+            let umbrella = SKShapeNode(path: canopy)
+            umbrella.name = "ability.umbrella"
+            umbrella.fillColor = UIColor(red: 0.86, green: 0.16, blue: 0.20, alpha: 1)
+            umbrella.strokeColor = UIColor(white: 0.08, alpha: 0.9)
+            umbrella.lineWidth = 1.5
+            let shaft = SKShapeNode(rect: CGRect(x: -0.75, y: -14, width: 1.5, height: 14))
+            shaft.fillColor = UIColor(white: 0.12, alpha: 1)
+            shaft.strokeColor = .clear
+            umbrella.addChild(shaft)
+            abilityEffectsLayer.addChild(umbrella)
+        case .magnet:
+            // Reach ring: dollars inside it fly to the runner.
+            let ring = SKShapeNode(circleOfRadius: RunAbility.magnetRadius)
+            ring.name = "ability.magnet"
+            ring.strokeColor = Self.abilityPurple.withAlphaComponent(0.45)
+            ring.fillColor = Self.abilityPurple.withAlphaComponent(0.05)
+            ring.lineWidth = 2
+            ring.run(.repeatForever(.sequence([.fadeAlpha(to: 0.45, duration: 0.5), .fadeAlpha(to: 1, duration: 0.5)])))
+            abilityEffectsLayer.addChild(ring)
+        case .briefcaseGuard:
+            let ring = SKShapeNode(circleOfRadius: 20)
+            ring.name = "ability.guard"
+            ring.strokeColor = UIColor(red: 0.95, green: 0.78, blue: 0.42, alpha: 0.9)
+            ring.fillColor = .clear
+            ring.lineWidth = 2
+            ring.run(.repeatForever(.sequence([.scale(to: 1.12, duration: 0.45), .scale(to: 1.0, duration: 0.45)])))
+            abilityEffectsLayer.addChild(ring)
+        default:
+            break
+        }
+    }
+
+    private var abilityTrailTimer: TimeInterval = 0
+
+    private func updateAbilityProp(_ ability: RunAbility) {
+        let center = playerNode.position
+        switch ability {
+        case .umbrellaGlide:
+            if let umbrella = abilityEffectsLayer.childNode(withName: "ability.umbrella") {
+                umbrella.position = CGPoint(x: center.x + 2, y: center.y + controller.size.height * 0.5 + 16)
+                // Tilts back while falling, upright on the roof.
+                umbrella.zRotation = controller.isOnFloor ? 0 : 0.12
+            }
+        case .magnet:
+            abilityEffectsLayer.childNode(withName: "ability.magnet")?.position = center
+        case .briefcaseGuard:
+            abilityEffectsLayer.childNode(withName: "ability.guard")?.position = center
+        case .rush:
+            // Speed streaks behind the runner.
+            abilityTrailTimer -= 1.0 / 60.0
+            if abilityTrailTimer <= 0, !MotionEffectsPolicy.prefersReducedMotion {
+                abilityTrailTimer = 0.06
+                let streak = SKShapeNode(rect: CGRect(x: -14, y: -1, width: 14, height: 2))
+                streak.fillColor = UIColor(red: 1, green: 0.62, blue: 0.2, alpha: 0.85)
+                streak.strokeColor = .clear
+                streak.position = CGPoint(x: center.x - 8, y: center.y + CGFloat.random(in: -6...8))
+                streak.zPosition = -1
+                foregroundLayer.addChild(streak)
+                streak.run(.sequence([.group([.moveBy(x: -30, y: 0, duration: 0.22), .fadeOut(withDuration: 0.22)]), .removeFromParent()]))
+            }
+        default:
+            break
+        }
+    }
+
+    /// Magnet ability: pull in-flight dollars and last-train dollars toward the runner.
+    private func pullFlightDollars(toward target: CGPoint, dt: TimeInterval) {
+        let nodes = controller.isFlying ? flightPickupNodes : flightPickupNodes + lastTrainTicketNodes
+        for node in nodes {
+            let dx = target.x - node.position.x
+            let dy = target.y - node.position.y
+            let distance = (dx * dx + dy * dy).squareRoot()
+            guard distance > 1, distance <= RunAbility.magnetRadius else { continue }
+            let step = min(distance, RunAbility.magnetPullSpeed * CGFloat(dt))
+            node.position = CGPoint(x: node.position.x + dx / distance * step, y: node.position.y + dy / distance * step)
+        }
+    }
+
+    /// Dollar frames shared by roof, flight, last-train and pigeon rewards.
+    private func dollarTexture(bundle: Bool = false) -> SKTexture? {
+        if flightPickupFrames.isEmpty {
+            flightPickupFrames = AssetManifest.shared.sliceHorizontalSheet(named: "dollar-pickup", frameWidth: 16, frameHeight: 16)
+        }
+        guard !flightPickupFrames.isEmpty else { return nil }
+        return flightPickupFrames[bundle && flightPickupFrames.count > 1 ? 1 : 0]
+    }
+
     // MARK: - Last-train event (optional, once per run)
 
     private var trainActive: Bool {
@@ -2352,10 +2564,7 @@ public final class GameScene: SKScene {
     }
 
     private func spawnLastTrainTickets() {
-        if flightPickupFrames.isEmpty {
-            flightPickupFrames = AssetManifest.shared.sliceHorizontalSheet(named: "flight-pickup", frameWidth: 12, frameHeight: 12)
-        }
-        guard !flightPickupFrames.isEmpty else { return }
+        guard dollarTexture() != nil else { return }
         let edge = rewardRightEdge
         var origin: CGPoint?
         let reserved = reservedRoofs(for: .tickets)
@@ -2368,9 +2577,9 @@ public final class GameScene: SKScene {
         }
         guard let origin else { return }
         for index in 0..<LastTrainEvent.ticketCount {
-            let texture = flightPickupFrames[index % flightPickupFrames.count]
+            let texture = flightPickupFrames[0]
             texture.filteringMode = .nearest
-            let node = SKSpriteNode(texture: texture, size: CGSize(width: 16, height: 16))
+            let node = SKSpriteNode(texture: texture, size: pickupIconSize)
             node.position = CGPoint(x: origin.x + CGFloat(index) * LastTrainEvent.spacing, y: origin.y)
             node.zPosition = GameConfig.playerZ - 0.5
             RoofCollectibleVisualBuilder.decorate(node, groundGlow: true)
@@ -2922,6 +3131,7 @@ public final class GameScene: SKScene {
         let layout = ViewportCamera.spotlightLayout(viewportSize: viewportSize, focusInCamera: focus)
         spotlightOverlay.size = layout.size
         spotlightOverlay.position = layout.position
+        slowMotionTint.size = ViewportCamera.fullScreenOverlaySize(viewportSize: viewportSize, baseScale: currentZoom * 1.4)
     }
 
     private func quake(_ intensity: CGFloat) {
@@ -2971,7 +3181,7 @@ public final class GameScene: SKScene {
         if hud.outfitStage != visibleStage {
             hud.outfitStage = visibleStage
         }
-        let hasShield = controller.shieldCharges > 0
+        let hasShield = controller.shieldCharges > 0 || controller.abilityGuardCharges > 0
         if hud.shieldActive != hasShield {
             hud.shieldActive = hasShield
         }

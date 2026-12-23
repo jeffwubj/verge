@@ -32,6 +32,8 @@ public final class LevelBuilder {
         case enteredCrane(Bool)
         case edgePassed
         case collectibleCollected(value: Int, at: CGPoint)
+        /// Endless-only: the runner picked up the city's ability item.
+        case abilityCollected(at: CGPoint)
         /// Endless-only: the runner slid or dashed through a cleared stamp's wet ink.
         case stampInkCollected(at: CGPoint)
         case citySetPieceEntered(CitySetPieceKind)
@@ -51,6 +53,17 @@ public final class LevelBuilder {
     /// GameScene sets this from the run mode before each reset. Defaults off so daily timing
     /// and existing stamp tests stay unchanged unless a run explicitly opts in.
     public var stampInkEnabled = false
+    /// Meters of the most recent ability item, so items stay at least one spacing apart.
+    private var lastAbilityMeters: Int?
+
+    /// Magnet ability: pull every uncollected dollar near the runner toward them.
+    public func pullDollars(toward target: CGPoint, dt: TimeInterval) {
+        for c in chunks.indices {
+            for i in chunks[c].collectibles.indices where !chunks[c].collectibles[i].collected {
+                RoofCollectiblePlanner.pull(&chunks[c].collectibles[i], toward: target, dt: dt)
+            }
+        }
+    }
 
     private var solidRectsCache: [CGRect] = []
 
@@ -244,6 +257,7 @@ public final class LevelBuilder {
         self.activeEndlessPlan = nil
         self.endlessFallbackReason = nil
         self.endlessChunkIsSpecial = false
+        self.lastAbilityMeters = nil
         for chunk in chunks {
             removeChunkNodes(chunk)
         }
@@ -425,7 +439,12 @@ public final class LevelBuilder {
 
             // Automatic roof collectible pickup; missed items are harmless.
             for i in chunk.collectibles.indices where !chunk.collectibles[i].collected {
-                if let value = RoofCollectiblePlanner.collect(&chunk.collectibles[i], playerRect: playerRect, previous: previousPickupRect) {
+                if chunk.collectibles[i].kind == .ability {
+                    let item = chunk.collectibles[i]
+                    if RoofCollectiblePlanner.collect(&chunk.collectibles[i], playerRect: playerRect, previous: previousPickupRect) != nil {
+                        events.append(.abilityCollected(at: CGPoint(x: item.worldRect.midX, y: item.worldRect.midY)))
+                    }
+                } else if let value = RoofCollectiblePlanner.collect(&chunk.collectibles[i], playerRect: playerRect, previous: previousPickupRect) {
                     events.append(.collectibleCollected(value: value, at: CGPoint(x: chunk.collectibles[i].worldRect.midX, y: chunk.collectibles[i].worldRect.midY)))
                 }
             }
@@ -1648,9 +1667,20 @@ public final class LevelBuilder {
             let obstacleRects = obstacles.map(\.rect)
             let rewardY = activeEndlessPlan?.pattern == .stepUpReward ? topY + Self.endlessStepHeight : topY
             let rewardRoof = chunkFrame.offsetBy(dx: 0, dy: rewardY - topY)
-            if let placement = RoofCollectiblePlanner.plan(seed: seed, chunkRect: rewardRoof, roofY: rewardY, obstacles: obstacleRects, city: modifiers.city, featured: curIndex % 5 == 0) {
-                let frames = AssetManifest.shared.sliceHorizontalSheet(named: "flight-pickup", frameWidth: 12, frameHeight: 12)
-                let texture = frames.isEmpty ? nil : frames[Int(seed % UInt64(frames.count))]
+            // Endless runs put the city's ability item on some clean roofs; it replaces the dollars there.
+            let abilityRect: CGRect? = generationMode == .endless
+                ? AbilityItemPlanner.plan(seed: seed, chunkRect: rewardRoof, roofY: rewardY, obstacles: obstacleRects,
+                                          meters: estimatedMeters, lastPlacedMeters: lastAbilityMeters)
+                : nil
+            if let abilityRect {
+                lastAbilityMeters = estimatedMeters
+                let texture = AssetManifest.shared.hasImage(named: "ability-pickup") ? AssetManifest.shared.texture(named: "ability-pickup") : nil
+                let node = RoofCollectibleVisualBuilder.make(texture: texture, at: CGPoint(x: abilityRect.midX, y: abilityRect.midY), style: .ability)
+                rootNode.addChild(node)
+                collectibles.append(RoofCollectible(kind: .ability, itemIdentifier: "\(modifiers.city.rawValue.lowercased())-ability", value: 0, worldRect: abilityRect, node: node))
+            } else if let placement = RoofCollectiblePlanner.plan(seed: seed, chunkRect: rewardRoof, roofY: rewardY, obstacles: obstacleRects, city: modifiers.city, featured: curIndex % 5 == 0) {
+                let frames = AssetManifest.shared.sliceHorizontalSheet(named: "dollar-pickup", frameWidth: 16, frameHeight: 16)
+                let texture = frames.isEmpty ? nil : frames[placement.value > 1 && frames.count > 1 ? 1 : 0]
                 let node = RoofCollectibleVisualBuilder.make(
                     texture: texture,
                     at: CGPoint(x: placement.rect.midX, y: placement.rect.midY)

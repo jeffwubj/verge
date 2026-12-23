@@ -343,6 +343,9 @@ public final class HUDState {
     public var windDirection: Int = 0
     /// True while a one-time protective shield (e.g. Aurora theme) is active.
     public var shieldActive: Bool = false
+    /// City ability in effect, and whole seconds left on it. Nil when none is running.
+    public var activeAbility: RunAbility? = nil
+    public var abilitySecondsLeft: Int = 0
     /// Incremented when the player swipes up below 100% energy so the surge gauge flashes.
     public var flightBlockedPulseID: Int = 0
     /// True when the current slide cue is the early-run onboarding prompt.
@@ -449,6 +452,8 @@ public final class HUDState {
         self.outfitStage = stats.outfitStage
         self.windDirection = 0
         self.shieldActive = false
+        self.activeAbility = nil
+        self.abilitySecondsLeft = 0
         self.flightBlockedPulseID = 0
         self.coachSlideStartHint = false
         self.comboTimeRemaining = 0
@@ -568,6 +573,8 @@ public final class HUDState {
         outfitStage = 0
         windDirection = 0
         shieldActive = false
+        activeAbility = nil
+        abilitySecondsLeft = 0
         flightBlockedPulseID = 0
         coachCue = nil
         coachSlideStartHint = false

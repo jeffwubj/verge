@@ -276,6 +276,14 @@ public final class PlayerNode: SKNode {
         let safeDt = max(0, dt)
         position = controller.position
         updateWaterClip(controller)
+        // Ability size. The sprite grows from the feet so a giant runner still stands on the roof.
+        let abilityScale = controller.isDead ? 1 : controller.abilityVisualScale
+        if abs(xScale - abilityScale) > 0.001 {
+            setScale(abilityScale)
+        }
+        if abilityScale != 1, !controller.isDead {
+            position.y += (abilityScale - 1) * (controller.size.height * 0.5 + Self.standingSpriteOffset.y)
+        }
 
         if let forced = forcedOutfitStage {
             setOutfitStage(forced, animated: false)

@@ -13,8 +13,8 @@ final class RoofCollectibleSystemTests: XCTestCase {
     }
 
     func testCityItemSelectionUsesActiveCityAndFeaturedValue() {
-        let tokyo = RoofCollectiblePlanner.itemIdentifier(city: .tokyo, kind: .food)
-        let london = RoofCollectiblePlanner.itemIdentifier(city: .london, kind: .food)
+        let tokyo = RoofCollectiblePlanner.itemIdentifier(city: .tokyo, kind: .money)
+        let london = RoofCollectiblePlanner.itemIdentifier(city: .london, kind: .money)
         XCTAssertNotEqual(tokyo, london)
         let placement = RoofCollectiblePlanner.plan(seed: 7, chunkRect: CGRect(x: 0, y: -300, width: 400, height: 500), roofY: 200, obstacles: [], city: .tokyo, featured: true)
         XCTAssertEqual(placement?.itemIdentifier.hasPrefix("tokyo-"), true)
@@ -89,7 +89,7 @@ final class RoofCollectibleSystemTests: XCTestCase {
     @MainActor
     func testCollectionIsIdempotent() {
         let node = SKNode()
-        var collectible = RoofCollectible(kind: .ticket, itemIdentifier: "tokyo-ticket", value: 1, worldRect: CGRect(x: 20, y: 20, width: 14, height: 14), node: node)
+        var collectible = RoofCollectible(kind: .money, itemIdentifier: "tokyo-money", value: 1, worldRect: CGRect(x: 20, y: 20, width: 14, height: 14), node: node)
         let player = CGRect(x: 18, y: 18, width: 20, height: 20)
         XCTAssertEqual(RoofCollectiblePlanner.collect(&collectible, playerRect: player), 1)
         XCTAssertNil(RoofCollectiblePlanner.collect(&collectible, playerRect: player))

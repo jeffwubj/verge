@@ -730,7 +730,7 @@ public final class RooftopPigeonGuide {
             flock.root.addChild(hint)
         }
 
-        let frames = AssetManifest.shared.sliceHorizontalSheet(named: "flight-pickup", frameWidth: 12, frameHeight: 12)
+        let frames = AssetManifest.shared.sliceHorizontalSheet(named: "dollar-pickup", frameWidth: 16, frameHeight: 16)
         var rewards: [SKNode] = []
         for (i, pickup) in arc.pickups.enumerated() {
             let reward = SKNode()
@@ -753,7 +753,7 @@ public final class RooftopPigeonGuide {
                 reward.addChild(outer)
             }
             if !frames.isEmpty {
-                let icon = SKSpriteNode(texture: frames[i % frames.count], size: CGSize(width: 12, height: 12))
+                let icon = SKSpriteNode(texture: frames[pickup.value > RooftopPigeonTuning.firstPickupValue && frames.count > 1 ? 1 : 0], size: CGSize(width: 16, height: 16))
                 icon.texture?.filteringMode = .nearest
                 reward.addChild(icon)
             }

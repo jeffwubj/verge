@@ -55,8 +55,8 @@ public final class ParallaxBackground: SKNode {
     private var backgroundTexture: SKTexture
     private var midground1Texture: SKTexture
     private var midground2Texture: SKTexture
-    private var mothershipTexture: SKTexture
-    private var darkTowerTexture: SKTexture
+    private var mothershipTexture: SKTexture?
+    private var darkTowerTexture: SKTexture?
     private var walkerFrames: [SKTexture]
     private var smokeFrames: [SKTexture]
     private var jetTexture: SKTexture
@@ -129,16 +129,8 @@ public final class ParallaxBackground: SKNode {
         self.backgroundTexture = assets.texture(named: "background-trimmed")
         self.midground1Texture = assets.texture(named: "midground1-trimmed")
         self.midground2Texture = assets.texture(named: "midground2-trimmed")
-        self.mothershipTexture = Self.loadCityAwareLandmarkTexture(
-            assets: assets,
-            filledName: "mothership-filled",
-            baseName: "mothership"
-        )
-        self.darkTowerTexture = Self.loadCityAwareLandmarkTexture(
-            assets: assets,
-            filledName: "dark_tower-filled",
-            baseName: "dark_tower"
-        )
+        self.mothershipTexture = Self.loadCityLandmarkTexture(assets: assets, filledName: "mothership-filled")
+        self.darkTowerTexture = Self.loadCityLandmarkTexture(assets: assets, filledName: "dark_tower-filled")
         self.walkerFrames = assets.walkerFrames
         self.smokeFrames = assets.smokeFrames
         self.jetTexture = assets.texture(named: "jet")
@@ -189,22 +181,13 @@ public final class ParallaxBackground: SKNode {
         backgroundTexture = assets.texture(named: "background-trimmed")
         midground1Texture = assets.texture(named: "midground1-trimmed")
         midground2Texture = assets.texture(named: "midground2-trimmed")
-        mothershipTexture = Self.loadCityAwareLandmarkTexture(
-            assets: assets,
-            filledName: "mothership-filled",
-            baseName: "mothership"
-        )
-        darkTowerTexture = Self.loadCityAwareLandmarkTexture(
-            assets: assets,
-            filledName: "dark_tower-filled",
-            baseName: "dark_tower"
-        )
+        mothershipTexture = Self.loadCityLandmarkTexture(assets: assets, filledName: "mothership-filled")
+        darkTowerTexture = Self.loadCityLandmarkTexture(assets: assets, filledName: "dark_tower-filled")
         walkerFrames = assets.walkerFrames
         smokeFrames = assets.smokeFrames
         jetTexture = assets.texture(named: "jet")
 
-        mothershipSprite.texture = mothershipTexture
-        darkTowerSprite.texture = darkTowerTexture
+        applyLandmarkTextures()
 
         let jetScale: CGFloat = 0.28
         let jetSize = CGSize(width: jetTexture.size().width * jetScale, height: jetTexture.size().height * jetScale)
@@ -233,21 +216,33 @@ public final class ParallaxBackground: SKNode {
         updateParallaxPositions(cameraX: lastCameraX, cameraY: lastCameraY)
     }
 
-    /// Prefers `<filledName>.png` when it exists inside the active city's asset pack so base
-    /// `<baseName>.png` never shadows city-specific landmarks (e.g. Bangkok sky lanterns or
-    /// New York's ape tower).
-    private static func loadCityAwareLandmarkTexture(
+    /// City packs supply their own landmark sprites. A missing file hides that slot
+    /// instead of falling back to the shared saucer or clock tower, which would put
+    /// the same silhouette behind every city.
+    private static func loadCityLandmarkTexture(
         assets: AssetManifest,
-        filledName: String,
-        baseName: String
-    ) -> SKTexture {
+        filledName: String
+    ) -> SKTexture? {
         let citySubdirectory = "images/\(assets.activeCity.assetSubdirectory)"
-        if Bundle.main.url(forResource: filledName, withExtension: "png", subdirectory: citySubdirectory) != nil {
-            return assets.texture(named: filledName)
+        guard Bundle.main.url(forResource: filledName, withExtension: "png", subdirectory: citySubdirectory) != nil else {
+            return nil
         }
-        return assets.hasImage(named: baseName)
-            ? assets.texture(named: baseName)
-            : assets.texture(named: filledName)
+        return assets.texture(named: filledName)
+    }
+
+    private func applyLandmarkTextures() {
+        if let mothershipTexture {
+            mothershipSprite.texture = mothershipTexture
+            mothershipSprite.isHidden = false
+        } else {
+            mothershipSprite.isHidden = true
+        }
+        if let darkTowerTexture {
+            darkTowerSprite.texture = darkTowerTexture
+            darkTowerSprite.isHidden = false
+        } else {
+            darkTowerSprite.isHidden = true
+        }
     }
 
     public func update(dt: TimeInterval, cameraX: CGFloat, cameraY: CGFloat, worldSpeedX: CGFloat) {
@@ -304,17 +299,14 @@ public final class ParallaxBackground: SKNode {
         addChild(horizonGlowSprite)
 
         easterEggLayer.zPosition = LayerZ.easterEggs
-        mothershipSprite.texture = mothershipTexture
-        mothershipSprite.size = mothershipTexture.size()
         mothershipSprite.anchorPoint = CGPoint(x: 0.5, y: 1.0)
         mothershipSprite.alpha = 0.72
         easterEggLayer.addChild(mothershipSprite)
 
-        darkTowerSprite.texture = darkTowerTexture
-        darkTowerSprite.size = darkTowerTexture.size()
         darkTowerSprite.anchorPoint = CGPoint(x: 0.5, y: 0.0)
         darkTowerSprite.alpha = 0.78
         easterEggLayer.addChild(darkTowerSprite)
+        applyLandmarkTextures()
         addChild(easterEggLayer)
 
         walkerSmokeLayer.zPosition = LayerZ.walkersAndSmoke
@@ -511,14 +503,18 @@ public final class ParallaxBackground: SKNode {
         vignetteSprite.size = CGSize(width: w + 64, height: h + 64)
         scanlinesSprite.size = CGSize(width: w + 64, height: h + 64)
 
-        mothershipSprite.size = CGSize(
-            width: mothershipTexture.size().width * 0.92,
-            height: mothershipTexture.size().height * 0.92
-        )
-        darkTowerSprite.size = CGSize(
-            width: darkTowerTexture.size().width * 0.95,
-            height: darkTowerTexture.size().height * 0.95
-        )
+        if let mothershipTexture {
+            mothershipSprite.size = CGSize(
+                width: mothershipTexture.size().width * 0.92,
+                height: mothershipTexture.size().height * 0.92
+            )
+        }
+        if let darkTowerTexture {
+            darkTowerSprite.size = CGSize(
+                width: darkTowerTexture.size().width * 0.95,
+                height: darkTowerTexture.size().height * 0.95
+            )
+        }
     }
 
     private func rebuildAtmosphereTextures() {

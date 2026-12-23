@@ -127,6 +127,41 @@ final class CityProfileTests: XCTestCase {
         XCTAssertFalse(firstTexture === afterSwitchTexture, "Switching city should clear texture cache")
     }
 
+    func testEachCityPackShipsItsOwnSkylineAndLandmarkBuilding() {
+        let cities = GameCity.allCases
+        var skylineBytes = Set<Data>()
+        var landmarkBytes = Set<Data>()
+        for city in cities {
+            let subdirectory = "images/\(city.assetSubdirectory)"
+            let skyline = Bundle.main.url(forResource: "background-trimmed", withExtension: "png", subdirectory: subdirectory)
+            let landmark = Bundle.main.url(forResource: "dark_tower-filled", withExtension: "png", subdirectory: subdirectory)
+            XCTAssertNotNil(skyline, "\(city) is missing its far skyline")
+            XCTAssertNotNil(landmark, "\(city) is missing its landmark building")
+            if let skyline, let data = try? Data(contentsOf: skyline) {
+                skylineBytes.insert(data)
+            }
+            if let landmark, let data = try? Data(contentsOf: landmark) {
+                landmarkBytes.insert(data)
+            }
+        }
+        XCTAssertEqual(skylineBytes.count, cities.count, "Each city needs a distinct far skyline")
+        XCTAssertEqual(landmarkBytes.count, cities.count, "Each city needs a distinct landmark building")
+
+        let sharedTower = Bundle.main.url(forResource: "dark_tower", withExtension: "png", subdirectory: "images")
+        let beijingTower = Bundle.main.url(
+            forResource: "dark_tower-filled",
+            withExtension: "png",
+            subdirectory: "images/\(GameCity.beijing.assetSubdirectory)"
+        )
+        XCTAssertNotNil(sharedTower)
+        XCTAssertNotNil(beijingTower)
+        if let sharedTower, let beijingTower,
+           let sharedData = try? Data(contentsOf: sharedTower),
+           let beijingData = try? Data(contentsOf: beijingTower) {
+            XCTAssertNotEqual(sharedData, beijingData, "Beijing must not reuse the shared clock tower")
+        }
+    }
+
     func testCityAndModifierLocalizationInEveryShippedLanguage() {
         for language in AppLanguage.allCases where language != .system {
             L10n.preferredLanguage = language

@@ -76,57 +76,60 @@ public struct GameOverView: View {
 
     public var body: some View {
         let replay = availableReplay
-        let showsReplayStage = replay != nil
         let clipURL = exportedReplayURL
 
-        ZStack {
-            // No dim: the death stays visible around and through the payslip.
+        ZStack(alignment: .trailing) {
+            // Left side stays completely open so the ending scene & runner pose remain visible.
             Color.clear
                 .ignoresSafeArea()
 
-            VStack(spacing: 6) {
-                if let replay {
+            HStack(spacing: 0) {
+                Spacer(minLength: 0)
+
+                // Full-height right-edge payslip rail.
+                VStack(spacing: 8) {
                     statusRow
-                    replayStage(replay)
-                        .frame(maxWidth: .infinity, maxHeight: .infinity)
+
+                    ScrollView(.vertical, showsIndicators: false) {
+                        VStack(spacing: 9) {
+                            if let replay {
+                                replayStage(replay)
+                                    .frame(height: 132)
+                            }
+                            railResultBlock
+                            if !stats.epitaph.isEmpty {
+                                causeLine
+                            }
+                            if hud.showSlideTipOnGameOver {
+                                slideTipLine
+                            }
+                        }
+                    }
+
+                    Spacer(minLength: 0)
+
+                    railActionBlock
                 }
-                compactResultRow
-                if !stats.epitaph.isEmpty {
-                    causeLine
+                .padding(.horizontal, 14)
+                .padding(.vertical, 12)
+                .frame(width: 318)
+                .frame(maxHeight: .infinity)
+                .background(
+                    Rectangle()
+                        .fill(Color.black.opacity(0.56))
+                        .background(.ultraThinMaterial.opacity(0.55))
+                        .ignoresSafeArea(edges: [.top, .bottom, .trailing])
+                )
+                .overlay(alignment: .leading) {
+                    Rectangle()
+                        .fill(stats.isNewRecord ? palette.accentColor.opacity(0.75) : .white.opacity(0.22))
+                        .frame(width: stats.isNewRecord ? 1.5 : 1.0)
+                        .ignoresSafeArea(edges: [.top, .bottom])
                 }
-                if hud.showSlideTipOnGameOver {
-                    slideTipLine
-                }
-                actionRow
+                .shadow(color: .black.opacity(0.45), radius: 18, x: -6, y: 0)
+                .offset(x: appeared ? 0 : 48)
+                .opacity(appeared ? 1.0 : 0.0)
             }
-            .padding(.horizontal, 16)
-            .padding(.vertical, showsReplayStage ? 10 : 8)
-            .frame(maxWidth: showsReplayStage ? 760 : 720, maxHeight: showsReplayStage ? .infinity : nil)
-            .animation(.spring(response: 0.3, dampingFraction: 0.82), value: showsReplayStage)
-            .background(
-                // Clear enough to read the death behind the card. No material blur, which
-                // frosted the scene. A light black fill and text shadows keep the copy readable.
-                RoundedRectangle(cornerRadius: 22, style: .continuous)
-                    .fill(.black.opacity(0.22))
-            )
-            .overlay(
-                RoundedRectangle(cornerRadius: 22, style: .continuous)
-                    .stroke(
-                        stats.isNewRecord ? palette.accentColor.opacity(0.65) : .white.opacity(0.22),
-                        lineWidth: stats.isNewRecord ? 1.4 : 1.0
-                    )
-            )
-            .shadow(
-                color: stats.isNewRecord ? palette.accentColor.opacity(0.18) : .black.opacity(0.22),
-                radius: 16,
-                x: 0,
-                y: 8
-            )
-            .shadow(color: .black.opacity(0.55), radius: 2, x: 0, y: 1)
-            .scaleEffect(appeared ? 1.0 : 0.92)
-            .opacity(appeared ? 1.0 : 0.0)
-            .padding(.horizontal, 16)
-            .padding(.vertical, 10)
         }
         .task(id: clipURL) {
             guard let clipURL else { return }
@@ -470,6 +473,169 @@ public struct GameOverView: View {
         .frame(minHeight: 120)
     }
 
+    /// Vertical result summary designed for the full-height right-edge rail.
+    private var railResultBlock: some View {
+        VStack(spacing: 8) {
+            HStack(alignment: .center, spacing: 10) {
+                VStack(alignment: .leading, spacing: 0) {
+                    Text(L10n.escapeHeadline)
+                        .font(.system(size: 10, weight: .heavy, design: .rounded))
+                        .foregroundStyle(.white.opacity(0.72))
+                        .lineLimit(1)
+                    HStack(alignment: .firstTextBaseline, spacing: 3) {
+                        Text(L10n.groupedNumber(stats.distanceMeters))
+                            .font(.system(size: 32, weight: .black, design: .rounded))
+                            .monospacedDigit()
+                            .foregroundStyle(.white)
+                        Text(L10n.metersUnit)
+                            .font(.system(size: 13, weight: .black, design: .rounded))
+                            .foregroundStyle(palette.accentColor)
+                    }
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.6)
+                }
+
+                Spacer(minLength: 4)
+
+                VStack(alignment: .trailing, spacing: 1) {
+                    Text(L10n.payEarnedLabel)
+                        .font(.system(size: 9.5, weight: .heavy, design: .rounded))
+                        .foregroundStyle(Self.billGreen.opacity(0.88))
+                        .lineLimit(1)
+                    Text(L10n.salaryText(stats.score))
+                        .font(.system(size: 24, weight: .black, design: .rounded))
+                        .monospacedDigit()
+                        .foregroundStyle(Self.billGreen)
+                        .lineLimit(1)
+                        .minimumScaleFactor(0.65)
+                    if bestSalary > 0 {
+                        Text(L10n.bestSalaryLine(bestSalary, isRecord: stats.isNewRecord, isDaily: hud.runMode.isDaily))
+                            .font(.system(size: 8.5, weight: .bold, design: .rounded))
+                            .monospacedDigit()
+                            .foregroundStyle(stats.isNewRecord ? palette.accentColor : .white.opacity(0.58))
+                            .lineLimit(1)
+                    }
+                }
+                .padding(.horizontal, 9)
+                .padding(.vertical, 5)
+                .background(RoundedRectangle(cornerRadius: 10, style: .continuous).fill(Self.billGreen.opacity(0.11)))
+                .overlay(
+                    RoundedRectangle(cornerRadius: 10, style: .continuous)
+                        .strokeBorder(style: StrokeStyle(lineWidth: 1, dash: [4, 3]))
+                        .foregroundStyle(Self.billGreen.opacity(0.45))
+                )
+            }
+
+            HStack(spacing: 5) {
+                compactStat(icon: "flame.fill", value: "×\(max(1, stats.maxCombo))")
+                compactStat(icon: "scope", value: "\(stats.perfectJumps)")
+                compactStat(icon: "arrow.down", value: "\(stats.slides)")
+                compactStat(icon: "bolt.fill", value: "\(stats.dashes)")
+                if stats.flights > 0 {
+                    compactStat(icon: "paperplane.fill", value: "\(stats.flights)", tint: Color(red: 1.0, green: 0.85, blue: 0.25))
+                }
+                Spacer(minLength: 0)
+            }
+        }
+    }
+
+    private var railActionBlock: some View {
+        VStack(spacing: 7) {
+            Button(action: onRestart) {
+                HStack(spacing: 8) {
+                    Image(systemName: "arrow.counterclockwise")
+                        .font(.system(size: 13.5, weight: .black))
+                    Text(L10n.playAgain)
+                        .font(.system(size: 14.5, weight: .heavy, design: .rounded))
+                }
+                .foregroundStyle(accentForeground)
+                .frame(maxWidth: .infinity)
+                .padding(.vertical, 10)
+                .background(
+                    Capsule()
+                        .fill(
+                            LinearGradient(
+                                colors: [palette.accentColor, palette.accentColor.opacity(0.86)],
+                                startPoint: .topLeading,
+                                endPoint: .bottomTrailing
+                            )
+                        )
+                )
+                .overlay(Capsule().stroke(.white.opacity(0.32), lineWidth: 0.9))
+                .shadow(color: palette.accentColor.opacity(0.38), radius: 10, x: 0, y: 4)
+            }
+            .buttonStyle(GameOverPressStyle())
+
+            HStack(spacing: 7) {
+                // Directly opens X composer (no intermediate share sheet tap!).
+                Button(action: shareToX) {
+                    HStack(spacing: 5) {
+                        Text("𝕏")
+                            .font(.system(size: 13.5, weight: .black))
+                        Text(L10n.shareToX)
+                            .font(.system(size: 12.5, weight: .heavy, design: .rounded))
+                            .lineLimit(1)
+                    }
+                    .foregroundStyle(.white)
+                    .frame(maxWidth: .infinity)
+                    .padding(.vertical, 9)
+                    .background(Capsule().fill(Self.xBlack))
+                    .overlay(Capsule().stroke(.white.opacity(0.42), lineWidth: 0.9))
+                }
+                .buttonStyle(GameOverPressStyle())
+
+                if availableReplay != nil, let onSaveHighlight {
+                    Button(action: onSaveHighlight) {
+                        Image(systemName: hud.highlightSaveState == .saved ? "checkmark" : "square.and.arrow.down")
+                            .font(.system(size: 13, weight: .bold))
+                            .foregroundStyle(hud.highlightSaveState == .saved ? Color.green : .white.opacity(0.9))
+                            .frame(width: 36, height: 36)
+                            .background(Circle().fill(.white.opacity(0.12)))
+                            .overlay(Circle().stroke(.white.opacity(0.24), lineWidth: 0.9))
+                    }
+                    .buttonStyle(GameOverPressStyle())
+                    .disabled(hud.highlightSaveState == .saving || hud.highlightSaveState == .saved)
+                    .accessibilityLabel(hud.highlightSaveState == .saved ? L10n.highlightSaved : L10n.highlightSave)
+                }
+
+                Button(action: openSystemShare) {
+                    Image(systemName: "square.and.arrow.up")
+                        .font(.system(size: 13, weight: .bold))
+                        .foregroundStyle(.white.opacity(0.9))
+                        .frame(width: 36, height: 36)
+                        .background(Circle().fill(.white.opacity(0.12)))
+                        .overlay(Circle().stroke(.white.opacity(0.24), lineWidth: 0.9))
+                }
+                .buttonStyle(GameOverPressStyle())
+                .accessibilityLabel(L10n.shareOther)
+
+                Button {
+                    GameCenterManager.shared.showLeaderboard(for: hud.runMode)
+                } label: {
+                    Image(systemName: "list.number")
+                        .font(.system(size: 13, weight: .bold))
+                        .foregroundStyle(.white.opacity(0.9))
+                        .frame(width: 36, height: 36)
+                        .background(Circle().fill(.white.opacity(0.12)))
+                        .overlay(Circle().stroke(.white.opacity(0.24), lineWidth: 0.9))
+                }
+                .buttonStyle(GameOverPressStyle())
+                .accessibilityLabel(L10n.leaderboardAction)
+
+                Button(action: onReturnToMenu) {
+                    Image(systemName: "house.fill")
+                        .font(.system(size: 13, weight: .bold))
+                        .foregroundStyle(.white.opacity(0.9))
+                        .frame(width: 36, height: 36)
+                        .background(Circle().fill(.white.opacity(0.12)))
+                        .overlay(Circle().stroke(.white.opacity(0.24), lineWidth: 0.9))
+                }
+                .buttonStyle(GameOverPressStyle())
+                .accessibilityLabel(L10n.backToTitle)
+            }
+        }
+    }
+
     /// Distance, salary and the small stats on one line under the replay.
     private var compactResultRow: some View {
         HStack(alignment: .center, spacing: 12) {
@@ -656,11 +822,20 @@ public struct GameOverView: View {
         }
     }
 
-    /// X's composer link can carry text only, and only if X is installed. To attach the clip and
-    /// the score card in one step, the X button opens the system share sheet like the other button;
-    /// the sheet lists X first, and one tap there opens the X composer with the clip and caption.
+    /// Opens the X app composer directly when installed, otherwise opens X's web composer.
+    /// (The dedicated system share icon beside it still shares the video clip & score card.)
     private func shareToX() {
-        openSystemShare()
+        replayController.pause()
+        let encoded = shareText.addingPercentEncoding(withAllowedCharacters: .urlQueryAllowed) ?? ""
+        let appURL = URL(string: "twitter://post?message=\(encoded)")
+        let webURL = URL(string: "https://twitter.com/intent/tweet?text=\(encoded)")
+        if let appURL, UIApplication.shared.canOpenURL(appURL) {
+            UIApplication.shared.open(appURL, options: [:], completionHandler: nil)
+        } else if let webURL {
+            UIApplication.shared.open(webURL, options: [:], completionHandler: nil)
+        } else {
+            openSystemShare()
+        }
     }
 
     /// Shares the highlight clip (when ready), a score card of this result, and the caption.

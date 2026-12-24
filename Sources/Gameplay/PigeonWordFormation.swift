@@ -64,26 +64,41 @@ public enum PigeonWordTuning {
 
 /// Curated short uppercase workplace and city words spelled by perched rooftop pigeons.
 public enum PigeonWordCatalog {
+    /// Short English abbreviation for each city, always included in that city's pigeon words.
+    public static func abbreviation(for city: GameCity) -> String {
+        switch city {
+        case .newYork: return "NYC"
+        case .losAngeles: return "LA"
+        case .sanFrancisco: return "SF"
+        case .tokyo: return "TYO"
+        case .london: return "LDN"
+        case .barcelona: return "BCN"
+        case .beijing: return "PEK"
+        case .shanghai: return "SHA"
+        case .bangkok: return "BKK"
+        }
+    }
+
     public static func words(for city: GameCity) -> [String] {
         switch city {
         case .newYork:
-            return ["WORK", "HUSTLE", "9TO5", "EXIT"]
+            return ["NYC", "6PM", "WORK", "HUSTLE", "9TO5", "EXIT", "BYE", "RUN", "NOPE", "YOLO", "ZOOM", "GG"]
         case .losAngeles:
-            return ["OFFICE", "CALL", "WRAP", "SUN"]
+            return ["LA", "6PM", "OFFICE", "CALL", "WRAP", "SUN", "COOL", "FREE", "BYE", "YAY", "FLY", "NICE"]
         case .sanFrancisco:
-            return ["SHIP", "WORK", "MEET", "PING"]
+            return ["SF", "SHIP", "WORK", "MEET", "PING", "OFF", "6PM", "DONE", "QUIT", "EPIC", "GO", "NOPE"]
         case .tokyo:
-            return ["ZANGYO", "WORK", "EKI", "HOME"]
+            return ["TYO", "ZANGYO", "WORK", "EKI", "HOME", "6PM", "BYE", "RUN", "FREE", "REST", "OK", "YAY"]
         case .london:
-            return ["OFFICE", "MIND", "TEA", "GAP"]
+            return ["LDN", "OFFICE", "MIND", "TEA", "GAP", "6PM", "BYE", "DASH", "SKIP", "LATE", "GG", "COOL"]
         case .barcelona:
-            return ["SIESTA", "WORK", "SOL", "FREE"]
+            return ["BCN", "SIESTA", "WORK", "SOL", "FREE", "NAP", "BYE", "YAY", "SUN", "GO", "NICE", "TIME"]
         case .beijing:
-            return ["WORK", "XIABAN", "996", "RUN"]
+            return ["PEK", "XIABAN", "WORK", "996", "RUN", "6PM", "BYE", "OFF", "HOME", "FREE", "NOPE", "WOO"]
         case .shanghai:
-            return ["OFFICE", "KPI", "WAIT", "GO"]
+            return ["SHA", "OFFICE", "KPI", "WAIT", "GO", "6PM", "BYE", "FAST", "ZOOM", "DONE", "GG", "EPIC"]
         case .bangkok:
-            return ["OFFICE", "WORK", "CHILL", "BYE"]
+            return ["BKK", "OFFICE", "WORK", "CHILL", "BYE", "6PM", "FREE", "SUN", "YAY", "REST", "COOL", "FLY"]
         }
     }
 }

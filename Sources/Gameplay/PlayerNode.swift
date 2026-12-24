@@ -1532,6 +1532,7 @@ public final class PlayerNode: SKNode {
     private func updateAuraVisual() {
         if cosmeticAuraNode.parent == nil {
             cosmeticAuraNode.lineWidth = 1.6
+            cosmeticAuraNode.isAntialiased = false
             cosmeticAuraNode.zPosition = -1
             cosmeticAuraNode.position = CGPoint(x: 0, y: 2)
             addChild(cosmeticAuraNode)

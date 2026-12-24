@@ -130,6 +130,63 @@ public struct MissionProgress: Identifiable, Codable, Equatable, Sendable {
     }
 }
 
+// MARK: - Career Achievements
+
+public enum CareerAchievement: String, CaseIterable, Identifiable, Sendable {
+    case firstEscape
+    case marathonRunner
+    case comboKing
+    case salaryHunter
+    case contractMaster
+    case slideSpecialist
+
+    public var id: String { rawValue }
+
+    public var target: Int {
+        switch self {
+        case .firstEscape: return 100
+        case .marathonRunner: return 3_000
+        case .comboKing: return 10
+        case .salaryHunter: return 1_500
+        case .contractMaster: return 10
+        case .slideSpecialist: return 25
+        }
+    }
+
+    public var cashReward: Int {
+        switch self {
+        case .firstEscape: return 150
+        case .marathonRunner: return 350
+        case .comboKing: return 250
+        case .salaryHunter: return 450
+        case .contractMaster: return 400
+        case .slideSpecialist: return 280
+        }
+    }
+
+    public var xpReward: Int {
+        switch self {
+        case .firstEscape: return 40
+        case .marathonRunner: return 80
+        case .comboKing: return 60
+        case .salaryHunter: return 100
+        case .contractMaster: return 90
+        case .slideSpecialist: return 65
+        }
+    }
+
+    public var iconName: String {
+        switch self {
+        case .firstEscape: return "figure.run"
+        case .marathonRunner: return "map.fill"
+        case .comboKing: return "flame.fill"
+        case .salaryHunter: return "banknote.fill"
+        case .contractMaster: return "checkmark.seal.fill"
+        case .slideSpecialist: return "arrow.down.to.line"
+        }
+    }
+}
+
 // MARK: - Observable Mission Store
 
 @MainActor
@@ -161,6 +218,9 @@ public final class MissionStore {
         var ownedTrailSkins: [String]?
         var ownedAuras: [String]?
         var ownedTints: [String]?
+        var bestComboEver: Int?
+        var totalSlidesEver: Int?
+        var claimedAchievementIDs: [String]?
     }
 
     // MARK: - Published Progression State
@@ -175,6 +235,44 @@ public final class MissionStore {
     public private(set) var ownedTrailSkins: Set<TrailSkin> = [.classic]
     public private(set) var ownedAuras: Set<PlayerAura> = [.none]
     public private(set) var ownedTints: Set<PlayerTint> = [.original]
+    public private(set) var bestComboEver: Int = 0
+    public private(set) var totalSlidesEver: Int = 0
+    public private(set) var claimedAchievements: Set<CareerAchievement> = []
+
+    public func achievementProgress(_ achievement: CareerAchievement) -> Int {
+        switch achievement {
+        case .firstEscape:
+            return min(achievement.target, max(totalDistanceMeters, defaults.integer(forKey: "verge.bestDistance")))
+        case .marathonRunner:
+            return min(achievement.target, totalDistanceMeters)
+        case .comboKing:
+            return min(achievement.target, bestComboEver)
+        case .salaryHunter:
+            return min(achievement.target, totalEarned)
+        case .contractMaster:
+            return min(achievement.target, totalCompletedMissions)
+        case .slideSpecialist:
+            return min(achievement.target, totalSlidesEver)
+        }
+    }
+
+    public func isAchievementClaimed(_ achievement: CareerAchievement) -> Bool {
+        claimedAchievements.contains(achievement)
+    }
+
+    @discardableResult
+    public func claimAchievement(_ achievement: CareerAchievement) -> Bool {
+        guard !claimedAchievements.contains(achievement),
+              achievementProgress(achievement) >= achievement.target else {
+            return false
+        }
+        claimedAchievements.insert(achievement)
+        walletBalance += achievement.cashReward
+        totalEarned += achievement.cashReward
+        totalXP += achievement.xpReward
+        saveState()
+        return true
+    }
 
     public var level: Int {
         1 + totalXP / Self.xpPerLevel
@@ -386,6 +484,8 @@ public final class MissionStore {
         let finalCombo = max(runMaxCombo, safeMaxCombo)
 
         totalDistanceMeters += finalDistance
+        bestComboEver = max(bestComboEver, finalCombo)
+        totalSlidesEver += finalSlides
 
         let remainingDistanceDelta = max(0, finalDistance - appliedCumulativeRunDistance)
         if remainingDistanceDelta > 0 {
@@ -432,6 +532,9 @@ public final class MissionStore {
         ownedTrailSkins = [.classic]
         ownedAuras = [.none]
         ownedTints = [.original]
+        bestComboEver = 0
+        totalSlidesEver = 0
+        claimedAchievements = []
         nextMissionSequence = 1
         nextKindIndex = 0
         resetRunCounters()
@@ -623,6 +726,13 @@ public final class MissionStore {
                 if let tint = PlayerTint(rawValue: raw) { tints.insert(tint) }
             }
             ownedTints = tints
+            bestComboEver = max(0, decoded.bestComboEver ?? 0)
+            totalSlidesEver = max(0, decoded.totalSlidesEver ?? 0)
+            var claimed: Set<CareerAchievement> = []
+            for raw in decoded.claimedAchievementIDs ?? [] {
+                if let ach = CareerAchievement(rawValue: raw) { claimed.insert(ach) }
+            }
+            claimedAchievements = claimed
             return true
         } catch {
             return false
@@ -645,7 +755,10 @@ public final class MissionStore {
             totalEarned: totalEarned,
             ownedTrailSkins: ownedTrailSkins.map(\.rawValue).sorted(),
             ownedAuras: ownedAuras.map(\.rawValue).sorted(),
-            ownedTints: ownedTints.map(\.rawValue).sorted()
+            ownedTints: ownedTints.map(\.rawValue).sorted(),
+            bestComboEver: bestComboEver,
+            totalSlidesEver: totalSlidesEver,
+            claimedAchievementIDs: claimedAchievements.map(\.rawValue).sorted()
         )
         guard let data = try? JSONEncoder().encode(state) else { return }
         defaults.set(data, forKey: Self.storageKey)

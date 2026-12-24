@@ -845,9 +845,77 @@ public struct MenuOverlayView: View {
                         }
                     }
                     .padding(11)
-                    .frame(maxWidth: .infinity, minHeight: 112, alignment: .topLeading)
+                    .frame(maxWidth: .infinity, minHeight: 96, alignment: .topLeading)
                     .background(RoundedRectangle(cornerRadius: 13, style: .continuous).fill(.white.opacity(0.08)))
                     .overlay(RoundedRectangle(cornerRadius: 13, style: .continuous).stroke(mission.isCompleted ? Color.green.opacity(0.45) : .white.opacity(0.14), lineWidth: 0.9))
+                }
+            }
+
+            // Expandable Career Achievements strip (one-time big cash + XP payouts)
+            VStack(alignment: .leading, spacing: 6) {
+                Text(L10n.achievementsTitle)
+                    .font(.system(size: 10.5, weight: .bold, design: .rounded))
+                    .foregroundStyle(.white.opacity(0.72))
+
+                ScrollView(.horizontal, showsIndicators: false) {
+                    HStack(spacing: 7) {
+                        ForEach(CareerAchievement.allCases) { ach in
+                            let progress = store.achievementProgress(ach)
+                            let done = progress >= ach.target
+                            let claimed = store.isAchievementClaimed(ach)
+                            let canClaim = done && !claimed
+                            Button {
+                                guard canClaim else { return }
+                                if store.claimAchievement(ach) {
+                                    UINotificationFeedbackGenerator().notificationOccurred(.success)
+                                }
+                            } label: {
+                                VStack(alignment: .leading, spacing: 4) {
+                                    HStack(spacing: 4) {
+                                        Image(systemName: claimed ? "checkmark.seal.fill" : ach.iconName)
+                                            .font(.system(size: 10, weight: .bold))
+                                            .foregroundStyle(claimed ? .green : (canClaim ? Color(hex: 0xFFE066) : palette.accentColor))
+                                        Text("\(progress)/\(ach.target)")
+                                            .font(.system(size: 9.5, weight: .bold, design: .rounded))
+                                            .monospacedDigit()
+                                            .foregroundStyle(.white.opacity(0.68))
+                                        Spacer(minLength: 2)
+                                        if canClaim {
+                                            Text(L10n.claimRewardLabel)
+                                                .font(.system(size: 9, weight: .black, design: .rounded))
+                                                .foregroundStyle(Color(red: 0.08, green: 0.09, blue: 0.12))
+                                                .padding(.horizontal, 5)
+                                                .padding(.vertical, 1.5)
+                                                .background(Capsule().fill(Color(hex: 0xFFE066)))
+                                        }
+                                    }
+                                    Text(L10n.achievementTitle(ach))
+                                        .font(.system(size: 11, weight: .bold, design: .rounded))
+                                        .foregroundStyle(.white.opacity(claimed ? 0.55 : 0.95))
+                                        .lineLimit(1)
+                                    GeometryReader { geo in
+                                        ZStack(alignment: .leading) {
+                                            Capsule().fill(.white.opacity(0.12))
+                                            Capsule()
+                                                .fill(claimed ? Color.green : (canClaim ? Color(hex: 0xFFE066) : palette.accentColor))
+                                                .frame(width: geo.size.width * min(1, Double(progress) / Double(max(1, ach.target))))
+                                        }
+                                    }
+                                    .frame(height: 3.5)
+                                    Text("+\(L10n.salaryText(ach.cashReward)) · +\(ach.xpReward) XP")
+                                        .font(.system(size: 9.5, weight: .heavy, design: .rounded))
+                                        .monospacedDigit()
+                                        .foregroundStyle(claimed ? .white.opacity(0.4) : Color(hex: 0xFFE066))
+                                }
+                                .padding(8)
+                                .frame(width: 148, alignment: .topLeading)
+                                .background(RoundedRectangle(cornerRadius: 11, style: .continuous).fill(canClaim ? Color(hex: 0xFFE066).opacity(0.14) : .white.opacity(0.06)))
+                                .overlay(RoundedRectangle(cornerRadius: 11, style: .continuous).stroke(canClaim ? Color(hex: 0xFFE066).opacity(0.65) : (claimed ? Color.green.opacity(0.32) : .white.opacity(0.12)), lineWidth: canClaim ? 1.2 : 0.8))
+                            }
+                            .buttonStyle(MenuSpringButtonStyle())
+                            .disabled(!canClaim)
+                        }
+                    }
                 }
             }
         }

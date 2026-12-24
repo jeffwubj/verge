@@ -1321,4 +1321,23 @@ public enum L10n {
     public static var statTotalEarnedLabel: String {
         pick(zh: "累计薪资", ja: "累計報酬", ko: "누적 급여", en: "EARNED", fr: "GAGNÉ", es: "GANADO")
     }
+
+    public static var achievementsTitle: String {
+        pick(zh: "职场成就（点击领奖）", ja: "実績（タップで受取）", ko: "업적 (탭하여 수령)", en: "CAREER ACHIEVEMENTS", fr: "SUCCÈS", es: "LOGROS")
+    }
+
+    public static var claimRewardLabel: String {
+        pick(zh: "领取", ja: "受取", ko: "수령", en: "CLAIM", fr: "PRENDRE", es: "RECLAMAR")
+    }
+
+    public static func achievementTitle(_ achievement: CareerAchievement) -> String {
+        switch achievement {
+        case .firstEscape: return pick(zh: "首次逃出 100m", ja: "初脱出 100m", ko: "첫 탈출 100m", en: "Escape 100m", fr: "Fuir 100m", es: "Escapa 100m")
+        case .marathonRunner: return pick(zh: "累计逃离 3000m", ja: "累計 3000m", ko: "누적 3000m", en: "3000m Total", fr: "3000m au total", es: "3000m total")
+        case .comboKing: return pick(zh: "达成 ×10 连击", ja: "×10 コンボ", ko: "×10 콤보", en: "×10 Combo", fr: "Combo ×10", es: "Combo ×10")
+        case .salaryHunter: return pick(zh: "累计赚取 $1,500", ja: "累計 $1,500", ko: "누적 $1,500", en: "Earn $1,500", fr: "Gagner $1,500", es: "Gana $1,500")
+        case .contractMaster: return pick(zh: "完成 10 个任务", ja: "ミッション 10個", ko: "미션 10개", en: "10 Contracts", fr: "10 contrats", es: "10 contratos")
+        case .slideSpecialist: return pick(zh: "累计滑铲 25 次", ja: "スライディング 25回", ko: "슬라이드 25회", en: "25 Slides", fr: "25 glissades", es: "25 deslices")
+        }
+    }
 }

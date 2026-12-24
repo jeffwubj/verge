@@ -42,6 +42,9 @@ protocol GameCenterService: AnyObject {
     /// player has to sign in, and again with `nil` once authentication settles.
     func setAuthenticateHandler(_ handler: @escaping @MainActor (UIViewController?, Error?) -> Void)
     func submitScore(_ score: Int, leaderboardID: String) async throws
+    /// Opens one leaderboard. `present` is only used on iOS 17, where the game still
+    /// has to show the leaderboard view controller itself.
+    func showLeaderboard(id: String, present: @escaping @MainActor (UIViewController) -> Void)
 }
 
 /// Live GameKit implementation. Failures are reported to the caller, never thrown into the game.
@@ -75,6 +78,30 @@ final class LiveGameCenterService: GameCenterService {
             player: GKLocalPlayer.local,
             leaderboardIDs: [leaderboardID]
         )
+    }
+
+    func showLeaderboard(id: String, present: @escaping @MainActor (UIViewController) -> Void) {
+        if #available(iOS 18.0, *) {
+            // iOS 26 replaced GKGameCenterViewController with the access-point dashboard.
+            // On iOS 26 and 27, presenting the old controller does not open Game Center.
+            // Leave the access point inactive so its banner does not cover the HUD; trigger
+            // still opens this one leaderboard.
+            GKAccessPoint.shared.isActive = false
+            GKAccessPoint.shared.trigger(
+                leaderboardID: id,
+                playerScope: .global,
+                timeScope: .allTime,
+                handler: nil
+            )
+        } else {
+            present(Self.makeLeaderboardController(id: id))
+        }
+    }
+
+    /// iOS 17 only. Newer systems open the leaderboard through `GKAccessPoint`.
+    @available(iOS, deprecated: 26.0, message: "Used only on iOS 17, where GKAccessPoint cannot open one leaderboard.")
+    private static func makeLeaderboardController(id: String) -> GKGameCenterViewController {
+        GKGameCenterViewController(leaderboardID: id, playerScope: .global, timeScope: .allTime)
     }
 }
 
@@ -198,17 +225,12 @@ final class GameCenterManager {
             requestSignIn()
             return
         }
-        // GKGameCenterViewController is deprecated in the iOS 26 SDK in favor of GKAccessPoint,
-        // whose floating banner would cover the HUD. The view controller still works and is
-        // the only way to open one specific board from our own button.
-        let controller = Self.makeLeaderboardController(id: GameCenterLeaderboard.board(for: mode).rawValue)
-        controller.gameCenterDelegate = leaderboardDelegate
-        present(controller)
-    }
-
-    @available(iOS, deprecated: 26.0, message: "GKAccessPoint would cover the HUD; see showLeaderboard(for:).")
-    private static func makeLeaderboardController(id: String) -> GKGameCenterViewController {
-        GKGameCenterViewController(leaderboardID: id, playerScope: .global, timeScope: .allTime)
+        service.showLeaderboard(id: GameCenterLeaderboard.board(for: mode).rawValue) { [leaderboardDelegate] controller in
+            if let leaderboard = controller as? GKGameCenterViewController {
+                leaderboard.gameCenterDelegate = leaderboardDelegate
+            }
+            self.present(controller)
+        }
     }
 
     /// Re-runs authentication so GameKit can offer the sign-in screen to a signed-out player.

@@ -167,10 +167,18 @@ final class GameCenterTests: XCTestCase {
         manager.authenticate { presented.append($0) }
 
         manager.showLeaderboard(for: daily)
-        XCTAssertEqual(presented.count, 1)
+        XCTAssertEqual(service.shownLeaderboardIDs, [GameCenterLeaderboard.dailyDistance.rawValue])
         XCTAssertEqual(service.handlerInstallCount, 1, "Signed in: no new sign-in request")
-        // The leaderboard screen is deprecated in the iOS 26 SDK but still the one the game uses.
-        XCTAssertTrue(presented.first is GKGameCenterViewController)
+        XCTAssertTrue(presented.isEmpty, "The fake records the request; it does not present a screen")
+    }
+
+    func testLeaderboardButtonSignedOutDoesNotOpenABoard() {
+        let service = FakeGameCenterService()
+        let manager = GameCenterManager(service: service)
+        manager.authenticate { _ in }
+
+        manager.showLeaderboard(for: .endless)
+        XCTAssertTrue(service.shownLeaderboardIDs.isEmpty)
     }
 
     func testLeaderboardStringsAreLocalizedInAllSixLanguages() {
@@ -198,6 +206,7 @@ private final class FakeGameCenterService: GameCenterService {
     var submitError: Error?
     private(set) var submissions: [Submission] = []
     private(set) var handlerInstallCount = 0
+    private(set) var shownLeaderboardIDs: [String] = []
     private var handler: (@MainActor (UIViewController?, Error?) -> Void)?
 
     var isAuthenticated: Bool { authenticated }
@@ -210,6 +219,10 @@ private final class FakeGameCenterService: GameCenterService {
     func submitScore(_ score: Int, leaderboardID: String) async throws {
         submissions.append(Submission(score: score, leaderboardID: leaderboardID))
         if let submitError { throw submitError }
+    }
+
+    func showLeaderboard(id: String, present: @escaping @MainActor (UIViewController) -> Void) {
+        shownLeaderboardIDs.append(id)
     }
 
     func fire(viewController: UIViewController?, error: Error?) {

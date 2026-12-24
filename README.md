@@ -4,7 +4,7 @@
 
 > **今天坚决不加班。** 晚上 9:55，推开办公室大门，甩开丢笔记本的暴怒老板，穿过九座城市的屋顶。跑丢公文包、跑掉皮鞋、脱到只剩白背心，也要准点逃离。
 
-一款基于 **Swift + SpriteKit + SwiftUI** 的 iOS 17+ 横屏单手像素风无尽跑酷游戏（仓库名 `Verge`，Bundle ID `net.hyperpurity.offtheclock`）。当前版本 0.0.4（build 44），在 TestFlight 内测，尚未提交 App Store 正式审核。单机运行，无自建账号、无自建服务器。游戏本身离线可玩，进度只存在本机；玩家可选择登录 Game Center，登录后每局的逃离距离会以玩家的 Game Center 身份提交到 Apple 的两个排行榜（无尽为历史总榜，每日榜每天 00:00 UTC 重置）。不登录或离线时不提交任何数据。
+一款基于 **Swift + SpriteKit + SwiftUI** 的 iOS 17+ 横屏单手像素风无尽跑酷游戏（仓库名 `Verge`，Bundle ID `net.hyperpurity.offtheclock`）。当前版本 0.0.4（build 45），在 TestFlight 内测，尚未提交 App Store 正式审核。单机运行，无自建账号、无自建服务器。游戏本身离线可玩，进度只存在本机；玩家可选择登录 Game Center，登录后每局的逃离距离会以玩家的 Game Center 身份提交到 Apple 的两个排行榜（无尽为历史总榜，每日榜每天 00:00 UTC 重置）。不登录或离线时不提交任何数据。
 
 桌面名称跟随系统语言，并保持短名以免主屏幕截断：简体中文「准点下班」、日本語「定時退社」、한국어「정시 퇴근」、English「Off The Clock」、Français「Fin de service」、Español「Fin de jornada」。游戏内标题带上逃离：准点下班：逃离、定時退社：脱出、정시 퇴근: 탈출、OFF THE CLOCK: ESCAPE、FIN DE SERVICE : ÉVASION、FIN DE JORNADA: ESCAPE。其他语言显示英文名。繁体中文设备使用简体中文文案。App Store 主名称是 Off The Clock: Escape。
 

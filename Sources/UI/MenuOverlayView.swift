@@ -1280,17 +1280,17 @@ public struct MenuOverlayView: View {
 private extension MusicTrack {
     var menuLabel: String {
         switch self {
-        case .run: return "160 Loop"
-        case .daringescape: return "The Rush"
-        case .machrunner: return "Liquid Flame"
+        case .run: return "Synth House"
+        case .daringescape: return "Space Wave"
+        case .machrunner: return "Cyber Moon"
         }
     }
 
     var compactMenuLabel: String {
         switch self {
-        case .run: return "Loop"
-        case .daringescape: return "Rush"
-        case .machrunner: return "Flame"
+        case .run: return "House"
+        case .daringescape: return "Space"
+        case .machrunner: return "Moon"
         }
     }
 }

@@ -145,28 +145,47 @@ final class CityEncounter {
         root.name = "cityEncounter.\(kind.rawValue)"
         root.zPosition = GameConfig.playerZ - 4
         let ink = UIColor(white: 0.07, alpha: 0.94)
+        let steelDark = UIColor(red: 0.19, green: 0.23, blue: 0.30, alpha: 1)
+        let steelMid = UIColor(red: 0.33, green: 0.39, blue: 0.48, alpha: 1)
+        let steelLight = UIColor(red: 0.62, green: 0.70, blue: 0.79, alpha: 1)
         let accent: UIColor = kind == .tunnel ? .cyan : .orange
-        func bar(_ x: CGFloat, _ y: CGFloat, _ w: CGFloat, _ h: CGFloat, _ color: UIColor) {
+        func bar(_ x: CGFloat, _ y: CGFloat, _ w: CGFloat, _ h: CGFloat, _ color: UIColor, z: CGFloat = 0.05) {
             let block = SKSpriteNode(color: color, size: CGSize(width: w, height: h))
-            block.position = CGPoint(x: x, y: y)
+            block.position = CGPoint(x: x.rounded(), y: y.rounded())
+            block.zPosition = z
             root.addChild(block)
+        }
+        func outlined(_ x: CGFloat, _ y: CGFloat, _ w: CGFloat, _ h: CGFloat, _ fill: UIColor, top: UIColor? = nil, z: CGFloat = 0.1) {
+            bar(x, y, w + 2, h + 2, ink, z: z - 0.02)
+            bar(x, y, w, h, fill, z: z)
+            if let top, h >= 2 {
+                bar(x, y + h * 0.5 - 0.5, w, 1, top, z: z + 0.02)
+            }
         }
         for side: CGFloat in [-1, 1] {
             if kind == .tunnel {
-                bar(side * 60, 16, 10, 32, ink)
+                // Dark steel gantry posts with stepped arched hood brackets
+                outlined(side * 60, 16, 10, 32, steelDark, top: steelLight, z: 0.1)
+                bar(side * 60, 16, 2, 24, steelMid, z: 0.12)
                 for step in 0..<5 {
-                    bar(side * (60 - CGFloat(step * 5)), 32 + CGFloat(step * 4), 10, 5, accent)
+                    let sx = side * (60 - CGFloat(step * 5))
+                    let sy = 32 + CGFloat(step * 4)
+                    outlined(sx, sy, 10, 5, steelMid, top: accent, z: 0.14)
                 }
             } else {
-                bar(side * 56, 30, 8, 60, ink)
-                bar(side * 56, 58, 10, 5, accent)
-                for step in 1...5 {
-                    let h = CGFloat(42 - step * 5)
-                    bar(side * CGFloat(56 - step * 9), h / 2, 2, h, accent)
+                // Courier gate: riveted steel pylon with slatted wooden/iron wing panels
+                outlined(side * 56, 30, 8, 60, steelDark, top: steelLight, z: 0.1)
+                outlined(side * 56, 58, 12, 6, steelMid, top: accent, z: 0.14)
+                for step in 1...4 {
+                    let h = CGFloat(38 - step * 6)
+                    let sx = side * CGFloat(56 - step * 10)
+                    outlined(sx, h * 0.5, 4, h, steelDark, top: accent, z: 0.12)
                 }
             }
         }
-        bar(0, 2, 96, 4, accent)
+        // Threshold steel deck plate with hazard accent trim
+        outlined(0, 2.5, 96, 5, steelDark, top: steelLight, z: 0.08)
+        bar(0, 2.5, 88, 2, accent.withAlphaComponent(0.9), z: 0.12)
         let prize = SKNode()
         prize.name = "prize"
         if kind == .tunnel {

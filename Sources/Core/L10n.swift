@@ -1248,7 +1248,7 @@ public enum L10n {
         pick(zh: "美术筹备中", ja: "アート準備中", ko: "아트 준비 중", en: "Art soon", fr: "Visuel bientôt", es: "Arte pronto")
     }
 
-    // MARK: - Trail Skins
+    // MARK: - Trail Skins & Cosmetic Shop
 
     public static func skinDisplayName(for skin: TrailSkin) -> String {
         switch skin {
@@ -1257,6 +1257,68 @@ public enum L10n {
         case .neonDual: return pick(zh: "Excel 荧光线", ja: "表計算ネオン", ko: "스프레드시트 네온", en: "SPREADSHEET", fr: "TABLEUR", es: "HOJA DE CÁLCULO")
         case .ember: return pick(zh: "咖啡热气", ja: "コーヒーの湯気", ko: "커피 김", en: "ESPRESSO", fr: "EXPRESSO", es: "EXPRÉS")
         case .arc: return pick(zh: "消息电弧", ja: "通知のアーク", ko: "알림 아크", en: "PING ARC", fr: "ARC DE NOTIF", es: "ARCO DE AVISO")
+        case .goldRush: return pick(zh: "年终奖碎金", ja: "賞与の金粉", ko: "보너스 금가루", en: "BONUS GOLD", fr: "PRIME D'OR", es: "BONO DORADO")
         }
+    }
+
+    public static func auraDisplayName(for aura: PlayerAura) -> String {
+        switch aura {
+        case .none: return pick(zh: "素颜通勤", ja: "ナチュラル", ko: "기본", en: "NATURAL", fr: "NATUREL", es: "NATURAL")
+        case .mintBreeze: return pick(zh: "清风护体", ja: "ミントの風", ko: "민트 바람", en: "MINT BREEZE", fr: "BRISE MENTHE", es: "BRISA MENTA")
+        case .amberSpark: return pick(zh: "加班余温", ja: "残業の火花", ko: "야근 불꽃", en: "AMBER SPARK", fr: "ÉTINCELLE", es: "CHISPA ÁMBAR")
+        case .overtimeRed: return pick(zh: "KPI 狂暴", ja: "KPI オーラ", ko: "KPI 오라", en: "KPI FURY", fr: "FURIE KPI", es: "FURIA KPI")
+        case .rainbowHalo: return pick(zh: "准点光环", ja: "定時ヘイロー", ko: "정시 후광", en: "CLOCK HALO", fr: "HALO 18H", es: "HALO LIBRE")
+        }
+    }
+
+    public static func tintDisplayName(for tint: PlayerTint) -> String {
+        switch tint {
+        case .original: return pick(zh: "原色风衣", ja: "オリジナル", ko: "기본 코트", en: "ORIGINAL", fr: "ORIGINAL", es: "ORIGINAL")
+        case .midnight: return pick(zh: "深夜西装", ja: "ミッドナイト", ko: "미드나잇", en: "MIDNIGHT", fr: "MINUIT", es: "MEDIANOCHE")
+        case .espresso: return pick(zh: "拿铁暖棕", ja: "エスプレッソ", ko: "에스프레소", en: "LATTE", fr: "CAFÉ", es: "CAFÉ")
+        case .sakura: return pick(zh: "春日粉雾", ja: "さくら", ko: "벚꽃", en: "SAKURA", fr: "SAKURA", es: "SAKURA")
+        case .cyber: return pick(zh: "赛博青柠", ja: "サイバー", ko: "사이버", en: "CYBER", fr: "CYBER", es: "CÍBER")
+        case .gilded: return pick(zh: "金色传说", ja: "ゴールド", ko: "골드", en: "GILDED", fr: "DORÉ", es: "DORADO")
+        }
+    }
+
+    public static var drawerTabMissions: String {
+        pick(zh: "任务", ja: "ミッション", ko: "미션", en: "Missions", fr: "Missions", es: "Misiones")
+    }
+
+    public static var drawerTabShop: String {
+        pick(zh: "外观商店", ja: "ショップ", ko: "상점", en: "Shop", fr: "Boutique", es: "Tienda")
+    }
+
+    public static var shopCategoryTrails: String {
+        pick(zh: "尾迹", ja: "トレイル", ko: "트레일", en: "Trails", fr: "Traînées", es: "Estelas")
+    }
+
+    public static var shopCategoryAuras: String {
+        pick(zh: "光环", ja: "オーラ", ko: "오라", en: "Auras", fr: "Auras", es: "Auras")
+    }
+
+    public static var shopCategoryTints: String {
+        pick(zh: "色调", ja: "カラー", ko: "틴트", en: "Tints", fr: "Teintes", es: "Tonos")
+    }
+
+    public static var shopEquippedLabel: String {
+        pick(zh: "使用中", ja: "装着中", ko: "사용 중", en: "EQUIPPED", fr: "ÉQUIPÉ", es: "EQUIPADO")
+    }
+
+    public static var shopOwnedLabel: String {
+        pick(zh: "已拥有", ja: "所持", ko: "보유", en: "OWNED", fr: "ACQUIS", es: "TUYO")
+    }
+
+    public static var statTotalDistanceLabel: String {
+        pick(zh: "总里程", ja: "累計距離", ko: "누적 거리", en: "TOTAL DIST", fr: "DISTANCE", es: "DISTANCIA")
+    }
+
+    public static var statMissionsDoneLabel: String {
+        pick(zh: "已完成", ja: "達成数", ko: "완료", en: "CLEARED", fr: "COMPLÉTÉ", es: "HECHO")
+    }
+
+    public static var statTotalEarnedLabel: String {
+        pick(zh: "累计薪资", ja: "累計報酬", ko: "누적 급여", en: "EARNED", fr: "GAGNÉ", es: "GANADO")
     }
 }

@@ -303,6 +303,16 @@ public final class HUDState {
             selectedTrailSkin.save()
         }
     }
+    public var selectedAura: PlayerAura {
+        didSet {
+            selectedAura.save()
+        }
+    }
+    public var selectedTint: PlayerTint {
+        didSet {
+            selectedTint.save()
+        }
+    }
     public var runMode: RunMode {
         didSet {
             refreshDailyBestCache()
@@ -417,6 +427,8 @@ public final class HUDState {
         selectedCity: GameCity? = nil,
         selectedTrack: MusicTrack? = nil,
         selectedTrailSkin: TrailSkin? = nil,
+        selectedAura: PlayerAura? = nil,
+        selectedTint: PlayerTint? = nil,
         runMode: RunMode = .endless,
         missions: MissionStore? = nil,
         isMuted: Bool? = nil
@@ -436,6 +448,8 @@ public final class HUDState {
             self.selectedTrack = .run
         }
         self.selectedTrailSkin = selectedTrailSkin ?? TrailSkin.loadSaved()
+        self.selectedAura = selectedAura ?? PlayerAura.loadSaved()
+        self.selectedTint = selectedTint ?? PlayerTint.loadSaved()
         self.runMode = runMode
         self.missions = missions ?? MissionStore(defaults: defaults)
         self.isMuted = isMuted ?? defaults.bool(forKey: StorageKey.isMuted)

@@ -132,9 +132,15 @@ final class OfficeMeeting {
             pixel.zPosition = CGFloat(root.children.count) * 0.001
             root.addChild(pixel)
         }
+        let steelMid = UIColor(red: 0.30, green: 0.34, blue: 0.42, alpha: 1)
         if offer {
-            block(0, 2, 96, 4, ink)
-            block(0, 3, 96, 2, gold)
+            // Grounded pixel-art threshold mat with brass trim and corner studs.
+            block(0, 2, 98, 7, ink)
+            block(0, 2, 94, 5, steelMid)
+            block(0, 3, 88, 2, gold)
+            for sx in [-42, 42] {
+                block(sx, 2, 3, 3, gold)
+            }
             RooftopIcon.meeting.place(in: root, x: 0, y: 47)
             RooftopIcon.arrow.place(in: root, x: 0, y: 26, angle: -.pi / 2)
         } else {

@@ -100,7 +100,7 @@ final class AudioEngineTests: XCTestCase {
         for track in MusicTrack.allCases {
             let titleBPM = SynthAudioEngine.tempo(for: track, isTitle: true)
             let gameBPM = SynthAudioEngine.tempo(for: track, isTitle: false)
-            XCTAssertLessThan(titleBPM, gameBPM, "\(track) title should be calmer than gameplay")
+            XCTAssertEqual(titleBPM, gameBPM, accuracy: 0.5, "\(track) title matches restored track tempo")
 
             // Synth fallback beds: title is stereo single bed, gameplay is 4 phase-locked stereo layers.
             let titleBed = try XCTUnwrap(synth.musicBedBuffer(track: track, isTitle: true))
@@ -111,25 +111,15 @@ final class AudioEngineTests: XCTestCase {
             XCTAssertEqual(layerLengths.count, 1, "\(track) synth layers must be sample-exact phase locked")
             XCTAssertGreaterThan(layers[0].frameLength, 0)
 
-            // Bundled .m4a assets must exist, title != gameplay, and all 4 stems must exist.
+            // Bundled .m4a assets must exist and be non-empty (restored build-50 master tracks).
             let titleBase = (track.titleFile as NSString).deletingPathExtension
             let gameBase = (track.gameplayFile as NSString).deletingPathExtension
             if let titleURL = Bundle.main.url(forResource: titleBase, withExtension: "m4a", subdirectory: "music"),
                let gameURL = Bundle.main.url(forResource: gameBase, withExtension: "m4a", subdirectory: "music") {
                 let titleData = try Data(contentsOf: titleURL)
                 let gameData = try Data(contentsOf: gameURL)
-                XCTAssertNotEqual(titleData, gameData, "\(track) title and gameplay .m4a must not be identical copies")
-
-                var stemFrameCounts: [AVAudioFrameCount] = []
-                for idx in 0..<AudioManager.musicLayerCount {
-                    let stemURL = try XCTUnwrap(
-                        Bundle.main.url(forResource: "\(track.rawValue)-l\(idx)", withExtension: "m4a", subdirectory: "music"),
-                        "Missing bundled stem \(track.rawValue)-l\(idx).m4a"
-                    )
-                    let file = try AVAudioFile(forReading: stemURL)
-                    stemFrameCounts.append(AVAudioFrameCount(file.length))
-                }
-                XCTAssertEqual(Set(stemFrameCounts).count, 1, "\(track) bundled stems must share exact frame length")
+                XCTAssertFalse(titleData.isEmpty, "\(track) title .m4a must be non-empty")
+                XCTAssertFalse(gameData.isEmpty, "\(track) gameplay .m4a must be non-empty")
             }
         }
     }

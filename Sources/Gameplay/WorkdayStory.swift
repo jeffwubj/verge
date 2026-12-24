@@ -213,23 +213,50 @@ final class WorkdayStory {
         case .coverClockIn: icon = .meeting
         case .catchLastTrain: icon = .leave
         }
+        let ink = UIColor(red: 0.08, green: 0.09, blue: 0.14, alpha: 1)
+        let steelDark = UIColor(red: 0.20, green: 0.24, blue: 0.31, alpha: 1)
+        let steelLight = UIColor(red: 0.62, green: 0.70, blue: 0.78, alpha: 1)
+        func block(_ x: CGFloat, _ y: CGFloat, _ w: CGFloat, _ h: CGFloat, _ fill: UIColor, z: CGFloat = 0) {
+            let outline = SKSpriteNode(color: ink, size: CGSize(width: w + 2, height: h + 2))
+            outline.position = CGPoint(x: x.rounded(), y: y.rounded())
+            outline.zPosition = z
+            root.addChild(outline)
+            let node = SKSpriteNode(color: fill, size: CGSize(width: w, height: h))
+            node.position = CGPoint(x: x.rounded(), y: y.rounded())
+            node.zPosition = z + 0.01
+            root.addChild(node)
+        }
         icon.place(in: root, x: 0, y: branch == nil ? 45 : 34)
         if let branch {
             let action = Self.requiredAction(story: story, branch: branch)
             let angle: CGFloat = action == .jump ? .pi / 2 : (action == .slide ? -.pi / 2 : 0)
             RooftopIcon.arrow.place(in: root, x: 0, y: 15, angle: angle)
             for step in 0..<4 {
-                let height: CGFloat = action == .jump ? CGFloat(4 + step * 3) : (action == .slide ? 4 : 7)
-                let pixel = SKSpriteNode(color: color, size: CGSize(width: 8, height: height))
-                pixel.position = CGPoint(x: CGFloat(step - 2) * 12, y: -4 + (action == .jump ? CGFloat(step) * 4 : 0))
-                root.addChild(pixel)
+                let height: CGFloat = action == .jump ? CGFloat(5 + step * 3) : (action == .slide ? 5 : 8)
+                let sx = CGFloat(step - 2) * 14 + 7
+                let sy = 1 + height * 0.5
+                block(sx, sy, 8, height, steelDark, z: 0.05)
+                let cap = SKSpriteNode(color: color, size: CGSize(width: 8, height: 2))
+                cap.position = CGPoint(x: sx.rounded(), y: (sy + height * 0.5 - 1).rounded())
+                cap.zPosition = 0.08
+                root.addChild(cap)
             }
         } else {
             RooftopIcon.arrow.place(in: root, x: -23, y: 22, angle: .pi / 2)
             RooftopIcon.arrow.place(in: root, x: 23, y: 22)
         }
-        let bar = SKSpriteNode(color: color, size: CGSize(width: branch == nil ? 88 : 64, height: 4))
-        root.addChild(bar)
+        let padW: CGFloat = branch == nil ? 88 : 66
+        block(0, 2, padW, 5, steelDark, z: 0.02)
+        let trim = SKSpriteNode(color: color, size: CGSize(width: padW - 6, height: 2))
+        trim.position = CGPoint(x: 0, y: 3)
+        trim.zPosition = 0.06
+        root.addChild(trim)
+        for side: CGFloat in [-1, 1] {
+            let stud = SKSpriteNode(color: steelLight, size: CGSize(width: 2, height: 2))
+            stud.position = CGPoint(x: side * (padW * 0.5 - 3), y: 2)
+            stud.zPosition = 0.07
+            root.addChild(stud)
+        }
         return root
     }
 }

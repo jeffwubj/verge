@@ -98,6 +98,11 @@ public struct MissionProgress: Identifiable, Codable, Equatable, Sendable {
     public var current: Int
     public let xpReward: Int
 
+    /// Salary cash bonus awarded when completing this mission.
+    public var cashReward: Int {
+        max(40, xpReward * 2)
+    }
+
     public var isCompleted: Bool {
         current >= target
     }
@@ -151,6 +156,11 @@ public final class MissionStore {
         var totalDistanceMeters: Int
         var nextMissionSequence: Int
         var nextKindIndex: Int
+        var walletBalance: Int?
+        var totalEarned: Int?
+        var ownedTrailSkins: [String]?
+        var ownedAuras: [String]?
+        var ownedTints: [String]?
     }
 
     // MARK: - Published Progression State
@@ -160,6 +170,11 @@ public final class MissionStore {
     public private(set) var totalXP: Int = 0
     public private(set) var totalCompletedMissions: Int = 0
     public private(set) var totalDistanceMeters: Int = 0
+    public private(set) var walletBalance: Int = 0
+    public private(set) var totalEarned: Int = 0
+    public private(set) var ownedTrailSkins: Set<TrailSkin> = [.classic]
+    public private(set) var ownedAuras: Set<PlayerAura> = [.none]
+    public private(set) var ownedTints: Set<PlayerTint> = [.original]
 
     public var level: Int {
         1 + totalXP / Self.xpPerLevel
@@ -190,6 +205,7 @@ public final class MissionStore {
         self.defaults = defaults
         if !loadState() {
             seedDefaultMissions()
+            seedWelcomeBalanceIfNeeded()
             saveState()
         } else {
             let rotated = rotateCompletedMissions()
@@ -197,6 +213,66 @@ public final class MissionStore {
             if rotated || filled {
                 saveState()
             }
+        }
+    }
+
+    // MARK: - Wallet & Cosmetic Shop API
+
+    public func isOwned(trail: TrailSkin) -> Bool {
+        trail.price == 0 || ownedTrailSkins.contains(trail)
+    }
+
+    public func isOwned(aura: PlayerAura) -> Bool {
+        aura.price == 0 || ownedAuras.contains(aura)
+    }
+
+    public func isOwned(tint: PlayerTint) -> Bool {
+        tint.price == 0 || ownedTints.contains(tint)
+    }
+
+    public func depositSalary(_ amount: Int) {
+        guard amount > 0 else { return }
+        walletBalance += amount
+        totalEarned += amount
+        saveState()
+    }
+
+    @discardableResult
+    public func purchase(trail: TrailSkin) -> Bool {
+        guard !isOwned(trail: trail) else { return true }
+        guard walletBalance >= trail.price else { return false }
+        walletBalance -= trail.price
+        ownedTrailSkins.insert(trail)
+        saveState()
+        return true
+    }
+
+    @discardableResult
+    public func purchase(aura: PlayerAura) -> Bool {
+        guard !isOwned(aura: aura) else { return true }
+        guard walletBalance >= aura.price else { return false }
+        walletBalance -= aura.price
+        ownedAuras.insert(aura)
+        saveState()
+        return true
+    }
+
+    @discardableResult
+    public func purchase(tint: PlayerTint) -> Bool {
+        guard !isOwned(tint: tint) else { return true }
+        guard walletBalance >= tint.price else { return false }
+        walletBalance -= tint.price
+        ownedTints.insert(tint)
+        saveState()
+        return true
+    }
+
+    private func seedWelcomeBalanceIfNeeded() {
+        let best = defaults.integer(forKey: "verge.bestScore")
+        if best > 0 && walletBalance == 0 && totalEarned == 0 {
+            let bonus = max(120, min(best, 300))
+            walletBalance = bonus
+            totalEarned = bonus
         }
     }
 
@@ -351,6 +427,11 @@ public final class MissionStore {
         totalXP = 0
         totalCompletedMissions = 0
         totalDistanceMeters = 0
+        walletBalance = 0
+        totalEarned = 0
+        ownedTrailSkins = [.classic]
+        ownedAuras = [.none]
+        ownedTints = [.original]
         nextMissionSequence = 1
         nextKindIndex = 0
         resetRunCounters()
@@ -409,6 +490,8 @@ public final class MissionStore {
         let previousLevel = level
         awardedMissionIDs.insert(mission.id)
         totalXP += mission.xpReward
+        walletBalance += mission.cashReward
+        totalEarned += mission.cashReward
         totalCompletedMissions += 1
         pendingToasts.append(L10n.missionCompletedToast(shortTitle: mission.shortTitle, xp: mission.xpReward))
 
@@ -517,6 +600,29 @@ public final class MissionStore {
             totalDistanceMeters = max(0, decoded.totalDistanceMeters)
             nextMissionSequence = max(1, decoded.nextMissionSequence)
             nextKindIndex = max(0, decoded.nextKindIndex) % Self.initialRotationOrder.count
+            if let savedWallet = decoded.walletBalance {
+                walletBalance = max(0, savedWallet)
+                totalEarned = max(walletBalance, decoded.totalEarned ?? savedWallet)
+            } else {
+                walletBalance = 0
+                totalEarned = 0
+                seedWelcomeBalanceIfNeeded()
+            }
+            var trails: Set<TrailSkin> = [.classic]
+            for raw in decoded.ownedTrailSkins ?? [] {
+                if let skin = TrailSkin(rawValue: raw) { trails.insert(skin) }
+            }
+            ownedTrailSkins = trails
+            var auras: Set<PlayerAura> = [.none]
+            for raw in decoded.ownedAuras ?? [] {
+                if let aura = PlayerAura(rawValue: raw) { auras.insert(aura) }
+            }
+            ownedAuras = auras
+            var tints: Set<PlayerTint> = [.original]
+            for raw in decoded.ownedTints ?? [] {
+                if let tint = PlayerTint(rawValue: raw) { tints.insert(tint) }
+            }
+            ownedTints = tints
             return true
         } catch {
             return false
@@ -534,7 +640,12 @@ public final class MissionStore {
             totalCompletedMissions: totalCompletedMissions,
             totalDistanceMeters: totalDistanceMeters,
             nextMissionSequence: nextMissionSequence,
-            nextKindIndex: nextKindIndex
+            nextKindIndex: nextKindIndex,
+            walletBalance: walletBalance,
+            totalEarned: totalEarned,
+            ownedTrailSkins: ownedTrailSkins.map(\.rawValue).sorted(),
+            ownedAuras: ownedAuras.map(\.rawValue).sorted(),
+            ownedTints: ownedTints.map(\.rawValue).sorted()
         )
         guard let data = try? JSONEncoder().encode(state) else { return }
         defaults.set(data, forKey: Self.storageKey)

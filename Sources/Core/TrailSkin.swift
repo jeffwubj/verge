@@ -1,11 +1,12 @@
 import Foundation
 
-public enum TrailSkin: String, CaseIterable, Identifiable {
+public enum TrailSkin: String, CaseIterable, Identifiable, Sendable {
     case classic
     case prism
     case neonDual
     case ember
     case arc
+    case goldRush
 
     private static let storageKey = "verge.selectedTrailSkin"
 
@@ -18,6 +19,7 @@ public enum TrailSkin: String, CaseIterable, Identifiable {
         case .neonDual: return "Excel 荧光线"
         case .ember: return "咖啡热气"
         case .arc: return "消息电弧"
+        case .goldRush: return "年终奖碎金"
         }
     }
 
@@ -28,6 +30,31 @@ public enum TrailSkin: String, CaseIterable, Identifiable {
         case .neonDual: return "SPREADSHEET"
         case .ember: return "ESPRESSO"
         case .arc: return "PING ARC"
+        case .goldRush: return "YEAR BONUS"
+        }
+    }
+
+    /// Salary price calibrated to ~$150-$220 per average run.
+    public var price: Int {
+        switch self {
+        case .classic: return 0
+        case .prism: return 180
+        case .neonDual: return 380
+        case .ember: return 650
+        case .arc: return 980
+        case .goldRush: return 1500
+        }
+    }
+
+    /// Preview swatch hex colors for the shop UI.
+    public var previewHexes: [UInt32] {
+        switch self {
+        case .classic: return [0xD9E4F5, 0x7A90B2]
+        case .prism: return [0xFF5FA2, 0x5CE1E6, 0xFFE66D]
+        case .neonDual: return [0x38EF7D, 0x00F5D4]
+        case .ember: return [0xFF9F43, 0xEE5253]
+        case .arc: return [0x70E4FF, 0x3D5AF1]
+        case .goldRush: return [0xFFE066, 0xF59F00, 0xFFF3BF]
         }
     }
 
@@ -38,6 +65,7 @@ public enum TrailSkin: String, CaseIterable, Identifiable {
         case .neonDual: return 3
         case .ember: return 4
         case .arc: return 5
+        case .goldRush: return 6
         }
     }
 
@@ -51,6 +79,110 @@ public enum TrailSkin: String, CaseIterable, Identifiable {
             return .classic
         }
         return skin
+    }
+
+    public func save() {
+        UserDefaults.standard.set(rawValue, forKey: Self.storageKey)
+    }
+}
+
+/// Pure-code aura glow & subtle particle ring around the player (no sprite redraws).
+public enum PlayerAura: String, CaseIterable, Identifiable, Sendable {
+    case none
+    case mintBreeze
+    case amberSpark
+    case overtimeRed
+    case rainbowHalo
+
+    private static let storageKey = "verge.selectedPlayerAura"
+
+    public var id: String { rawValue }
+
+    public var price: Int {
+        switch self {
+        case .none: return 0
+        case .mintBreeze: return 220
+        case .amberSpark: return 480
+        case .overtimeRed: return 850
+        case .rainbowHalo: return 1400
+        }
+    }
+
+    public var previewHexes: [UInt32] {
+        switch self {
+        case .none: return [0x6C757D, 0xADB5BD]
+        case .mintBreeze: return [0x64DFDF, 0x80FFDB]
+        case .amberSpark: return [0xFFC857, 0xFF8C42]
+        case .overtimeRed: return [0xFF4D6D, 0xFF758F]
+        case .rainbowHalo: return [0xFF70A6, 0xFFD670, 0x70D6FF]
+        }
+    }
+
+    public static func loadSaved() -> PlayerAura {
+        guard let raw = UserDefaults.standard.string(forKey: storageKey),
+              let aura = PlayerAura(rawValue: raw) else {
+            return .none
+        }
+        return aura
+    }
+
+    public func save() {
+        UserDefaults.standard.set(rawValue, forKey: Self.storageKey)
+    }
+}
+
+/// Subtle color-blend filter applied to the existing player sprite (zero sprite redraws).
+public enum PlayerTint: String, CaseIterable, Identifiable, Sendable {
+    case original
+    case midnight
+    case espresso
+    case sakura
+    case cyber
+    case gilded
+
+    private static let storageKey = "verge.selectedPlayerTint"
+
+    public var id: String { rawValue }
+
+    public var price: Int {
+        switch self {
+        case .original: return 0
+        case .midnight: return 200
+        case .espresso: return 350
+        case .sakura: return 580
+        case .cyber: return 920
+        case .gilded: return 1800
+        }
+    }
+
+    public var tintHex: UInt32 {
+        switch self {
+        case .original: return 0xFFFFFF
+        case .midnight: return 0x5C7CFA
+        case .espresso: return 0xB07D56
+        case .sakura: return 0xFF9EB5
+        case .cyber: return 0x38D9A9
+        case .gilded: return 0xFFD43B
+        }
+    }
+
+    public var blendFactor: Double {
+        switch self {
+        case .original: return 0.0
+        case .midnight: return 0.28
+        case .espresso: return 0.26
+        case .sakura: return 0.28
+        case .cyber: return 0.28
+        case .gilded: return 0.34
+        }
+    }
+
+    public static func loadSaved() -> PlayerTint {
+        guard let raw = UserDefaults.standard.string(forKey: storageKey),
+              let tint = PlayerTint(rawValue: raw) else {
+            return .original
+        }
+        return tint
     }
 
     public func save() {

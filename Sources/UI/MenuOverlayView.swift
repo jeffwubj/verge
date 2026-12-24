@@ -12,14 +12,29 @@ public struct MenuOverlayView: View {
     /// Nil in previews and tests that do not exercise purchases; locked cities then stay locked.
     public let cityPack: CityPackStore?
 
-    @State private var showDrawer = false
     #if DEBUG
+    @State private var showDrawer = ProcessInfo.processInfo.arguments.contains("--show-drawer")
+    @State private var drawerTab: DrawerTab = ProcessInfo.processInfo.arguments.contains("--shop") ? .shop : .missions
     // `--show-city-pack` opens the paywall at launch so it can be screenshotted.
     @State private var showCityPack = ProcessInfo.processInfo.arguments.contains("--show-city-pack")
     #else
+    @State private var showDrawer = false
+    @State private var drawerTab: DrawerTab = .missions
     @State private var showCityPack = false
     #endif
+    @State private var shopCategory: ShopCategory = .trails
     @State private var topBarWidth: CGFloat = 780
+
+    private enum DrawerTab: Hashable {
+        case missions
+        case shop
+    }
+
+    private enum ShopCategory: Hashable {
+        case trails
+        case auras
+        case tints
+    }
 
     public init(
         hud: HUDState,
@@ -199,6 +214,15 @@ public struct MenuOverlayView: View {
                         .foregroundStyle(.white.opacity(0.78))
                         .lineLimit(1)
                 }
+                Rectangle()
+                    .fill(.white.opacity(0.22))
+                    .frame(width: 1, height: 11)
+                Text(L10n.salaryText(hud.missions.walletBalance))
+                    .font(.system(size: 11.5, weight: .heavy, design: .rounded))
+                    .monospacedDigit()
+                    .foregroundStyle(Color(hex: 0xFFE066))
+                    .lineLimit(1)
+                    .fixedSize()
             }
             .padding(.horizontal, 10)
             .padding(.vertical, 8)
@@ -608,148 +632,451 @@ public struct MenuOverlayView: View {
             .allowsHitTesting(false)
     }
 
-    // MARK: - Missions & Appearance Drawer
+    // MARK: - Missions & Appearance Shop Drawer
 
     private var drawerOverlay: some View {
         let store = hud.missions
         let level = store.level
         return ZStack {
-            Color.black.opacity(0.48)
+            Color.black.opacity(0.56)
                 .ignoresSafeArea()
                 .onTapGesture { showDrawer = false }
 
-            VStack(spacing: 12) {
-                HStack {
-                    HStack(spacing: 8) {
+            VStack(spacing: 10) {
+                // Header: title, level, tabs, wallet balance, close
+                HStack(spacing: 10) {
+                    HStack(spacing: 7) {
                         Image(systemName: "sparkles")
                             .font(.system(size: 13, weight: .bold))
                             .foregroundStyle(palette.accentColor)
                         Text(L10n.drawerTitle)
-                            .font(.system(size: 16, weight: .black, design: .rounded))
+                            .font(.system(size: 15, weight: .black, design: .rounded))
                             .foregroundStyle(.white)
                         Text("LV.\(level)")
-                            .font(.system(size: 11, weight: .black, design: .rounded))
+                            .font(.system(size: 10.5, weight: .black, design: .rounded))
                             .foregroundStyle(accentForeground)
-                            .padding(.horizontal, 8)
-                            .padding(.vertical, 3)
+                            .padding(.horizontal, 7)
+                            .padding(.vertical, 2.5)
                             .background(Capsule().fill(palette.accentColor))
-                        Text(L10n.jobTitle(forLevel: level))
-                            .font(.system(size: 11, weight: .semibold, design: .rounded))
-                            .foregroundStyle(.white.opacity(0.78))
                     }
-                    Spacer()
+
+                    // Segmented tab picker
+                    HStack(spacing: 3) {
+                        drawerTabPill(title: L10n.drawerTabMissions, icon: "checklist", tab: .missions)
+                        drawerTabPill(title: L10n.drawerTabShop, icon: "bag.fill", tab: .shop)
+                    }
+                    .padding(3)
+                    .background(Capsule().fill(.white.opacity(0.08)))
+
+                    Spacer(minLength: 4)
+
+                    // Wallet balance badge
+                    HStack(spacing: 4) {
+                        Image(systemName: "dollarsign.circle.fill")
+                            .font(.system(size: 13, weight: .bold))
+                            .foregroundStyle(Color(hex: 0xFFE066))
+                        Text(L10n.salaryText(store.walletBalance))
+                            .font(.system(size: 13, weight: .black, design: .rounded))
+                            .monospacedDigit()
+                            .foregroundStyle(.white)
+                    }
+                    .padding(.horizontal, 10)
+                    .padding(.vertical, 5)
+                    .background(Capsule().fill(Color(hex: 0xFFE066).opacity(0.16)))
+                    .overlay(Capsule().stroke(Color(hex: 0xFFE066).opacity(0.45), lineWidth: 0.9))
+
                     Button {
                         showDrawer = false
                     } label: {
                         Image(systemName: "xmark")
-                            .font(.system(size: 13, weight: .bold))
+                            .font(.system(size: 12, weight: .bold))
                             .foregroundStyle(.white.opacity(0.85))
-                            .frame(width: 36, height: 36)
+                            .frame(width: 32, height: 32)
                             .background(Circle().fill(.white.opacity(0.14)))
                     }
                 }
 
-                // Active 3 missions
-                HStack(spacing: 8) {
-                    ForEach(store.activeMissions.prefix(3)) { mission in
-                        VStack(alignment: .leading, spacing: 5) {
-                            Text(mission.title)
-                                .font(.system(size: 12, weight: .bold, design: .rounded))
-                                .foregroundStyle(.white)
-                                .lineLimit(2)
-                                .minimumScaleFactor(0.8)
-                            Spacer(minLength: 0)
-                            GeometryReader { geo in
-                                ZStack(alignment: .leading) {
-                                    Capsule().fill(.white.opacity(0.14))
-                                    Capsule()
-                                        .fill(mission.isCompleted ? Color.green : palette.accentColor)
-                                        .frame(width: geo.size.width * mission.progressFraction)
-                                }
-                            }
-                            .frame(height: 4)
-                            HStack {
-                                Text("\(min(mission.current, mission.target))/\(mission.target)")
-                                    .font(.system(size: 11, weight: .semibold, design: .rounded))
-                                    .monospacedDigit()
-                                    .foregroundStyle(.white.opacity(0.72))
-                                Spacer()
-                                Text("+\(mission.xpReward) XP")
-                                    .font(.system(size: 11, weight: .bold, design: .rounded))
-                                    .foregroundStyle(palette.accentColor)
-                            }
-                        }
-                        .padding(9)
-                        .frame(maxWidth: .infinity, minHeight: 72, alignment: .topLeading)
-                        .background(RoundedRectangle(cornerRadius: 12, style: .continuous).fill(.white.opacity(0.08)))
-                        .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous).stroke(.white.opacity(0.14), lineWidth: 0.8))
-                    }
-                }
-
-                // Trail skins selector
-                VStack(alignment: .leading, spacing: 6) {
-                    Text(L10n.trailSkinTitle)
-                        .font(.system(size: 12, weight: .bold, design: .rounded))
-                        .foregroundStyle(.white.opacity(0.76))
-
-                    HStack(spacing: 6) {
-                        ForEach(TrailSkin.allCases) { skin in
-                            let unlocked = skin.isUnlocked(forLevel: level)
-                            let selected = hud.selectedTrailSkin == skin
-                            Button {
-                                guard unlocked else { return }
-                                hud.selectedTrailSkin = skin
-                            } label: {
-                                VStack(spacing: 2) {
-                                    HStack(spacing: 3) {
-                                        Text(L10n.skinDisplayName(for: skin))
-                                            .lineLimit(1)
-                                            .minimumScaleFactor(0.7)
-                                            .font(.system(size: 11.5, weight: selected ? .black : .semibold, design: .rounded))
-                                            .foregroundStyle(selected ? accentForeground : .white.opacity(unlocked ? 0.86 : 0.45))
-                                        if !unlocked {
-                                            Image(systemName: "lock.fill")
-                                                .font(.system(size: 8))
-                                                .foregroundStyle(.white.opacity(0.45))
-                                        }
-                                    }
-                                    if !unlocked {
-                                        Text("LV.\(skin.requiredLevel)")
-                                            .font(.system(size: 8.5, weight: .bold, design: .rounded))
-                                            .foregroundStyle(.white.opacity(0.42))
-                                    }
-                                }
-                                .frame(maxWidth: .infinity)
-                                .padding(.vertical, 7)
-                                .background(
-                                    RoundedRectangle(cornerRadius: 10, style: .continuous)
-                                        .fill(selected ? palette.accentColor : Color.white.opacity(unlocked ? 0.08 : 0.04))
-                                )
-                                .overlay(
-                                    RoundedRectangle(cornerRadius: 10, style: .continuous)
-                                        .stroke(selected ? palette.accentColor : .white.opacity(unlocked ? 0.16 : 0.08), lineWidth: 0.9)
-                                )
-                            }
-                            .buttonStyle(MenuSpringButtonStyle())
-                            .disabled(!unlocked)
-                        }
-                    }
+                // Content area — tight, balanced, zero dead space
+                if drawerTab == .missions {
+                    missionsTabContent(store: store, level: level)
+                } else {
+                    shopTabContent(store: store)
                 }
             }
-            .padding(16)
-            .frame(maxWidth: 560)
+            .padding(14)
+            .frame(maxWidth: 660)
             .background(
                 RoundedRectangle(cornerRadius: 20, style: .continuous)
                     .fill(.ultraThinMaterial)
-                    .overlay(RoundedRectangle(cornerRadius: 20, style: .continuous).fill(palette.hudBgColor.opacity(0.92)))
+                    .overlay(RoundedRectangle(cornerRadius: 20, style: .continuous).fill(palette.hudBgColor.opacity(0.95)))
             )
             .overlay(
                 RoundedRectangle(cornerRadius: 20, style: .continuous)
                     .stroke(.white.opacity(0.22), lineWidth: 1)
             )
-            .shadow(color: .black.opacity(0.45), radius: 24, x: 0, y: 10)
-            .padding(.horizontal, 20)
+            .shadow(color: .black.opacity(0.5), radius: 26, x: 0, y: 12)
+            .padding(.horizontal, 16)
         }
+    }
+
+    private func drawerTabPill(title: String, icon: String, tab: DrawerTab) -> some View {
+        let active = drawerTab == tab
+        return Button {
+            selectionHaptic()
+            withAnimation(.spring(response: 0.24, dampingFraction: 0.8)) {
+                drawerTab = tab
+            }
+        } label: {
+            HStack(spacing: 4) {
+                Image(systemName: icon)
+                    .font(.system(size: 10.5, weight: .bold))
+                Text(title)
+                    .font(.system(size: 11.5, weight: active ? .black : .semibold, design: .rounded))
+                    .lineLimit(1)
+            }
+            .foregroundStyle(active ? accentForeground : .white.opacity(0.76))
+            .padding(.horizontal, 10)
+            .padding(.vertical, 5)
+            .background(Capsule().fill(active ? palette.accentColor : Color.clear))
+        }
+        .buttonStyle(.plain)
+    }
+
+    private func missionsTabContent(store: MissionStore, level: Int) -> some View {
+        VStack(spacing: 10) {
+            // Level XP & Career Stats Strip
+            HStack(spacing: 12) {
+                VStack(alignment: .leading, spacing: 5) {
+                    HStack(spacing: 6) {
+                        Text(L10n.jobTitle(forLevel: level))
+                            .font(.system(size: 13, weight: .black, design: .rounded))
+                            .foregroundStyle(.white)
+                        Spacer()
+                        Text("\(store.totalXP % MissionStore.xpPerLevel)/\(MissionStore.xpPerLevel) XP")
+                            .font(.system(size: 10.5, weight: .bold, design: .rounded))
+                            .monospacedDigit()
+                            .foregroundStyle(palette.accentColor)
+                    }
+                    GeometryReader { geo in
+                        ZStack(alignment: .leading) {
+                            Capsule().fill(.white.opacity(0.14))
+                            Capsule()
+                                .fill(LinearGradient(
+                                    colors: [palette.accentColor, Color(hex: 0xFFE066)],
+                                    startPoint: .leading,
+                                    endPoint: .trailing
+                                ))
+                                .frame(width: max(4, geo.size.width * store.levelProgressFraction))
+                        }
+                    }
+                    .frame(height: 6)
+                }
+                .frame(maxWidth: .infinity)
+
+                Rectangle()
+                    .fill(.white.opacity(0.16))
+                    .frame(width: 1, height: 30)
+
+                HStack(spacing: 14) {
+                    statChip(label: L10n.statTotalDistanceLabel, value: "\(store.totalDistanceMeters)m", color: .white)
+                    statChip(label: L10n.statMissionsDoneLabel, value: "\(store.totalCompletedMissions)", color: Color(hex: 0x64DFDF))
+                    statChip(label: L10n.statTotalEarnedLabel, value: L10n.salaryText(store.totalEarned), color: Color(hex: 0xFFE066))
+                }
+            }
+            .padding(.horizontal, 12)
+            .padding(.vertical, 10)
+            .background(RoundedRectangle(cornerRadius: 12, style: .continuous).fill(.white.opacity(0.07)))
+            .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous).stroke(.white.opacity(0.12), lineWidth: 0.8))
+
+            // Active 3 missions with cash + XP rewards
+            HStack(spacing: 8) {
+                ForEach(store.activeMissions.prefix(3)) { mission in
+                    VStack(alignment: .leading, spacing: 6) {
+                        HStack(spacing: 5) {
+                            Image(systemName: missionIcon(mission.kind))
+                                .font(.system(size: 11, weight: .bold))
+                                .foregroundStyle(mission.isCompleted ? Color.green : palette.accentColor)
+                            Text("\(min(mission.current, mission.target))/\(mission.target)")
+                                .font(.system(size: 11, weight: .bold, design: .rounded))
+                                .monospacedDigit()
+                                .foregroundStyle(.white.opacity(0.76))
+                            Spacer()
+                            if mission.isCompleted {
+                                Image(systemName: "checkmark.circle.fill")
+                                    .font(.system(size: 12))
+                                    .foregroundStyle(.green)
+                            }
+                        }
+
+                        Text(mission.title)
+                            .font(.system(size: 12.5, weight: .bold, design: .rounded))
+                            .foregroundStyle(.white)
+                            .lineLimit(2)
+                            .minimumScaleFactor(0.82)
+                            .fixedSize(horizontal: false, vertical: true)
+
+                        Spacer(minLength: 2)
+
+                        GeometryReader { geo in
+                            ZStack(alignment: .leading) {
+                                Capsule().fill(.white.opacity(0.14))
+                                Capsule()
+                                    .fill(mission.isCompleted ? Color.green : palette.accentColor)
+                                    .frame(width: geo.size.width * mission.progressFraction)
+                            }
+                        }
+                        .frame(height: 5)
+
+                        HStack(spacing: 6) {
+                            Text("+\(mission.xpReward) XP")
+                                .font(.system(size: 10.5, weight: .heavy, design: .rounded))
+                                .foregroundStyle(palette.accentColor)
+                                .padding(.horizontal, 6)
+                                .padding(.vertical, 2)
+                                .background(Capsule().fill(palette.accentColor.opacity(0.16)))
+                            Spacer()
+                            Text("+\(L10n.salaryText(mission.cashReward))")
+                                .font(.system(size: 10.5, weight: .heavy, design: .rounded))
+                                .monospacedDigit()
+                                .foregroundStyle(Color(hex: 0xFFE066))
+                                .padding(.horizontal, 6)
+                                .padding(.vertical, 2)
+                                .background(Capsule().fill(Color(hex: 0xFFE066).opacity(0.16)))
+                        }
+                    }
+                    .padding(11)
+                    .frame(maxWidth: .infinity, minHeight: 112, alignment: .topLeading)
+                    .background(RoundedRectangle(cornerRadius: 13, style: .continuous).fill(.white.opacity(0.08)))
+                    .overlay(RoundedRectangle(cornerRadius: 13, style: .continuous).stroke(mission.isCompleted ? Color.green.opacity(0.45) : .white.opacity(0.14), lineWidth: 0.9))
+                }
+            }
+        }
+    }
+
+    private func statChip(label: String, value: String, color: Color) -> some View {
+        VStack(alignment: .trailing, spacing: 1) {
+            Text(value)
+                .font(.system(size: 13, weight: .black, design: .rounded))
+                .monospacedDigit()
+                .foregroundStyle(color)
+            Text(label)
+                .font(.system(size: 9.5, weight: .semibold, design: .rounded))
+                .foregroundStyle(.white.opacity(0.62))
+        }
+    }
+
+    private func missionIcon(_ kind: MissionKind) -> String {
+        switch kind {
+        case .perfectJumpsInRun: return "bolt.fill"
+        case .slidesUnderOverhead: return "arrow.down.to.line"
+        case .dashSmashes: return "flame.fill"
+        case .cumulativeDistance: return "figure.run"
+        case .rainCombo: return "cloud.rain.fill"
+        case .singleRunDistance: return "flag.fill"
+        }
+    }
+
+    private func shopTabContent(store: MissionStore) -> some View {
+        VStack(spacing: 9) {
+            // Category pills
+            HStack(spacing: 6) {
+                shopCategoryPill(title: L10n.shopCategoryTrails, icon: "sparkles", cat: .trails)
+                shopCategoryPill(title: L10n.shopCategoryAuras, icon: "circle.dashed.inset.filled", cat: .auras)
+                shopCategoryPill(title: L10n.shopCategoryTints, icon: "paintpalette.fill", cat: .tints)
+                Spacer()
+                Text(shopActiveSummary)
+                    .font(.system(size: 10.5, weight: .semibold, design: .rounded))
+                    .foregroundStyle(.white.opacity(0.68))
+                    .lineLimit(1)
+            }
+
+            // Responsive 3-column grid of swatch cards
+            let columns = Array(repeating: GridItem(.flexible(), spacing: 8), count: 3)
+            LazyVGrid(columns: columns, spacing: 8) {
+                switch shopCategory {
+                case .trails:
+                    ForEach(TrailSkin.allCases) { skin in
+                        let owned = store.isOwned(trail: skin)
+                        let equipped = hud.selectedTrailSkin == skin
+                        let canAfford = store.walletBalance >= skin.price
+                        shopCard(
+                            name: L10n.skinDisplayName(for: skin),
+                            hexes: skin.previewHexes,
+                            price: skin.price,
+                            owned: owned,
+                            equipped: equipped,
+                            canAfford: canAfford
+                        ) {
+                            if owned {
+                                hud.selectedTrailSkin = skin
+                                selectionHaptic()
+                            } else if store.purchase(trail: skin) {
+                                hud.selectedTrailSkin = skin
+                                UINotificationFeedbackGenerator().notificationOccurred(.success)
+                            } else {
+                                UINotificationFeedbackGenerator().notificationOccurred(.warning)
+                            }
+                        }
+                    }
+                case .auras:
+                    ForEach(PlayerAura.allCases) { aura in
+                        let owned = store.isOwned(aura: aura)
+                        let equipped = hud.selectedAura == aura
+                        let canAfford = store.walletBalance >= aura.price
+                        shopCard(
+                            name: L10n.auraDisplayName(for: aura),
+                            hexes: aura.previewHexes,
+                            price: aura.price,
+                            owned: owned,
+                            equipped: equipped,
+                            canAfford: canAfford
+                        ) {
+                            if owned {
+                                hud.selectedAura = aura
+                                selectionHaptic()
+                            } else if store.purchase(aura: aura) {
+                                hud.selectedAura = aura
+                                UINotificationFeedbackGenerator().notificationOccurred(.success)
+                            } else {
+                                UINotificationFeedbackGenerator().notificationOccurred(.warning)
+                            }
+                        }
+                    }
+                case .tints:
+                    ForEach(PlayerTint.allCases) { tint in
+                        let owned = store.isOwned(tint: tint)
+                        let equipped = hud.selectedTint == tint
+                        let canAfford = store.walletBalance >= tint.price
+                        shopCard(
+                            name: L10n.tintDisplayName(for: tint),
+                            hexes: [tint.tintHex, 0xC9B28A],
+                            price: tint.price,
+                            owned: owned,
+                            equipped: equipped,
+                            canAfford: canAfford
+                        ) {
+                            if owned {
+                                hud.selectedTint = tint
+                                selectionHaptic()
+                            } else if store.purchase(tint: tint) {
+                                hud.selectedTint = tint
+                                UINotificationFeedbackGenerator().notificationOccurred(.success)
+                            } else {
+                                UINotificationFeedbackGenerator().notificationOccurred(.warning)
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    private var shopActiveSummary: String {
+        switch shopCategory {
+        case .trails: return L10n.skinDisplayName(for: hud.selectedTrailSkin)
+        case .auras: return L10n.auraDisplayName(for: hud.selectedAura)
+        case .tints: return L10n.tintDisplayName(for: hud.selectedTint)
+        }
+    }
+
+    private func shopCategoryPill(title: String, icon: String, cat: ShopCategory) -> some View {
+        let active = shopCategory == cat
+        return Button {
+            selectionHaptic()
+            withAnimation(.spring(response: 0.22, dampingFraction: 0.82)) {
+                shopCategory = cat
+            }
+        } label: {
+            HStack(spacing: 4) {
+                Image(systemName: icon)
+                    .font(.system(size: 10, weight: .bold))
+                Text(title)
+                    .font(.system(size: 11, weight: active ? .black : .semibold, design: .rounded))
+            }
+            .foregroundStyle(active ? accentForeground : .white.opacity(0.76))
+            .padding(.horizontal, 10)
+            .padding(.vertical, 5)
+            .background(Capsule().fill(active ? palette.accentColor : Color.white.opacity(0.08)))
+            .overlay(Capsule().stroke(active ? palette.accentColor : Color.white.opacity(0.14), lineWidth: 0.7))
+        }
+        .buttonStyle(.plain)
+    }
+
+    private func shopCard(
+        name: String,
+        hexes: [UInt32],
+        price: Int,
+        owned: Bool,
+        equipped: Bool,
+        canAfford: Bool,
+        action: @escaping () -> Void
+    ) -> some View {
+        Button(action: action) {
+            VStack(spacing: 6) {
+                // Live gradient swatch strip
+                RoundedRectangle(cornerRadius: 6, style: .continuous)
+                    .fill(
+                        LinearGradient(
+                            colors: hexes.map { Color(hex: $0) },
+                            startPoint: .leading,
+                            endPoint: .trailing
+                        )
+                    )
+                    .frame(height: 16)
+                    .overlay(
+                        RoundedRectangle(cornerRadius: 6, style: .continuous)
+                            .stroke(.white.opacity(equipped ? 0.8 : 0.25), lineWidth: 0.8)
+                    )
+
+                Text(name)
+                    .font(.system(size: 11.5, weight: equipped ? .black : .bold, design: .rounded))
+                    .foregroundStyle(.white)
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.75)
+
+                // Status / price pill
+                if equipped {
+                    Text(L10n.shopEquippedLabel)
+                        .font(.system(size: 9.5, weight: .black, design: .rounded))
+                        .foregroundStyle(accentForeground)
+                        .padding(.horizontal, 8)
+                        .padding(.vertical, 2.5)
+                        .background(Capsule().fill(palette.accentColor))
+                } else if owned {
+                    Text(L10n.shopOwnedLabel)
+                        .font(.system(size: 9.5, weight: .bold, design: .rounded))
+                        .foregroundStyle(.white.opacity(0.86))
+                        .padding(.horizontal, 8)
+                        .padding(.vertical, 2.5)
+                        .background(Capsule().fill(.white.opacity(0.14)))
+                } else {
+                    HStack(spacing: 3) {
+                        if !canAfford {
+                            Image(systemName: "lock.fill")
+                                .font(.system(size: 8))
+                        }
+                        Text(L10n.salaryText(price))
+                            .font(.system(size: 10, weight: .heavy, design: .rounded))
+                            .monospacedDigit()
+                    }
+                    .foregroundStyle(canAfford ? Color(hex: 0xFFE066) : .white.opacity(0.45))
+                    .padding(.horizontal, 8)
+                    .padding(.vertical, 2.5)
+                    .background(Capsule().fill(canAfford ? Color(hex: 0xFFE066).opacity(0.18) : .white.opacity(0.06)))
+                }
+            }
+            .padding(9)
+            .frame(maxWidth: .infinity)
+            .background(
+                RoundedRectangle(cornerRadius: 12, style: .continuous)
+                    .fill(equipped ? palette.accentColor.opacity(0.18) : Color.white.opacity(owned ? 0.09 : 0.05))
+            )
+            .overlay(
+                RoundedRectangle(cornerRadius: 12, style: .continuous)
+                    .stroke(equipped ? palette.accentColor : (canAfford && !owned ? Color(hex: 0xFFE066).opacity(0.42) : .white.opacity(0.13)), lineWidth: equipped ? 1.4 : 0.85)
+            )
+        }
+        .buttonStyle(MenuSpringButtonStyle())
     }
 
     /// Animated one-thumb gesture legend: tap, swipe down, swipe right, swipe up.

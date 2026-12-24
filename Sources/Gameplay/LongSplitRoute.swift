@@ -40,12 +40,17 @@ enum LongSplitRoute {
         case .tokyo, .bangkok: accent = UIColor(red: 0.35, green: 0.89, blue: 0.89, alpha: 1)
         default: accent = UIColor(red: 0.80, green: 0.85, blue: 0.98, alpha: 1)
         }
-        // Pixel chevrons show the upper line descending and the lower line
-        // continuing. Their two points meet on the last roof without text.
+        let ink = UIColor(red: 0.08, green: 0.09, blue: 0.14, alpha: 1)
+        // Outlined pixel lane studs show the upper route descending onto the roof cleanly.
         for i in 0..<5 {
             let dx = CGFloat(i * 12)
-            for (offsetY, color) in [(CGFloat(31 - i * 6), accent), (CGFloat(-9), accent)] {
-                let pixel = SKSpriteNode(color: color, size: CGSize(width: 7, height: 5))
+            for offsetY in [CGFloat(31 - i * 6), CGFloat(-9)] {
+                let outline = SKSpriteNode(color: ink, size: CGSize(width: 9, height: 7))
+                outline.anchorPoint = .zero
+                outline.position = CGPoint(x: x + dx - 1, y: roofY + offsetY - 1)
+                outline.zPosition = 11.9
+                root.addChild(outline)
+                let pixel = SKSpriteNode(color: accent, size: CGSize(width: 7, height: 5))
                 pixel.anchorPoint = .zero
                 pixel.position = CGPoint(x: x + dx, y: roofY + offsetY)
                 pixel.zPosition = 12

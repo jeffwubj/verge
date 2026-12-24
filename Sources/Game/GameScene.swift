@@ -872,6 +872,21 @@ public final class GameScene: SKScene {
         #endif
         playerNode.isHidden = false
         playerNode.trailSkin = hud.selectedTrailSkin
+        playerNode.playerAura = hud.selectedAura
+        playerNode.playerTint = hud.selectedTint
+        // Ensure owned defaults stay synced even if a player changes skins.
+        if !hud.missions.isOwned(trail: hud.selectedTrailSkin) {
+            hud.selectedTrailSkin = .classic
+            playerNode.trailSkin = .classic
+        }
+        if !hud.missions.isOwned(aura: hud.selectedAura) {
+            hud.selectedAura = .none
+            playerNode.playerAura = .none
+        }
+        if !hud.missions.isOwned(tint: hud.selectedTint) {
+            hud.selectedTint = .original
+            playerNode.playerTint = .original
+        }
         playerNode.resetVisuals()
         playerNode.sync(with: controller, theme: palette, dt: 0)
         // Comedic office door push-out puff & fluttering memo sheets behind the runner!
@@ -1055,6 +1070,21 @@ public final class GameScene: SKScene {
         let tAfterHud = CACurrentMediaTime()
         #endif
         playerNode.trailSkin = hud.selectedTrailSkin
+        playerNode.playerAura = hud.selectedAura
+        playerNode.playerTint = hud.selectedTint
+        // Ensure owned defaults stay synced even if a player changes skins.
+        if !hud.missions.isOwned(trail: hud.selectedTrailSkin) {
+            hud.selectedTrailSkin = .classic
+            playerNode.trailSkin = .classic
+        }
+        if !hud.missions.isOwned(aura: hud.selectedAura) {
+            hud.selectedAura = .none
+            playerNode.playerAura = .none
+        }
+        if !hud.missions.isOwned(tint: hud.selectedTint) {
+            hud.selectedTint = .original
+            playerNode.playerTint = .original
+        }
 
         if hitstopTimer > 0 {
             hitstopTimer = max(0, hitstopTimer - dt)
@@ -3023,6 +3053,7 @@ public final class GameScene: SKScene {
         // and the run ended before the player ever slid cleanly under a beam.
         hud.showSlideTipOnGameOver = !coachSlideDone && (slideCueBeamHit || slideCueShownThisRun)
 
+        hud.missions.depositSalary(score)
         hud.missions.finishRun(
             distanceMeters: controller.distanceMeters,
             maxCombo: maxCombo,

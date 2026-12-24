@@ -75,6 +75,13 @@ public final class PlayerNode: SKNode {
     private var jetChairTexture: SKTexture
     private var flameFrames: [SKTexture]
     public var trailSkin: TrailSkin = TrailSkin.loadSaved()
+    public var playerAura: PlayerAura = PlayerAura.loadSaved() {
+        didSet { updateAuraVisual() }
+    }
+    public var playerTint: PlayerTint = PlayerTint.loadSaved() {
+        didSet { applyPlayerTint() }
+    }
+    private let cosmeticAuraNode = SKShapeNode(circleOfRadius: 15)
     /// Fired when the salaryman sheds office gear. Argument is the new outfit stage (`1...4`).
     public var onOutfitShed: ((Int) -> Void)?
     public private(set) var outfitStage: Int = 0
@@ -1284,6 +1291,12 @@ public final class PlayerNode: SKNode {
             let arcColor = UIColor(red: 0.56, green: 0.92, blue: 1.0, alpha: 1.0)
             spawnAfterimage(in: parent, color: arcColor, alpha: 0.50, driftX: -10, duration: 0.18)
             spawnLightningArc(at: origin, in: parent)
+
+        case .goldRush:
+            let goldColor = UIColor(red: 1.0, green: 0.84, blue: 0.24, alpha: 1.0)
+            spawnAfterimage(in: parent, color: goldColor, alpha: 0.58, driftX: -12, duration: 0.24)
+            spawnEmberSparks(at: origin, in: parent)
+            spawnNeonStreak(at: CGPoint(x: origin.x - 8, y: origin.y + 4), in: parent, color: UIColor(red: 1.0, green: 0.95, blue: 0.65, alpha: 1.0))
         }
     }
 
@@ -1502,6 +1515,55 @@ public final class PlayerNode: SKNode {
             return UIColor(red: 1.0, green: 0.62, blue: 0.18, alpha: 1.0)
         case .arc:
             return UIColor(red: 0.56, green: 0.94, blue: 1.0, alpha: 1.0)
+        case .goldRush:
+            return UIColor(red: 1.0, green: 0.85, blue: 0.28, alpha: 1.0)
+        }
+    }
+
+    private func applyPlayerTint() {
+        let hex = playerTint.tintHex
+        let r = CGFloat((hex >> 16) & 0xFF) / 255.0
+        let g = CGFloat((hex >> 8) & 0xFF) / 255.0
+        let b = CGFloat(hex & 0xFF) / 255.0
+        sprite.color = UIColor(red: r, green: g, blue: b, alpha: 1.0)
+        sprite.colorBlendFactor = CGFloat(playerTint.blendFactor)
+    }
+
+    private func updateAuraVisual() {
+        if cosmeticAuraNode.parent == nil {
+            cosmeticAuraNode.lineWidth = 1.6
+            cosmeticAuraNode.zPosition = -1
+            cosmeticAuraNode.position = CGPoint(x: 0, y: 2)
+            addChild(cosmeticAuraNode)
+        }
+        cosmeticAuraNode.removeAction(forKey: "cosmeticAura")
+        guard playerAura != .none else {
+            cosmeticAuraNode.isHidden = true
+            return
+        }
+        cosmeticAuraNode.isHidden = false
+        switch playerAura {
+        case .none:
+            break
+        case .mintBreeze:
+            cosmeticAuraNode.strokeColor = UIColor(red: 0.45, green: 0.95, blue: 0.88, alpha: 0.72)
+            cosmeticAuraNode.fillColor = UIColor(red: 0.39, green: 0.87, blue: 0.87, alpha: 0.12)
+        case .amberSpark:
+            cosmeticAuraNode.strokeColor = UIColor(red: 1.0, green: 0.78, blue: 0.34, alpha: 0.78)
+            cosmeticAuraNode.fillColor = UIColor(red: 1.0, green: 0.55, blue: 0.20, alpha: 0.14)
+        case .overtimeRed:
+            cosmeticAuraNode.strokeColor = UIColor(red: 1.0, green: 0.30, blue: 0.42, alpha: 0.82)
+            cosmeticAuraNode.fillColor = UIColor(red: 1.0, green: 0.24, blue: 0.36, alpha: 0.15)
+        case .rainbowHalo:
+            cosmeticAuraNode.strokeColor = UIColor(red: 1.0, green: 0.84, blue: 0.44, alpha: 0.85)
+            cosmeticAuraNode.fillColor = UIColor(red: 0.70, green: 0.55, blue: 1.0, alpha: 0.14)
+        }
+        if !MotionEffectsPolicy.prefersReducedMotion {
+            let pulse = SKAction.sequence([
+                .scale(to: 1.12, duration: 0.55),
+                .scale(to: 0.94, duration: 0.55)
+            ])
+            cosmeticAuraNode.run(.repeatForever(pulse), withKey: "cosmeticAura")
         }
     }
 

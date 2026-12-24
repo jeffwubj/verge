@@ -1212,7 +1212,7 @@ public enum L10n {
         case .springShoes: return pick(zh: "落地高弹 · 弹起后还能点两次", ja: "着地で高く跳ねる・空中でさらに2回", ko: "착지 시 높이 튕김 · 공중에서 두 번 더 탭", en: "High bounce · Tap twice in the air", fr: "Rebond haut · Deux sauts en l’air", es: "Rebote alto · Dos toques en el aire")
         case .umbrellaGlide: return pick(zh: "在空中缓慢下落", ja: "空中でゆっくり落下", ko: "공중에서 천천히 낙하", en: "Fall more slowly", fr: "Tombe plus lentement", es: "Cae más despacio")
         case .tripleJump: return pick(zh: "空中还能再点两次", ja: "空中でさらに2回タップ", ko: "공중에서 두 번 더 탭", en: "Tap twice more in the air", fr: "Touche deux fois en l’air", es: "Toca dos veces más en el aire")
-        case .briefcaseGuard: return pick(zh: "自动挡下一次撞击", ja: "一撃を自動で防ぐ", ko: "충돌을 한 번 자동으로 방어", en: "Auto-blocks one collision", fr: "Bloque un choc automatiquement", es: "Bloquea un choque automáticamente")
+        case .briefcaseGuard: return pick(zh: "生效期间持续格挡 · 击退老板", ja: "効果中は連続防御・上司を撃退", ko: "지속 방어 · 추격 보스 격퇴", en: "Blocks all hits · Repels boss", fr: "Bloque tout · Repousse le patron", es: "Bloquea todo · Repele al jefe")
         case .magnet: return pick(zh: "吸来附近的美元", ja: "近くのドルを引き寄せる", ko: "근처의 달러를 끌어당김", en: "Pulls in nearby dollars", fr: "Attire les dollars proches", es: "Atrae los dólares cercanos")
         case .rush: return pick(zh: "奔跑速度提升", ja: "走る速度が上がる", ko: "달리기 속도 증가", en: "Run faster", fr: "Cours plus vite", es: "Corre más rápido")
         }
@@ -1225,6 +1225,10 @@ public enum L10n {
 
     public static var abilityGuardSaved: String {
         pick(zh: "公文包挡下！", ja: "カバンが守った！", ko: "서류가방 방어!", en: "BRIEFCASE SAVED!", fr: "MALLETTE !", es: "¡MALETÍN!")
+    }
+
+    public static var abilityGuardRepelledBoss: String {
+        pick(zh: "公文包击退老板！", ja: "カバンで上司を撃退！", ko: "서류가방으로 보스 격퇴!", en: "BOSS REPELLED!", fr: "PATRON REPOUSSÉ !", es: "¡JEFE REPELIDO!")
     }
 
     public static var windTailwindLabel: String {

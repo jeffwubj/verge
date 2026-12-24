@@ -14,6 +14,7 @@ struct ChaseBossSceneState {
     var runnerHeight: CGFloat = GameConfig.playerHeight
     var runnerAlive: Bool
     var exclusion: ChaseBossExclusion?
+    var briefcaseActive: Bool = false
 }
 
 /// Owns the chase for one `GameScene`: reads the live level geometry, steps the simulation,
@@ -67,7 +68,8 @@ final class ChaseBossSystem {
             dt: state.dt, isEndless: state.isEndless, distanceMeters: state.distanceMeters,
             runnerX: state.runnerX, runnerSpeed: state.runnerSpeed, runnerFeetY: state.runnerFeetY,
             runnerHeight: state.runnerHeight, runnerAlive: state.runnerAlive, exclusion: state.exclusion,
-            terrain: ChaseBossTerrain.from(chunks: levelBuilder.chunks)
+            terrain: ChaseBossTerrain.from(chunks: levelBuilder.chunks),
+            briefcaseActive: state.briefcaseActive
         )
         let events = chase.update(frame)
         if visuals == nil, chase.isActive { visuals = ChaseBossVisuals() }
@@ -78,7 +80,7 @@ final class ChaseBossSystem {
             case .warned: ChaseBossSynth.shared.play(.warning)
             case .appeared: ChaseBossSynth.shared.play(.appear)
             case .closing: ChaseBossSynth.shared.play(.closing, volume: 0.7)
-            case .gaveUp: ChaseBossSynth.shared.play(.gaveUp)
+            case .gaveUp, .repelled: ChaseBossSynth.shared.play(.gaveUp)
             case .caught: ChaseBossSynth.shared.play(.caught)
             case .warningCancelled, .calledOff: break
             }

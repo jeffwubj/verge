@@ -1579,20 +1579,25 @@ public final class GameScene: SKScene {
                 pushHUDStats(force: true)
 
             case .shieldSaved:
-                chaseBoss.noteRevive()
                 highlights.log(.shieldSaved)
                 audio.playPerfect()
                 quake(0.032)
                 if !controller.lastGuardWasAbility {
+                    chaseBoss.noteRevive()
                     flashAlpha = max(flashAlpha, 0.22)
                 }
                 mediumHaptic.impactOccurred()
                 hud.shieldActive = controller.shieldCharges > 0
                 if controller.lastGuardWasAbility {
-                    ejectAbilityBriefcase()
-                    endAbility()
-                    abilityGuardFeedbackRemaining = 1.5
+                    // Continuous briefcase guard: keep the ability running and play a punchy block strike.
+                    playBriefcaseStrike(at: CGPoint(x: controller.position.x + 14, y: controller.position.y + 4))
+                    abilityGuardFeedbackRemaining = 1.0
                     hud.abilityGuardJustBlocked = true
+                    hud.triggerCallout(L10n.abilityGuardSaved, kind: .surge)
+                    if activeAbility != .briefcaseGuard {
+                        ejectAbilityBriefcase()
+                        endAbility()
+                    }
                 } else {
                     hud.triggerCallout(L10n.shieldSavedCallout, kind: .surge)
                 }
@@ -1856,7 +1861,8 @@ public final class GameScene: SKScene {
                 dt: dt, isEndless: !hud.runMode.isDaily, distanceMeters: controller.distanceMeters,
                 runnerX: controller.position.x, runnerSpeed: controller.isDead ? 0 : controller.velocity.x,
                 runnerFeetY: controller.hitbox.minY, runnerHeight: controller.hitbox.height,
-                runnerAlive: !controller.isDead, exclusion: exclusion
+                runnerAlive: !controller.isDead, exclusion: exclusion,
+                briefcaseActive: activeAbility == .briefcaseGuard
             ),
             levelBuilder: levelBuilder, worldLayer: worldLayer, cameraLeft: cameraLeft,
             cameraY: currentCameraY, viewHeight: viewportSize.height * currentZoom
@@ -1869,6 +1875,21 @@ public final class GameScene: SKScene {
             case .appeared:
                 hud.triggerCallout(L10n.chaseBossAppeared, kind: .warning)
                 quake(0.02)
+            case .repelled:
+                hitstopTimer = 0.024
+                quake(0.042)
+                flashAlpha = max(flashAlpha, 0.18)
+                rigidHaptic.impactOccurred()
+                audio.playObstacleHit()
+                audio.playPerfect()
+                let impactPoint = CGPoint(
+                    x: (controller.position.x + chaseBoss.chase.boss.x) * 0.5,
+                    y: controller.position.y + 8
+                )
+                playBriefcaseStrike(at: impactPoint, big: true)
+                hud.triggerCallout(L10n.abilityGuardRepelledBoss, kind: .surge)
+                abilityGuardFeedbackRemaining = 1.2
+                hud.abilityGuardJustBlocked = true
             case .caught:
                 guard !controller.isDead else { break }
                 quake(0.06)
@@ -2612,6 +2633,32 @@ public final class GameScene: SKScene {
             }
         default:
             break
+        }
+    }
+
+    private func playBriefcaseStrike(at point: CGPoint, big: Bool = false) {
+        let gold = UIColor(red: 1.0, green: 0.82, blue: 0.34, alpha: 0.96)
+        playerNode.spawnJumpRing(at: point, in: foregroundLayer, color: gold)
+        playerNode.spawnDustPuff(
+            at: point,
+            count: MotionEffectsPolicy.scaledParticleCount(big ? 12 : 6),
+            in: foregroundLayer,
+            color: gold
+        )
+        if let briefcase = abilityEffectsLayer.childNode(withName: "ability.guard"),
+           !MotionEffectsPolicy.prefersReducedMotion {
+            briefcase.removeAction(forKey: "briefcase.strike")
+            let swing = SKAction.sequence([
+                SKAction.group([
+                    SKAction.rotate(toAngle: big ? 0.95 : 0.45, duration: 0.07),
+                    SKAction.scale(to: big ? 1.55 : 1.28, duration: 0.07)
+                ]),
+                SKAction.group([
+                    SKAction.rotate(toAngle: -0.16, duration: 0.14),
+                    SKAction.scale(to: 1.0, duration: 0.14)
+                ])
+            ])
+            briefcase.run(swing, withKey: "briefcase.strike")
         }
     }
 

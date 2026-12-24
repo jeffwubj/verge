@@ -60,19 +60,62 @@ final class RunAbilityTests: XCTestCase {
         XCTAssertEqual(runner.abilityVisualScale, 1)
     }
 
-    func testBriefcaseBlocksOneHitThenIsSpent() {
+    func testBriefcaseBlocksContinuouslyUntilCleared() {
         let runner = PlayerController(startPosition: CGPoint(x: 0, y: 109))
         runner.setAbility(.briefcaseGuard)
         XCTAssertEqual(runner.abilityGuardCharges, 1)
-        let events = runner.applyObstacleClip(kind: .low)
-        XCTAssertTrue(events.contains(.shieldSaved))
+        let first = runner.applyObstacleClip(kind: .low)
+        XCTAssertTrue(first.contains(.shieldSaved))
         XCTAssertTrue(runner.lastGuardWasAbility)
         XCTAssertFalse(runner.isStumbling)
-        XCTAssertEqual(runner.abilityGuardCharges, 0)
-        // Spent: the next clip stumbles like any other hit.
+        XCTAssertEqual(runner.abilityGuardCharges, 1)
+
+        // Still active: consecutive obstacles are blocked without losing pace.
         let second = runner.applyObstacleClip(kind: .low)
-        XCTAssertTrue(second.contains(.stumbled))
+        XCTAssertTrue(second.contains(.shieldSaved))
+        XCTAssertFalse(runner.isStumbling)
+        XCTAssertEqual(runner.abilityGuardCharges, 1)
+
+        // Once the ability ends, hits stumble normally again.
+        runner.setAbility(nil)
+        XCTAssertEqual(runner.abilityGuardCharges, 0)
+        let third = runner.applyObstacleClip(kind: .low)
+        XCTAssertTrue(third.contains(.stumbled))
         XCTAssertTrue(runner.isStumbling)
+    }
+
+    func testBriefcaseRepelsClosingChaseBoss() {
+        let chase = ChaseBoss()
+        let terrain = ChaseBossTerrain(surfaces: [ChaseBossSurface(minX: -500, maxX: 20_000, top: 100)])
+        var runnerX: CGFloat = 10_000
+        let slowSpeed: CGFloat = 200
+        var appeared = false
+        for _ in 0..<400 {
+            runnerX += slowSpeed * (1.0 / 60.0)
+            let events = chase.update(ChaseBossFrame(
+                dt: 1.0 / 60.0, isEndless: true, distanceMeters: 1200,
+                runnerX: runnerX, runnerSpeed: slowSpeed, runnerFeetY: 100,
+                runnerAlive: true, exclusion: nil, terrain: terrain, briefcaseActive: false
+            ))
+            if events.contains(.appeared) { appeared = true; break }
+        }
+        XCTAssertTrue(appeared)
+        XCTAssertEqual(chase.phase, .chasing)
+
+        var repelled = false
+        for _ in 0..<240 {
+            runnerX += slowSpeed * (1.0 / 60.0)
+            let events = chase.update(ChaseBossFrame(
+                dt: 1.0 / 60.0, isEndless: true, distanceMeters: 1200,
+                runnerX: runnerX, runnerSpeed: slowSpeed, runnerFeetY: 100,
+                runnerAlive: true, exclusion: nil, terrain: terrain, briefcaseActive: true
+            ))
+            if events.contains(.repelled) { repelled = true; break }
+        }
+        XCTAssertTrue(repelled)
+        XCTAssertEqual(chase.phase, .givingUp)
+        XCTAssertLessThan(chase.boss.vx, 0)
+        XCTAssertGreaterThan(chase.boss.vy, 0)
     }
 
     func testGrowSmashesLowObstaclesAndTripleJumpAddsAnAirJump() {

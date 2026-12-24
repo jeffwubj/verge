@@ -202,7 +202,7 @@ public final class PlayerController {
     public var modifiers: RunModifiers = RunModifiers(city: .beijing, theme: .day)
     /// City ability currently in effect. The scene sets it on pickup and clears it when the timer ends.
     public private(set) var activeAbility: RunAbility?
-    /// Briefcase guard: blocks the next stumble or wall hit.
+    /// Briefcase guard: stays active (> 0) for the full duration of the Beijing ability.
     public private(set) var abilityGuardCharges: Int = 0
     /// Set when the briefcase, not the theme shield, blocked the last hit. The scene reads it for the callout.
     public private(set) var lastGuardWasAbility = false
@@ -232,7 +232,7 @@ public final class PlayerController {
                 velocity.y *= ratio
             }
         }
-        abilityGuardCharges = ability?.blocksOneHit == true ? 1 : 0
+        abilityGuardCharges = ability?.blocksHits == true ? 1 : 0
         if ability == .tripleJump {
             airJumpsRemaining = RunAbility.tripleJump.airJumps
         } else if hadExtraJumps, activeAbility != .springShoes {
@@ -567,9 +567,12 @@ public final class PlayerController {
             return [.smashedObstacle]
         }
 
-        // Beijing's briefcase takes the hit. The obstacle breaks, the runner keeps pace.
-        if abilityGuardCharges > 0 {
-            abilityGuardCharges -= 1
+        // Beijing's briefcase continuously takes hits for the full ability duration.
+        // The obstacle breaks, the runner keeps pace.
+        if activeAbility?.blocksHits == true || abilityGuardCharges > 0 {
+            if activeAbility?.blocksHits != true {
+                abilityGuardCharges -= 1
+            }
             lastGuardWasAbility = true
             return [.shieldSaved]
         }
@@ -1038,9 +1041,13 @@ public final class PlayerController {
                 return
             }
 
-            if shieldCharges > 0 || abilityGuardCharges > 0 {
+            if shieldCharges > 0 || activeAbility?.blocksHits == true || abilityGuardCharges > 0 {
                 lastGuardWasAbility = shieldCharges == 0
-                if shieldCharges > 0 { shieldCharges -= 1 } else { abilityGuardCharges -= 1 }
+                if shieldCharges > 0 {
+                    shieldCharges -= 1
+                } else if activeAbility?.blocksHits != true {
+                    abilityGuardCharges -= 1
+                }
                 position.y = max(position.y, rect.maxY + size.height * 0.5)
                 velocity.y = max(velocity.y, GameConfig.maxJumpSpeed * 0.95)
                 isFastFalling = false

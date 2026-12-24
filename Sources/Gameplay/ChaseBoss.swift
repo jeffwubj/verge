@@ -34,6 +34,10 @@ enum ChaseBossTuning {
     static let bodyHeight: CGFloat = 128
     /// Still used for jump takeoff and spawn, not for the catch itself.
     static let catchGap: CGFloat = 18
+    /// Distance at which Beijing's active briefcase swings out and knocks the boss away.
+    static let repelGap: CGFloat = 95
+    static let repelKnockbackSpeed: CGFloat = -220
+    static let repelLaunchVelocity: CGFloat = 380
     /// Where the boss lands when the chase starts: just behind the visible left edge.
     static let spawnBehind: CGFloat = 150
     /// Chase speed never drops under this, so a crawling runner is always caught.
@@ -130,6 +134,7 @@ struct ChaseBossFrame {
     var runnerAlive: Bool
     var exclusion: ChaseBossExclusion?
     var terrain: ChaseBossTerrain
+    var briefcaseActive: Bool = false
 }
 
 /// What the chase did this frame, for sound, callouts, and the death.
@@ -139,6 +144,7 @@ enum ChaseBossEvent: Equatable {
     case appeared
     case closing
     case gaveUp
+    case repelled
     case caught
     case calledOff
 }
@@ -338,7 +344,18 @@ final class ChaseBoss {
                 } else {
                     escapeTimer = max(0, escapeTimer - dt * 2)
                 }
-                if escapeTimer >= ChaseBossTuning.escapeSeconds {
+                let currentGap = gap(runnerX: frame.runnerX)
+                if frame.briefcaseActive && currentGap <= ChaseBossTuning.repelGap && currentGap >= -ChaseBossTuning.bodyHalfWidth * 2 {
+                    // Beijing's briefcase knocks the boss back and sends him packing.
+                    phase = .givingUp
+                    escapeTimer = 0
+                    boss.cruise = max(120, frame.runnerSpeed - 160)
+                    boss.vx = ChaseBossTuning.repelKnockbackSpeed
+                    boss.vy = max(boss.vy, ChaseBossTuning.repelLaunchVelocity)
+                    boss.grounded = false
+                    jumpTarget = nil
+                    events.append(.repelled)
+                } else if escapeTimer >= ChaseBossTuning.escapeSeconds {
                     phase = .givingUp
                     escapeTimer = 0
                     events.append(.gaveUp)
@@ -346,12 +363,12 @@ final class ChaseBoss {
                     phase = .caught
                     boss.vx = 0
                     events.append(.caught)
-                } else if gap(runnerX: frame.runnerX) > ChaseBossTuning.lostGap || boss.y < GameConfig.abyssY {
+                } else if currentGap > ChaseBossTuning.lostGap || boss.y < GameConfig.abyssY {
                     // Lost behind the camera or dropped: he leaves rather than teleporting back.
                     phase = .idle
                     cooldown = ChaseBossTuning.cooldownSeconds
                     events.append(.calledOff)
-                } else if gap(runnerX: frame.runnerX) < 90 {
+                } else if currentGap < 90 {
                     closingCueTimer -= dt
                     if closingCueTimer <= 0 {
                         closingCueTimer = 0.7

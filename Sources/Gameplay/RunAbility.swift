@@ -16,7 +16,7 @@ public enum RunAbility: String, CaseIterable, Equatable {
     case umbrellaGlide
     /// Barcelona: two air jumps instead of one.
     case tripleJump
-    /// Beijing: the briefcase blocks one stumble or wall hit.
+    /// Beijing: the briefcase continuously blocks stumbles and wall hits, and repels the chasing boss.
     case briefcaseGuard
     /// Shanghai: nearby dollars fly to the runner.
     case magnet
@@ -44,7 +44,7 @@ public enum RunAbility: String, CaseIterable, Equatable {
         case .springShoes, .tripleJump: return 10
         case .slowMotion: return 7
         case .umbrellaGlide: return 12
-        case .briefcaseGuard: return 25
+        case .briefcaseGuard: return 12
         case .magnet: return 16
         case .rush: return 6
         }
@@ -70,7 +70,9 @@ public enum RunAbility: String, CaseIterable, Equatable {
     public var bouncesOnLanding: Bool { self == .springShoes }
     public static let springBounceSpeed = GameConfig.maxJumpSpeed * 0.92
     public static let springBounceAirJumps = 2
+    public var blocksHits: Bool { self == .briefcaseGuard }
     public var blocksOneHit: Bool { self == .briefcaseGuard }
+    public var repelsChaseBoss: Bool { self == .briefcaseGuard }
     public var pullsDollars: Bool { self == .magnet }
     /// Rush raises speed, jump and gravity together so arcs keep their shape.
     public var rushScale: CGFloat { self == .rush ? 1.2 : 1 }

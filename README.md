@@ -4,7 +4,7 @@
 
 > **今天坚决不加班。** 晚上 9:55，推开办公室大门，甩开丢笔记本的暴怒老板，穿过九座城市的屋顶。跑丢公文包、跑掉皮鞋、脱到只剩白背心，也要准点逃离。
 
-一款基于 **Swift + SpriteKit + SwiftUI** 的 iOS 17+ 横屏单手像素风无尽跑酷游戏（仓库名 `Verge`，Bundle ID `net.hyperpurity.offtheclock`）。当前版本 0.0.4（build 42），在 TestFlight 内测，尚未提交 App Store 正式审核。单机运行，无自建账号、无自建服务器。游戏本身离线可玩，进度只存在本机；玩家可选择登录 Game Center，登录后每局的逃离距离会以玩家的 Game Center 身份提交到 Apple 的两个排行榜（无尽为历史总榜，每日榜每天 00:00 UTC 重置）。不登录或离线时不提交任何数据。
+一款基于 **Swift + SpriteKit + SwiftUI** 的 iOS 17+ 横屏单手像素风无尽跑酷游戏（仓库名 `Verge`，Bundle ID `net.hyperpurity.offtheclock`）。当前版本 0.0.4（build 43），在 TestFlight 内测，尚未提交 App Store 正式审核。单机运行，无自建账号、无自建服务器。游戏本身离线可玩，进度只存在本机；玩家可选择登录 Game Center，登录后每局的逃离距离会以玩家的 Game Center 身份提交到 Apple 的两个排行榜（无尽为历史总榜，每日榜每天 00:00 UTC 重置）。不登录或离线时不提交任何数据。
 
 桌面名称跟随系统语言，并保持短名以免主屏幕截断：简体中文「准点下班」、日本語「定時退社」、한국어「정시 퇴근」、English「Off The Clock」、Français「Fin de service」、Español「Fin de jornada」。游戏内标题带上逃离：准点下班：逃离、定時退社：脱出、정시 퇴근: 탈출、OFF THE CLOCK: ESCAPE、FIN DE SERVICE : ÉVASION、FIN DE JORNADA: ESCAPE。其他语言显示英文名。繁体中文设备使用简体中文文案。App Store 主名称是 Off The Clock: Escape。
 
@@ -91,8 +91,9 @@
 
 - `Assets/images/`：原创像素图（根目录 147 张，加上九座城市的 `city/<city>/` 素材共 296 张）。由 `scripts/generate_art.py`、`scripts/generate_powerups.py` 和 `scripts/generate_city_*.py` 确定性生成，随仓库提交并打入安装包。
 - `Sources/Assets.xcassets/AppIcon.appiconset/AppIcon-1024.png`：原创像素风 App 图标，由 `scripts/generate_icon.swift` 生成。
-- `Assets/sound/`：29 个原创音效，由 `scripts/generate_audio.py` 合成。
-- `Assets/music/`：命运、欢乐颂、土耳其进行曲的 6 段循环配乐，按公共领域主题重奏，随仓库提交。局内播放速度跟随跑速，音高不变。文件缺失时回退到内置 `SynthAudioEngine`。
+- `Assets/sound/`：29 个 CC0 游戏音效，来自 OpenGameArt 的 rubberduck「100 CC0 SFX」及续作，以及 phoenix1291 的「Sound effects Pack 2」。已转成单声道 `.caf` 并随仓库提交。
+- `Assets/music/`：MintoDog 的 Cool Highway、Neon Sign Circuit、Hot Roadway，均为 CC0，可循环。菜单和局内用同一段循环，局内播放速度跟随跑速，音高不变。文件缺失时回退到内置 `SynthAudioEngine`。
+- 配乐与音效均为 CC0，可商用，署名不是必须。来源： [Cool Highway](https://opengameart.org/content/cool-highway)、[Neon sign Circuit](https://opengameart.org/content/neon-sign-circuit)、[Hot Roadway](https://opengameart.org/content/hot-roadway)、[100 CC0 SFX](https://opengameart.org/content/100-cc0-sfx)、[100 CC0 SFX #2](https://opengameart.org/content/100-cc0-sfx-2)、[Sound effects Pack 2](https://opengameart.org/content/sound-effects-pack-2)。`scripts/generate_audio.py` 仍可合成备用音效，但当前安装包不用它。
 - `BundleAssets/` 仍是本地忽略目录，不提交。
 
 ---
@@ -104,8 +105,8 @@ verge/
 ├── project.yml                  # XcodeGen 工程定义 (iOS 17+, 横屏)
 ├── Verge.entitlements           # Game Center 权限，由 project.yml 生成
 ├── Assets/images/               # 原创像素图，含 city/<city>/ 城市素材
-├── Assets/sound/                # 原创音效（.caf）
-├── Assets/music/                # 原创循环配乐（.m4a）
+├── Assets/sound/                # CC0 游戏音效（.caf）
+├── Assets/music/                # CC0 循环配乐（.m4a）
 ├── scripts/                     # 美术/图标生成、资源审计、模拟器构建与截屏
 ├── Sources/
 │   ├── Core/                    # 配置、状态、L10n、天气、城市与街区、任务、里程碑、手势、资源、音频、高光录制、Game Center

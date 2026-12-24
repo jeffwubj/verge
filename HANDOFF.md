@@ -7,7 +7,7 @@
 - 仓库：`https://github.com/jeffwubj/verge`，**公开**，`main` 分支。
 - 技术栈：Swift 5 + SpriteKit + SwiftUI，iOS 17+，iPhone / iPad，仅横屏。工程由 XcodeGen 从 `project.yml` 生成，`Verge.xcodeproj/` 不入库。
 - Bundle ID `net.hyperpurity.offtheclock`，公司团队 `VXR6S6V9Q8`。App Store 名称 `Off The Clock: Escape`，主屏幕短名按语言见 `Sources/Localization/*.lproj/InfoPlist.strings`。
-- 版本 0.0.4（build 42），TestFlight 内测中，未提交正式审核。上传新包前先确认 App Store Connect 里最新的 build 号。
+- 版本 0.0.4（build 43），TestFlight 内测中，未提交正式审核。上传新包前先确认 App Store Connect 里最新的 build 号。
 - 单机：无自建账号、无自建服务器、无内购、无广告。游戏离线可玩，进度和设置只存 `UserDefaults`，本机纪录仍以 `UserDefaults` 为准。`PrivacyInfo.xcprivacy` 随包提交。
 - Game Center（可选）：只有两个距离排行榜，没有成就、好友、挑战或云存档。玩家登录 Game Center 后，每局结束时把逃离距离（整数米）以玩家的 Game Center 身份提交给 Apple；不登录、拒绝登录或离线时什么都不提交，游戏照常运行。实现见 `Sources/Core/GameCenterManager.swift`。
 - CI：`.github/workflows/ci.yml` 在推送到 `main` 或提 PR 时，在 macOS runner 上生成工程并跑模拟器测试。
@@ -19,7 +19,7 @@
 - 9 座城市（`CityProfile`）、每城 4 个街区（`CityDistrict`）、5 种天气（`Theme`）。天气修正速度、重力、工资和能量。
 - 无尽专属：`PatternDirector` 节奏排程、分层路线、驳回章湿墨、鸽群引路、遮阳棚、吊车滑轨、冲刺返能、老板反击、追逐老板、办公室会议、末班车、职场小剧情、每城一个能力道具、塌楼。
 - 局外：等级职称与任务（`MissionStore`）、里程碑、5 种尾迹皮肤、工资条结算与分享、高光录像（`HighlightRecorder`，失败不影响游戏）。
-- 音频：`AudioManager` 优先播放 `Assets/sound/*.caf` 与 `Assets/music/*.m4a`，缺失时回退 `SynthAudioEngine`。这两处音频由 `scripts/generate_audio.py` 生成并随仓库提交。局内配乐用 `AVAudioUnitTimePitch` 跟随跑速加快，音高保持不变；节奏加成按实际播放速度计拍。配乐循环仍按 `SynthAudioEngine.tempo` 的基准速度写成整拍。三首分别是命运、欢乐颂、土耳其进行曲的公共领域主题重奏，不是旧录音。
+- 音频：`AudioManager` 优先播放 `Assets/sound/*.caf` 与 `Assets/music/*.m4a`，缺失时回退 `SynthAudioEngine`。当前这两处是 CC0 素材，不是 `BundleAssets` 里的旧录音，也不是 `scripts/generate_audio.py` 的合成结果。配乐是 MintoDog 的 Cool Highway（140）、Neon Sign Circuit（145）、Hot Roadway（160）；`SynthAudioEngine.tempo` 已改成这三首的速度。音效用 rubberduck 与 phoenix1291 的 CC0 包。局内配乐用 `AVAudioUnitTimePitch` 跟随跑速加快，音高保持不变。
 
 ### Game Center 排行榜
 
@@ -56,7 +56,7 @@ scripts/         generate_art.py、generate_powerups.py、generate_city_*.py、g
 
 ## 2. 合规与工程红线
 
-1. **严禁提交第三方专有素材。** 仓库公开。`BundleAssets/` 已在 `.gitignore` 中，里面可能有旧的本地音频，任何时候都不要 `git add -f`。可提交的音频只有 `scripts/generate_audio.py` 生成的 `Assets/sound/` 与 `Assets/music/`。提交前跑 `scripts/check_assets.sh --guard`：只允许这些原创目录和 `Sources/Assets.xcassets/` 里的媒体文件。
+1. **严禁提交第三方专有素材。** 仓库公开。`BundleAssets/` 已在 `.gitignore` 中，里面可能有旧的本地音频，任何时候都不要 `git add -f`。可提交的音频只有 `Assets/sound/` 与 `Assets/music/` 里授权允许再分发的文件；当前是 CC0。不要把授权不明或禁止再分发的音频放进仓库。提交前跑 `scripts/check_assets.sh --guard`：只允许这些原创目录和 `Sources/Assets.xcassets/` 里的媒体文件。
 2. **不要提交签名文件、账号信息、`*.xcarchive`、`*.ipa` 或构建产物。**
 3. **坐标约定。** SpriteKit 是 Y-up，逻辑视口高度 `GameConfig.worldHeight = 320`。`PlayerController.position` 和 `LevelBuilder.startingPlayerPosition` 都是角色碰撞箱的中心点。
 4. **每日模式的地图不能被无尽模式的逻辑改动。** 新的无尽功能要在 `isDaily` 上关掉，并且不能消耗每日模式使用的随机流。

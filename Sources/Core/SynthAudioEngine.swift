@@ -371,12 +371,9 @@ public final class SynthAudioEngine {
     public static func tempo(for track: MusicTrack, isTitle: Bool) -> Double {
         let nominal: Double
         switch (track, isTitle) {
-        case (.run, true): nominal = 84
-        case (.run, false): nominal = 112
-        case (.daringescape, true): nominal = 96
-        case (.daringescape, false): nominal = 132
-        case (.machrunner, true): nominal = 100
-        case (.machrunner, false): nominal = 140
+        case (.run, _): nominal = 140
+        case (.daringescape, _): nominal = 145
+        case (.machrunner, _): nominal = 160
         }
         let samplesPerBeat = (60.0 / nominal * sampleRate).rounded()
         return 60.0 * sampleRate / samplesPerBeat

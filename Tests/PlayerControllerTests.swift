@@ -187,6 +187,95 @@ final class PlayerControllerTests: XCTestCase {
         XCTAssertEqual(controller.hitbox.minY, standingFeetY, accuracy: 0.5)
     }
 
+    func testJumpDuringAHeldSlideJumpsWhenThereIsRoomToStand() {
+        let (controller, floors) = makeGroundedController()
+        controller.advance(
+            dt: dt,
+            input: PlayerInput(slideHeld: true, slideJustPressed: true),
+            solidRects: floors,
+            isNearTakeoffEdge: false
+        )
+        XCTAssertTrue(controller.isSliding)
+
+        // The swipe is still held. A tap must jump anyway once the runner can stand.
+        let jump = controller.advance(
+            dt: dt,
+            input: PlayerInput(jumpHeld: true, jumpJustPressed: true, slideHeld: true),
+            solidRects: floors,
+            isNearTakeoffEdge: false
+        )
+        XCTAssertTrue(jump.contains(where: { if case .jumped(let isDouble, _) = $0 { return !isDouble }; return false }), "got \(jump)")
+        XCTAssertFalse(controller.isSliding)
+        XCTAssertFalse(controller.isOnFloor)
+        XCTAssertEqual(controller.hitbox.height, GameConfig.playerHeight, accuracy: 0.001)
+
+        // The held swipe must not dive the jump. A full jump rises well clear of the roof.
+        var peak = controller.position.y
+        var landed = false
+        for _ in 0..<90 {
+            controller.advance(
+                dt: dt,
+                input: PlayerInput(jumpHeld: true, slideHeld: true),
+                solidRects: floors,
+                isNearTakeoffEdge: false
+            )
+            peak = max(peak, controller.position.y)
+            if !controller.isOnFloor {
+                XCTAssertFalse(controller.isFastFalling, "the interrupted swipe must not dive the jump")
+            }
+            if controller.isOnFloor {
+                landed = true
+                break
+            }
+        }
+        XCTAssertTrue(landed)
+        XCTAssertGreaterThan(peak, floors[0].maxY + GameConfig.playerHeight + 24, "the jump must keep its height")
+
+        // Lifting the finger ends the interruption, and the next swipe slides normally.
+        controller.advance(dt: dt, input: PlayerInput(), solidRects: floors, isNearTakeoffEdge: false)
+        if controller.isSliding {
+            controller.advance(dt: dt, input: PlayerInput(), solidRects: floors, isNearTakeoffEdge: false)
+        }
+        for _ in 0..<50 where controller.isSliding {
+            controller.advance(dt: dt, input: PlayerInput(), solidRects: floors, isNearTakeoffEdge: false)
+        }
+        XCTAssertFalse(controller.isSliding)
+        for _ in 0..<10 {
+            controller.advance(dt: dt, input: PlayerInput(), solidRects: floors, isNearTakeoffEdge: false)
+        }
+        controller.advance(
+            dt: dt,
+            input: PlayerInput(slideHeld: true, slideJustPressed: true),
+            solidRects: floors,
+            isNearTakeoffEdge: false
+        )
+        XCTAssertTrue(controller.isSliding)
+    }
+
+    func testJumpDuringASlideWaitsUntilTheRunnerCanStand() {
+        let (controller, floors) = makeGroundedController()
+        // Underside 4 pt above the slide box, too low for the standing runner.
+        let ceiling = CGRect(x: -100, y: floors[0].maxY + GameConfig.slideHeight + 4, width: 10_000, height: 40)
+        let solids = floors + [ceiling]
+        controller.advance(
+            dt: dt,
+            input: PlayerInput(slideHeld: true, slideJustPressed: true),
+            solidRects: solids,
+            isNearTakeoffEdge: false
+        )
+        XCTAssertTrue(controller.isSliding)
+
+        let blocked = controller.advance(
+            dt: dt,
+            input: PlayerInput(jumpHeld: true, jumpJustPressed: true, slideHeld: true),
+            solidRects: solids,
+            isNearTakeoffEdge: false
+        )
+        XCTAssertFalse(blocked.contains(where: { if case .jumped = $0 { return true }; return false }))
+        XCTAssertTrue(controller.isSliding)
+        XCTAssertFalse(controller.hitbox.intersects(ceiling))
+    }
+
     func testDashEndsFasterThanTheSpeedBeforeTheSwipe() {
         let (controller, floors) = makeGroundedController(floorWidth: 20_000)
         controller.endlessPacingEnabled = true

@@ -529,4 +529,84 @@ final class PlayerControllerFlightTests: XCTestCase {
         XCTAssertGreaterThan(cruiser.flightGlideTimer, 0)
         XCTAssertFalse(cruiser.hitbox.intersects(wall))
     }
+
+    func testReleasingAgainstAWallLetsTheFlyerDescendInsteadOfSticking() {
+        let dt = 1.0 / 60.0
+        // Taller than the flight ceiling, with open air underneath so a descent has somewhere to go.
+        let wall = CGRect(x: 80, y: 40, width: 80, height: 280) // top 320, above flightMaxY
+        let controller = flying(at: 60, start: CGPoint(x: 0, y: 180), solids: [wall])
+
+        var bumped = false
+        for _ in 0..<40 where controller.isFlying && !bumped {
+            let events = controller.advance(
+                dt: dt,
+                input: PlayerInput(jumpHeld: true),
+                solidRects: [wall],
+                isNearTakeoffEdge: false
+            )
+            if events.contains(.flightWallBump) { bumped = true }
+            XCTAssertFalse(controller.hitbox.intersects(wall))
+        }
+        XCTAssertTrue(bumped, "the climb should reach the wall")
+        let stuckY = controller.position.y
+        XCTAssertEqual(controller.velocity.x, 0, accuracy: 0.1, "the wall holds the forward push while the face blocks")
+
+        // Finger released. The runner is still against the face and must be able to drop.
+        for _ in 0..<24 where controller.isFlying {
+            controller.advance(dt: dt, input: PlayerInput(), solidRects: [wall], isNearTakeoffEdge: false)
+            XCTAssertFalse(controller.hitbox.intersects(wall))
+            XCTAssertLessThanOrEqual(controller.hitbox.maxX, wall.minX + 0.6)
+        }
+        XCTAssertLessThan(controller.position.y, stuckY - 20, "a released finger must descend along the wall, not stay pinned")
+        XCTAssertLessThan(controller.velocity.y, 0)
+
+        // Climbing again still slides up the face, and leaving the wall gives the speed back.
+        var leftWall = false
+        for _ in 0..<50 where controller.isFlying {
+            controller.advance(
+                dt: dt,
+                input: PlayerInput(jumpHeld: true),
+                solidRects: [wall],
+                isNearTakeoffEdge: false
+            )
+            XCTAssertFalse(controller.hitbox.intersects(wall))
+            if controller.hitbox.minX > wall.maxX {
+                leftWall = true
+                break
+            }
+        }
+        // The wall is taller than the ceiling, so the runner cannot fly over it. Speed stays held
+        // while the face blocks, and the descent above is the way out.
+        XCTAssertFalse(leftWall)
+        XCTAssertEqual(controller.velocity.x, 0, accuracy: 0.1)
+    }
+
+    func testClearingAWallRestoresTheSpeedTheWallHeld() {
+        let dt = 1.0 / 60.0
+        let wall = CGRect(x: 70, y: 150, width: 36, height: 70) // top 220, below the ceiling
+        let controller = flying(at: 60, start: CGPoint(x: 0, y: 160), solids: [wall])
+        var speedBeforeBump: CGFloat = 0
+        var restored = false
+        for _ in 0..<90 where controller.isFlying {
+            let before = controller.velocity.x
+            let events = controller.advance(
+                dt: dt,
+                input: PlayerInput(jumpHeld: true),
+                solidRects: [wall],
+                isNearTakeoffEdge: false
+            )
+            if events.contains(.flightWallBump) {
+                speedBeforeBump = before
+                XCTAssertEqual(controller.velocity.x, 0, accuracy: 0.1, "the wall holds the forward push")
+            }
+            XCTAssertFalse(controller.hitbox.intersects(wall))
+            if speedBeforeBump > 0 && controller.hitbox.minX > wall.maxX {
+                XCTAssertGreaterThan(controller.velocity.x, speedBeforeBump * 0.8, "clearing the wall gives the flight speed back")
+                restored = true
+                break
+            }
+        }
+        XCTAssertGreaterThan(speedBeforeBump, 200)
+        XCTAssertTrue(restored)
+    }
 }

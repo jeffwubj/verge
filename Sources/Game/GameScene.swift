@@ -691,7 +691,10 @@ public final class GameScene: SKScene {
     public func triggerSwipeSlide() {
         guard hud.phase == .playing else { return }
         slideQueued = true
-        swipeSlideTimer = max(swipeSlideTimer, GameConfig.slideDuration)
+        // A second finger that is holding a jump keeps the slide short, so lifting it still
+        // cuts the jump instead of the swipe tail holding the slide open underneath it.
+        let tail = jumpHeld ? GameConfig.slideDuration * 0.35 : GameConfig.slideDuration
+        swipeSlideTimer = max(swipeSlideTimer, tail)
     }
 
     public func triggerDash() {
@@ -1074,6 +1077,11 @@ public final class GameScene: SKScene {
         // Advance swipe-slide impulse timer.
         if swipeSlideTimer > 0 {
             swipeSlideTimer = max(0, swipeSlideTimer - dt)
+        }
+        // A tap during the swipe's slide tail is a jump. Drop the tail so the jump is not
+        // dived or turned back into a slide. Flight still dives on swipe down.
+        if jumpQueued && !controller.isFlying {
+            swipeSlideTimer = 0
         }
         let effectiveSlideHeld = slideHeld || (swipeSlideTimer > 0)
 

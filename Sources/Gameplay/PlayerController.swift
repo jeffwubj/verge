@@ -275,6 +275,9 @@ public final class PlayerController {
     // MARK: - Internal Timers & Bookkeeping
 
     private var slideCooldownTimer: TimeInterval = 0
+    /// A jump left a slide while the swipe was still down. That held swipe does not dive or
+    /// re-slide until it is released, so the jump that interrupted it keeps its arc.
+    private var slideHoldInterruptedByJump = false
     private var dashHangTimer: TimeInterval = 0
     private var maxFallTimer: TimeInterval = 0
     private var footstepTimer: TimeInterval = 0
@@ -285,6 +288,8 @@ public final class PlayerController {
     private var flightWallBumpCooldownActive: Bool = false
     private var flightTakeoffY: CGFloat = 0
     private var flightEndedThisStep: Bool = false
+    /// Horizontal speed the flight had before a wall stopped it. Given back once the runner is clear.
+    private var flightWallHeldSpeed: CGFloat = 0
     /// Remaining climb time granted by a quick tap, so taps shorter than a frame still steer.
     private var flightTapClimbTimer: TimeInterval = 0
     /// True while the finger is climbing (held or inside a tap).
@@ -410,11 +415,13 @@ public final class PlayerController {
         flightHandoffTimer = 0
         flightSkimRoof = nil
         flightExitRoofAhead = false
+        flightWallHeldSpeed = 0
         outfitStage = 0
         shedInvulnTimer = 0
         flightElapsed = 0
 
         slideCooldownTimer = 0
+        slideHoldInterruptedByJump = false
         dashHangTimer = 0
         maxFallTimer = 0
         footstepTimer = 0
@@ -708,6 +715,8 @@ public final class PlayerController {
         var input = input
         if input.slideJustPressed || !input.slideHeld { consumingBounceSwipe = false }
         if consumingBounceSwipe { input.slideHeld = false }
+        // Releasing the swipe ends the jump's interruption; a new swipe is a fresh command.
+        if input.slideJustPressed || !input.slideHeld { slideHoldInterruptedByJump = false }
 
         // Queue the second gesture on approach, then use the normal dash cost and timer.
         if let route = splitRoute, route.launched, !route.broken, !isFlying, !isDashing,
@@ -769,18 +778,21 @@ public final class PlayerController {
         }
 
         // 5. Slide start / continuation / exit (ground) and fast-fall (air).
+        // A swipe a jump interrupted stays quiet until the finger lifts. A fresh swipe, or a
+        // forced downhill slide, still acts.
+        let heldSwipe = input.slideHeld && !slideHoldInterruptedByJump
         if isOnFloor && !isDashing {
-            if !isSliding && (forcedSlide || input.slideJustPressed || input.slideHeld) && (forcedSlide || slideCooldownTimer <= 0) {
+            if !isSliding && (forcedSlide || input.slideJustPressed || heldSwipe) && (forcedSlide || slideCooldownTimer <= 0) {
                 beginSlide(events: &events)
             } else if isSliding {
                 slideTimer -= dt
-                let wantsEnd = (slideTimer <= 0 && !input.slideHeld) || slideTimer <= -Self.maxSlideHoldOverrun
+                let wantsEnd = (slideTimer <= 0 && !heldSwipe) || slideTimer <= -Self.maxSlideHoldOverrun
                 if !forcedSlide && wantsEnd && canStandUp(in: solidRects) {
                     endSlide(applyCooldown: true, events: &events)
                 }
             }
         } else if !isOnFloor && !isDashing {
-            if (input.slideJustPressed || input.slideHeld) && !isFastFalling {
+            if (input.slideJustPressed || heldSwipe) && !isFastFalling {
                 isFastFalling = true
                 jumpHoldTimer = -1
                 velocity.y = min(velocity.y, GameConfig.fastFallVelocity)
@@ -795,6 +807,9 @@ public final class PlayerController {
                 if isSliding {
                     if canStandUp(in: solidRects) {
                         endSlide(applyCooldown: false, events: &events)
+                        // The swipe that was holding the slide must not dive the jump away
+                        // or drop straight back into a slide on landing.
+                        if input.slideHeld { slideHoldInterruptedByJump = true }
                         performGroundJump(isPerfect: isPerfect, events: &events)
                     }
                 } else {
@@ -1439,14 +1454,19 @@ public final class PlayerController {
 
         for rect in solidRects {
             let current = hitbox
-            guard current.intersects(rect) else { continue }
+            // A runner held flush against a face shares its edge and does not intersect.
+            // Count that contact too, or the wall only registers on the frames it is entered.
+            let pressedToFace = abs(current.maxX - rect.minX) <= 0.05
+                && current.maxY > rect.minY + 0.05
+                && current.minY < rect.maxY - 0.05
+            guard current.intersects(rect) || pressedToFace else { continue }
             // Already standing on or clearing this roof: keep flying over it.
             if current.minY >= rect.maxY - 0.05 {
                 continue
             }
 
             let cameFromLeft = prevMaxX <= rect.minX + Self.sweptFaceTolerance
-            let overlappingFace = current.maxX > rect.minX && current.minX < rect.minX
+            let overlappingFace = (current.maxX > rect.minX || pressedToFace) && current.minX < rect.minX
             guard cameFromLeft || overlappingFace else { continue }
 
             let remainingLip = rect.maxY - current.minY
@@ -1485,16 +1505,35 @@ public final class PlayerController {
 
         if let blockedX {
             position.x = min(position.x, blockedX)
-            // Slide up the face. The climb builds at the steering acceleration rather than
-            // snapping to full climb speed, and the runner stays on the near side.
-            velocity.y = min(GameConfig.flightClimbSpeed, max(velocity.y, 0) + GameConfig.flightSteerAccel * dt)
-        } else if let edgeRoof, edgeRoof.maxY >= hitbox.minY {
-            position.y = edgeRoof.maxY + size.height * 0.5
-            velocity.y = 0
-            flightSkimRoof = edgeRoof
-        } else if wasSlidingUpWall && !climbing && velocity.y > 0 {
-            // Feet just cleared the wall: stop the assisted climb so the runner does not coast to the ceiling.
-            velocity.y = 0
+            // The wall absorbs the forward push. Left at flight speed, every frame drives the
+            // runner back into the face, and that shove wins over steering: a descend never
+            // gets going and the runner stays pinned. The speed comes back once clear.
+            if flightWallHeldSpeed <= 0 {
+                flightWallHeldSpeed = velocity.x
+            }
+            velocity.x = 0
+            // After the finger has steered, an unheld contact keeps the steered speed, so a
+            // released finger can drop along the face and pick a way under instead of being
+            // shoved back up. Any other contact slides up the face. The climb builds at the
+            // steering acceleration rather than snapping to full climb speed, and the runner
+            // stays on the near side.
+            let steeringDown = !climbing && flightSteeredSinceTakeoff
+            if !steeringDown {
+                velocity.y = min(GameConfig.flightClimbSpeed, max(velocity.y, 0) + GameConfig.flightSteerAccel * dt)
+            }
+        } else {
+            if flightWallHeldSpeed > 0 {
+                velocity.x = max(velocity.x, flightWallHeldSpeed)
+                flightWallHeldSpeed = 0
+            }
+            if let edgeRoof, edgeRoof.maxY >= hitbox.minY {
+                position.y = edgeRoof.maxY + size.height * 0.5
+                velocity.y = 0
+                flightSkimRoof = edgeRoof
+            } else if wasSlidingUpWall && !climbing && velocity.y > 0 {
+                // Feet just cleared the wall: stop the assisted climb so the runner does not coast to the ceiling.
+                velocity.y = 0
+            }
         }
 
         if wallHitThisStep && !flightWallBumpCooldownActive && flightWallBumpCooldown <= 0 {
@@ -1629,6 +1668,7 @@ public final class PlayerController {
         isOnFloor = false
         flightGlideTimer = 0
         flightWallBumpCooldownActive = false
+        flightWallHeldSpeed = 0
         flightTapClimbTimer = 0
         flightClimbing = false
         flightSteeredSinceTakeoff = false
@@ -1650,6 +1690,11 @@ public final class PlayerController {
         flightEndedThisStep = true
         flightTimer = 0
         flightSkimRoof = nil
+        // A wall that was still holding the runner gives the speed back before the exit settles it.
+        if flightWallHeldSpeed > velocity.x {
+            velocity.x = flightWallHeldSpeed
+        }
+        flightWallHeldSpeed = 0
         if earlyDive {
             // The minimum flight cruise speed is temporary, even on an immediate dive.
             let restored = endlessPacingEnabled

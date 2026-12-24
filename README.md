@@ -4,7 +4,7 @@
 
 > **今天坚决不加班。** 晚上 9:55，推开办公室大门，甩开丢笔记本的暴怒老板，穿过九座城市的屋顶。跑丢公文包、跑掉皮鞋、脱到只剩白背心，也要准点逃离。
 
-一款基于 **Swift + SpriteKit + SwiftUI** 的 iOS 17+ 横屏单手像素风无尽跑酷游戏（仓库名 `Verge`，Bundle ID `net.hyperpurity.offtheclock`）。当前版本 0.0.4（build 47），在 TestFlight 内测，尚未提交 App Store 正式审核。单机运行，无自建账号、无自建服务器。游戏本身离线可玩，进度只存在本机；玩家可选择登录 Game Center，登录后每局的逃离距离会以玩家的 Game Center 身份提交到 Apple 的两个排行榜（无尽为历史总榜，每日榜每天 00:00 UTC 重置）。不登录或离线时不提交任何数据。
+一款基于 **Swift + SpriteKit + SwiftUI** 的 iOS 17+ 横屏单手像素风无尽跑酷游戏（仓库名 `Verge`，Bundle ID `net.hyperpurity.offtheclock`）。当前版本 0.0.4（build 48），在 TestFlight 内测，尚未提交 App Store 正式审核。单机运行，无自建账号、无自建服务器。游戏本身离线可玩，进度只存在本机；玩家可选择登录 Game Center，登录后每局的逃离距离会以玩家的 Game Center 身份提交到 Apple 的两个排行榜（无尽为历史总榜，每日榜每天 00:00 UTC 重置）。不登录或离线时不提交任何数据。
 
 桌面名称跟随系统语言，并保持短名以免主屏幕截断：简体中文「准点下班」、日本語「定時退社」、한국어「정시 퇴근」、English「Off The Clock」、Français「Fin de service」、Español「Fin de jornada」。游戏内标题带上逃离：准点下班：逃离、定時退社：脱出、정시 퇴근: 탈출、OFF THE CLOCK: ESCAPE、FIN DE SERVICE : ÉVASION、FIN DE JORNADA: ESCAPE。其他语言显示英文名。繁体中文设备使用简体中文文案。App Store 主名称是 Off The Clock: Escape。
 
@@ -61,7 +61,7 @@
 | 上海 | 高密连廊 | 石库门里弄 · 延安高架 · 陆家嘴霓虹 · 外滩 | 磁铁，吸附附近工资 |
 | 曼谷 | 密集横梁 | 素坤逸路 · BTS 轻轨高架 · 霓虹夜市 · 湄南河畔 | 加速，起跳弧线不变 |
 
-内测期间 9 座城市全部开放。代码里已预留等级门槛和内购商品 ID，但未启用，也没有接入 StoreKit。
+纽约免费。其余 8 座城市用一个非消耗型内购「城市包」（`net.hyperpurity.offtheclock.cities.pack`，StoreKit 2）解锁。等级不限制城市。是否已购买只看 StoreKit 的购买记录，不在本机另存标记。主菜单点锁定的城市会打开购买页，页面上有「恢复购买」。本地测试用 `Verge.storekit`，它挂在 scheme 的 Run 上，不打进 App 包；要从 Xcode 启动才会生效。
 
 ### 五种天气
 
@@ -114,7 +114,7 @@ verge/
 │   ├── Atmosphere/              # 视差背景与天气粒子
 │   ├── UI/                      # 主菜单、HUD、工资条结算、手势提示
 │   └── Game/                    # App 入口、GameScene、镜头、高光导演
-├── Tests/                       # 单元与回放测试（483 个用例）
+├── Tests/                       # 单元与回放测试（491 个用例）
 └── .github/workflows/ci.yml     # 推送到 main 或提 PR 时跑模拟器测试
 ```
 

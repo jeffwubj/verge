@@ -7,8 +7,8 @@
 - 仓库：`https://github.com/jeffwubj/verge`，**公开**，`main` 分支。
 - 技术栈：Swift 5 + SpriteKit + SwiftUI，iOS 17+，iPhone / iPad，仅横屏。工程由 XcodeGen 从 `project.yml` 生成，`Verge.xcodeproj/` 不入库。
 - Bundle ID `net.hyperpurity.offtheclock`，公司团队 `VXR6S6V9Q8`。App Store 名称 `Off The Clock: Escape`，主屏幕短名按语言见 `Sources/Localization/*.lproj/InfoPlist.strings`。
-- 版本 0.0.4（build 47），TestFlight 内测中，未提交正式审核。上传新包前先确认 App Store Connect 里最新的 build 号。
-- 单机：无自建账号、无自建服务器、无内购、无广告。游戏离线可玩，进度和设置只存 `UserDefaults`，本机纪录仍以 `UserDefaults` 为准。`PrivacyInfo.xcprivacy` 随包提交。
+- 版本 0.0.4（build 48），TestFlight 内测中，未提交正式审核。上传新包前先确认 App Store Connect 里最新的 build 号。
+- 单机：无自建账号、无自建服务器、无广告。唯一的内购是城市包，见下文。游戏离线可玩，进度和设置只存 `UserDefaults`，本机纪录仍以 `UserDefaults` 为准。`PrivacyInfo.xcprivacy` 随包提交。
 - Game Center（可选）：只有两个距离排行榜，没有成就、好友、挑战或云存档。玩家登录 Game Center 后，每局结束时把逃离距离（整数米）以玩家的 Game Center 身份提交给 Apple；不登录、拒绝登录或离线时什么都不提交，游戏照常运行。实现见 `Sources/Core/GameCenterManager.swift`。
 - CI：`.github/workflows/ci.yml` 在推送到 `main` 或提 PR 时，在 macOS runner 上生成工程并跑模拟器测试。
 
@@ -34,9 +34,9 @@
 - 登录界面只在主菜单或结算卡上弹出；跑局中 GameKit 要求登录时先挂起，回到菜单或结算再弹。iOS 18 及以上用 `GKAccessPoint.shared.trigger(leaderboardID:)` 打开当前模式的排行榜。打开前要把 `isActive` 设为 `true`，否则点击没有反应；面板关掉后再设回 `false`，避免浮标挡住 HUD。iOS 17 仍弹出 `GKGameCenterViewController`。不要在 iOS 26 及以上再 present 这个旧界面，它在那些系统上打不开 Game Center。
 - 调试用的 `--game-over-demo` 不提交分数。
 
-### 商业化预留
+### 城市包
 
-`GameCity.requiredLevel`、`GameCity.iapProductID` 和 `GameTheme` 上的同名字段只是元数据。`isUnlockedForPlay` 目前对所有城市和天气返回 `true`，没有接入 StoreKit。TestFlight 期间全部开放。
+纽约免费，其余 8 座城市由一个非消耗型内购解锁：`net.hyperpurity.offtheclock.cities.pack`。`CityPackStore`（`Sources/Core/CityPackStore.swift`）是唯一的购买状态来源，只认 `Transaction.currentEntitlements` 里已验证、未退款的交易，不在 `UserDefaults` 里存「已购买」。`GameCity.isPlayable(ownsCityPack:)` 是唯一的门禁判断，菜单、`GameScene.applyCity`、`GameCity.loadSaved()` 和 `--city` 启动参数都走它。等级不参与城市解锁；`GameCity.requiredLevel` 只是旧元数据。天气和皮肤不收费。`Verge.storekit` 只用于本地测试，不进任何 target。TestFlight 用户要买城市包，App Store Connect 里的商品必须已创建并定价。
 
 ### 文件结构
 
@@ -49,7 +49,7 @@ Sources/
 ├── UI/          MenuOverlayView、GameHUDView、GameOverView（工资条）、GestureCueView、CelebrationViews
 ├── Game/        VergeApp、GameContainerView、GameScene、ViewportCamera、HighlightDirector
 └── Localization/*.lproj/InfoPlist.strings
-Tests/           VergeTests，483 个用例（含 GameCenterTests）
+Tests/           VergeTests，491 个用例（含 GameCenterTests、CityPackTests）
 scripts/         generate_art.py、generate_powerups.py、generate_city_*.py、generate_icon.swift、
                  generate_audio.py、check_assets.sh、sync_assets.sh、verify_build.sh
 ```
@@ -81,5 +81,4 @@ scripts/verify_build.sh --shots 4      # 截屏在 /tmp/verge-verify/，要逐�
 ## 4. 待办
 
 - 玩法方向以 `GAMEPLAY_VARIETY.md` 的阶段三、阶段四为准。文档里的基线 build 号早于当前版本，动手前先对照代码确认哪些已经做完。
-- 正式上架前需要决定商业化方案；在那之前，等级门槛和内购字段保持不启用。
 - 让新玩家在前几局就看出城市和路线的差异，优先于继续堆长期收集内容。

@@ -1567,6 +1567,7 @@ public final class GameScene: SKScene {
 
             case .died(let reason):
                 endAbility()
+                audio.beginDeathTransition(reason: reason)
                 clearFlightPickups()
                 lastTrainEvent.cancel()
                 removeLastTrainTickets()
@@ -1710,7 +1711,7 @@ public final class GameScene: SKScene {
                 score += scaled
                 hud.addScorePopup(scaled, multiplier: max(1, combo))
                 hud.triggerCallout("+\(scaled)", kind: .perfect)
-                audio.playPerfect()
+                audio.playCollectible()
                 lightHaptic.impactOccurred()
                 playerNode.spawnDustPuff(at: at, count: 5, in: foregroundLayer, color: UIColor(red: 1.0, green: 0.88, blue: 0.34, alpha: 1.0))
 
@@ -1776,7 +1777,7 @@ public final class GameScene: SKScene {
                 awardBonus(BossParryRules.bonusPay * max(1, combo))
             }
             hud.triggerCallout(BossParryCopy.parryCallout, kind: .perfect)
-            audio.playDash()
+            audio.playBossParry()
             quake(0.05)
             rigidHaptic.impactOccurred()
         case .smashed:
@@ -2341,7 +2342,7 @@ public final class GameScene: SKScene {
                 score += scaled
                 hud.addScorePopup(scaled, multiplier: max(1, combo))
                 hud.triggerCallout(L10n.salaryGainText(scaled), kind: .perfect)
-                audio.playPerfect()
+                audio.playCollectible()
                 lightHaptic.impactOccurred()
                 playerNode.spawnDustPuff(at: at, count: 5, in: foregroundLayer, color: UIColor(red: 1.0, green: 0.88, blue: 0.34, alpha: 1.0))
             }
@@ -2390,7 +2391,7 @@ public final class GameScene: SKScene {
         hud.abilitySecondsLeft = Int(ability.duration.rounded(.up))
         hud.abilityJustAcquired = true
         hud.abilityEnding = false
-        audio.playAbilityPickup()
+        audio.playAbilityPickup(ability: ability)
         mediumHaptic.impactOccurred()
         rebuildAbilityProp(ability)
         RoofCollectibleVisualBuilder.playAbilityBurst(at: point, in: abilityEffectsLayer)
@@ -2418,6 +2419,7 @@ public final class GameScene: SKScene {
         }
         let ending = abilityRemaining < RunAbility.endingWarning
         if hud.abilityEnding != ending { hud.abilityEnding = ending }
+        audio.setAbilityAudioState(ability, remaining: abilityRemaining)
         let justAcquired = ability.duration - abilityRemaining < RunAbility.pickupNoticeDuration
         if hud.abilityJustAcquired != justAcquired { hud.abilityJustAcquired = justAcquired }
         let secondsLeft = Int(abilityRemaining.rounded(.up))
@@ -2444,8 +2446,15 @@ public final class GameScene: SKScene {
         if hud.abilityAirJumpsLeft != 0 { hud.abilityAirJumpsLeft = 0 }
         if hud.abilityGuardJustBlocked { hud.abilityGuardJustBlocked = false }
         if hadAbility, hud.phase == .playing {
+            if !controller.isDead {
+                audio.playAbilityEnd()
+            } else {
+                audio.setAbilityAudioState(nil, remaining: 0)
+            }
             hud.shieldActive = controller.shieldCharges > 0
             playerNode.sync(with: controller, theme: hud.selectedTheme.palette, dt: 0)
+        } else if hadAbility {
+            audio.setAbilityAudioState(nil, remaining: 0)
         }
     }
 
@@ -2994,6 +3003,7 @@ public final class GameScene: SKScene {
         )
         telemetryRunID = snapshot.id
         _ = telemetry.record(snapshot)
+        audio.playGameOver(reason: controller.deathReason ?? .fall)
         // The replay on the card carries the run's own sound, so the live music steps aside.
         if hud.highlightCard == .preparing {
             audio.pauseMusic()

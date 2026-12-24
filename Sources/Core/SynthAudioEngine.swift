@@ -3,18 +3,15 @@ import Foundation
 
 /// Original procedural audio for Verge.
 ///
-/// Every cue and music bed here is synthesized from oscillators and noise at
-/// runtime; nothing is loaded from disk. `AudioManager` falls back to this
-/// engine whenever the matching bundled `.caf` / `.m4a` is absent, so a fresh
-/// clone with no `BundleAssets` still has a full soundscape.
+/// Every cue and music bed here is synthesized from warm band-limited oscillators,
+/// FM/Rhodes tones, and filtered noise at runtime; nothing is loaded from disk.
+/// `AudioManager` uses these cues directly for modded/musical action feedback and
+/// falls back to the 4-layer adaptive synth music beds whenever bundled `.m4a`
+/// files are absent.
 ///
-/// Short cues are rendered once into PCM buffers during `prepare()` and played
-/// through a pool of `AVAudioPlayerNode`s. Music beds are rendered per track
-/// (title and gameplay arrangements) and looped on a dedicated player node.
-///
-/// All engine failures are soft: if `AVAudioEngine` cannot start (for example
-/// on a headless simulator) the engine reports `isRunning == false` and every
-/// play call becomes a no-op instead of crashing.
+/// All engine failures are soft: if `AVAudioEngine` cannot start (for example on a
+/// headless simulator), `isRunning` stays `false` and playback becomes a no-op,
+/// while rendered PCM buffers remain available for `AudioManager` and unit tests.
 @MainActor
 public final class SynthAudioEngine {
 
@@ -28,7 +25,13 @@ public final class SynthAudioEngine {
         case doubleJump
         case slide
         case perfect
+        case collectible
+        case bossParry
         case abilityPickup
+        case abilityPickupPower
+        case abilityPickupSlowMo
+        case abilityWarning
+        case abilityEnd
         case dash
         case stumble
         case wallHit
@@ -43,12 +46,20 @@ public final class SynthAudioEngine {
         case giantLeg
         case giantLegRelease
         case flyby
+        case deathFall
+        case deathImpact
+        case deathWater
+        case deathDramatic
+        case gameOverFall
+        case gameOverImpact
+        case gameOverWater
+        case gameOverDramatic
 
         /// Buffers rendered per cue so repeats do not sound identical.
         var variantCount: Int {
             switch self {
             case .footstepRoof, .footstepCrane, .flap, .glassShatter: return 4
-            case .jump, .obstacleHit, .crumble, .flyby, .stumble: return 3
+            case .jump, .obstacleHit, .crumble, .flyby, .stumble, .collectible, .perfect: return 3
             default: return 2
             }
         }
@@ -56,7 +67,7 @@ public final class SynthAudioEngine {
 
     /// Snapshot of the music beat clock, readable at any time.
     public struct BeatPhase: Sendable {
-        /// Track tempo in beats per minute (0 while no synth music plays).
+        /// Track tempo in beats per minute (0 while no music plays).
         public let bpm: Double
         /// Whole beats elapsed since the current bed started.
         public let beatIndex: Int
@@ -64,9 +75,9 @@ public final class SynthAudioEngine {
         public let phase: Double
         /// Position inside the current 4-beat bar, `0..<1`.
         public let barPhase: Double
-        /// Seconds since the current bed started.
+        /// Active playback seconds since the current bed started.
         public let elapsed: Double
-        /// True while a synth bed is scheduled and not paused.
+        /// True while music is active and not paused.
         public let isPlaying: Bool
 
         public static let idle = BeatPhase(bpm: 0, beatIndex: 0, phase: 0, barPhase: 0, elapsed: 0, isPlaying: false)
@@ -79,7 +90,8 @@ public final class SynthAudioEngine {
 
     private static let sampleRate: Double = 44_100
     private static let voiceCount = 12
-    private static let musicVolume: Float = 0.55
+    private static let musicVolume: Float = 0.42
+    public static let gameplayLayerCount = 4
 
     // MARK: - State
 
@@ -93,6 +105,7 @@ public final class SynthAudioEngine {
     private var cueBuffers: [Cue: [AVAudioPCMBuffer]] = [:]
     private var cueCursor: [Cue: Int] = [:]
     private var musicBuffers: [String: AVAudioPCMBuffer] = [:]
+    private var musicLayerCache: [MusicTrack: [AVAudioPCMBuffer]] = [:]
 
     private var didPrepare = false
     /// True once `AVAudioEngine.start()` succeeded. False means silent no-op mode.
@@ -113,7 +126,7 @@ public final class SynthAudioEngine {
     public var onBeat: BeatHandler?
 
     public init() {
-        self.format = AVAudioFormat(standardFormatWithSampleRate: Self.sampleRate, channels: 1)!
+        self.format = AVAudioFormat(standardFormatWithSampleRate: Self.sampleRate, channels: 2)!
     }
 
     // MARK: - Lifecycle
@@ -122,22 +135,21 @@ public final class SynthAudioEngine {
     /// Returns true when the engine is running and playback is possible.
     @discardableResult
     public func prepare() -> Bool {
-        if !didPrepare {
-            didPrepare = true
-            renderAllCues()
-            // Verification hook: `VERGE_SYNTH_SELFTEST=1` renders every music bed up front.
-            if ProcessInfo.processInfo.environment["VERGE_SYNTH_SELFTEST"] == "1" {
-                for track in MusicTrack.allCases {
-                    for isTitle in [true, false] {
-                        let key = Self.bedKey(track: track, isTitle: isTitle)
-                        if musicBuffers[key] == nil, let buffer = renderMusicBed(track: track, isTitle: isTitle) {
-                            musicBuffers[key] = buffer
-                        }
-                    }
-                }
+        renderCuesIfNeeded()
+        return startEngineIfNeeded()
+    }
+
+    /// Ensures cue buffers are rendered in memory even in headless test environments.
+    public func renderCuesIfNeeded() {
+        guard !didPrepare else { return }
+        didPrepare = true
+        renderAllCues()
+        if ProcessInfo.processInfo.environment["VERGE_SYNTH_SELFTEST"] == "1" {
+            for track in MusicTrack.allCases {
+                _ = musicBedBuffer(track: track, isTitle: true)
+                _ = musicLayerBuffers(track: track)
             }
         }
-        return startEngineIfNeeded()
     }
 
     private func startEngineIfNeeded() -> Bool {
@@ -206,27 +218,42 @@ public final class SynthAudioEngine {
 
     /// The next rendered variant of `cue`, cycling through variants like `play(_:)`.
     /// `AudioManager` plays these on its own engine so every sound shares one mix.
+    /// Works even when `VERGE_HEADLESS_AUDIO=1` prevents starting the local engine.
     public func nextCueBuffer(_ cue: Cue) -> AVAudioPCMBuffer? {
-        guard prepare(), let buffers = cueBuffers[cue], !buffers.isEmpty else { return nil }
+        renderCuesIfNeeded()
+        guard let buffers = cueBuffers[cue], !buffers.isEmpty else { return nil }
         let cursor = cueCursor[cue, default: 0]
         cueCursor[cue] = cursor &+ 1
         return buffers[cursor % buffers.count]
     }
 
-    /// The rendered looping bed for `track`, rendering it on first use.
+    /// The rendered looping stereo bed for `track`, rendering it on first use.
     public func musicBedBuffer(track: MusicTrack, isTitle: Bool) -> AVAudioPCMBuffer? {
-        guard prepare() else { return nil }
         let key = Self.bedKey(track: track, isTitle: isTitle)
         if let cached = musicBuffers[key] { return cached }
-        guard let rendered = renderMusicBed(track: track, isTitle: isTitle) else { return nil }
-        musicBuffers[key] = rendered
+        if isTitle {
+            guard let rendered = renderTitleBed(track: track) else { return nil }
+            musicBuffers[key] = rendered
+            return rendered
+        }
+        guard let layers = musicLayerBuffers(track: track),
+              let combined = Self.sumStereoBuffers(layers, format: format) else { return nil }
+        musicBuffers[key] = combined
+        return combined
+    }
+
+    /// The 4 phase-locked stereo adaptive gameplay layers for `track` (Base, Groove, Drive, Climax).
+    public func musicLayerBuffers(track: MusicTrack) -> [AVAudioPCMBuffer]? {
+        if let cached = musicLayerCache[track] { return cached }
+        guard let rendered = renderGameplayLayers(track: track) else { return nil }
+        musicLayerCache[track] = rendered
         return rendered
     }
 
-    /// Volume the synth bed plays at, so beds moved to another engine sound the same.
+    /// Volume the synth bed plays at, so beds moved to another engine sound balanced.
     public static var bedVolume: Float { musicVolume }
 
-    /// Number of rendered buffers for a cue (0 before `prepare()`).
+    /// Number of rendered buffers for a cue (0 before `prepare()` / `renderCuesIfNeeded()`).
     public func renderedBufferCount(for cue: Cue) -> Int {
         cueBuffers[cue]?.count ?? 0
     }
@@ -236,7 +263,6 @@ public final class SynthAudioEngine {
         if let idle = voiceBusyUntil.firstIndex(where: { $0 <= now }) {
             return idle
         }
-        // All voices busy: steal the one that finishes soonest.
         var best = 0
         for i in 1..<voiceBusyUntil.count where voiceBusyUntil[i] < voiceBusyUntil[best] {
             best = i
@@ -257,16 +283,7 @@ public final class SynthAudioEngine {
             return
         }
 
-        guard prepare() else { return }
-
-        let buffer: AVAudioPCMBuffer
-        if let cached = musicBuffers[key] {
-            buffer = cached
-        } else {
-            guard let rendered = renderMusicBed(track: track, isTitle: isTitle) else { return }
-            musicBuffers[key] = rendered
-            buffer = rendered
-        }
+        guard prepare(), let buffer = musicBedBuffer(track: track, isTitle: isTitle) else { return }
 
         musicNode.stop()
         musicNode.volume = Self.musicVolume
@@ -353,12 +370,6 @@ public final class SynthAudioEngine {
         let snapshot = beatPhase
         guard snapshot.beatIndex != lastBeatIndex else { return }
         lastBeatIndex = snapshot.beatIndex
-        #if DEBUG
-        // One line per bed start so a headless run can confirm the clock advances.
-        if snapshot.beatIndex == 1, let key = currentBedKey {
-            print(String(format: "[SynthAudioEngine] beat clock running for %@ bpm=%.2f", key, snapshot.bpm))
-        }
-        #endif
         onBeat?(snapshot.beatIndex, snapshot)
     }
 
@@ -366,14 +377,18 @@ public final class SynthAudioEngine {
         "\(track.rawValue)-\(isTitle ? "title" : "game")"
     }
 
-    /// Tempo for each bed, snapped to a whole number of samples per beat so the
-    /// beat clock stays aligned with the rendered loop. Gameplay runs faster than the menu.
+    /// Tempo for each arrangement, snapped to a whole number of samples per beat so the
+    /// beat clock stays aligned with both synthesized and bundled loops.
+    /// Title arrangements are noticeably calmer and distinct from gameplay.
     public static func tempo(for track: MusicTrack, isTitle: Bool) -> Double {
         let nominal: Double
         switch (track, isTitle) {
-        case (.run, _): nominal = 160
-        case (.daringescape, _): nominal = 110
-        case (.machrunner, _): nominal = 125
+        case (.run, true): nominal = 80
+        case (.run, false): nominal = 160
+        case (.daringescape, true): nominal = 96
+        case (.daringescape, false): nominal = 118
+        case (.machrunner, true): nominal = 100
+        case (.machrunner, false): nominal = 128
         }
         let samplesPerBeat = (60.0 / nominal * sampleRate).rounded()
         return 60.0 * sampleRate / samplesPerBeat
@@ -382,41 +397,69 @@ public final class SynthAudioEngine {
     // MARK: - Cue rendering
 
     private func renderAllCues() {
-        var report: [String] = []
         for cue in Cue.allCases {
             var buffers: [AVAudioPCMBuffer] = []
-            var peak: Float = 0
             for variant in 0..<cue.variantCount {
                 var rng = NoiseRNG(seed: UInt64(cue.rawValue.utf8.reduce(0) { $0 &+ UInt32($1) }) &* 7919 &+ UInt64(variant) &* 104_729 &+ 1)
                 let samples = Self.renderCue(cue, variant: variant, rng: &rng)
-                peak = max(peak, samples.reduce(0) { max($0, abs($1)) })
-                if let buffer = makeBuffer(samples) {
+                if let buffer = makeMonoAsStereoBuffer(samples) {
                     buffers.append(buffer)
                 }
             }
             cueBuffers[cue] = buffers
-            let frames = buffers.first?.frameLength ?? 0
-            report.append(String(format: "%@=%dx%df@%.2f", cue.rawValue, buffers.count, frames, peak))
         }
-        #if DEBUG
-        print("[SynthAudioEngine] rendered \(Cue.allCases.count) synth cues: \(report.joined(separator: " "))")
-        #endif
     }
 
-    private func makeBuffer(_ samples: [Float]) -> AVAudioPCMBuffer? {
+    private func makeMonoAsStereoBuffer(_ samples: [Float]) -> AVAudioPCMBuffer? {
         let frames = AVAudioFrameCount(samples.count)
         guard frames > 0, let buffer = AVAudioPCMBuffer(pcmFormat: format, frameCapacity: frames) else { return nil }
         buffer.frameLength = frames
-        // Leave a little headroom so stacked layers do not hard-clip.
         var peak: Float = 0
         for sample in samples { peak = max(peak, abs(sample)) }
-        let scale: Float = peak > 0.95 ? 0.95 / peak : 1
-        if let channel = buffer.floatChannelData?[0] {
+        let scale: Float = peak > 0.90 ? 0.90 / peak : 1
+        if let left = buffer.floatChannelData?[0], let right = buffer.floatChannelData?[1] {
             for i in 0..<samples.count {
-                channel[i] = samples[i] * scale
+                let s = samples[i] * scale
+                left[i] = s
+                right[i] = s
             }
         }
         return buffer
+    }
+
+    private func makeStereoBuffer(left: [Float], right: [Float], scale: Float = 1.0) -> AVAudioPCMBuffer? {
+        let count = min(left.count, right.count)
+        let frames = AVAudioFrameCount(count)
+        guard frames > 0, let buffer = AVAudioPCMBuffer(pcmFormat: format, frameCapacity: frames) else { return nil }
+        buffer.frameLength = frames
+        if let chL = buffer.floatChannelData?[0], let chR = buffer.floatChannelData?[1] {
+            for i in 0..<count {
+                chL[i] = tanh(left[i] * scale * 1.05) * 0.95
+                chR[i] = tanh(right[i] * scale * 1.05) * 0.95
+            }
+        }
+        return buffer
+    }
+
+    private static func sumStereoBuffers(_ buffers: [AVAudioPCMBuffer], format: AVAudioFormat) -> AVAudioPCMBuffer? {
+        guard let minFrames = buffers.map(\.frameLength).min(), minFrames > 0,
+              let out = AVAudioPCMBuffer(pcmFormat: format, frameCapacity: minFrames) else { return nil }
+        out.frameLength = minFrames
+        guard let outL = out.floatChannelData?[0], let outR = out.floatChannelData?[1] else { return nil }
+        let n = Int(minFrames)
+        for i in 0..<n { outL[i] = 0; outR[i] = 0 }
+        for buf in buffers {
+            guard let bL = buf.floatChannelData?[0], let bR = buf.floatChannelData?[1] else { continue }
+            for i in 0..<n {
+                outL[i] += bL[i]
+                outR[i] += bR[i]
+            }
+        }
+        for i in 0..<n {
+            outL[i] = tanh(outL[i]) * 0.92
+            outR[i] = tanh(outR[i]) * 0.92
+        }
+        return out
     }
 
     private static func renderCue(_ cue: Cue, variant: Int, rng: inout NoiseRNG) -> [Float] {
@@ -426,8 +469,14 @@ public final class SynthAudioEngine {
         case .jump: return jump(rng: &rng)
         case .doubleJump: return doubleJump(rng: &rng)
         case .slide: return slide(rng: &rng)
-        case .perfect: return perfect(rng: &rng)
-        case .abilityPickup: return abilityPickup(rng: &rng)
+        case .perfect: return perfect(variant: variant, rng: &rng)
+        case .collectible: return collectible(variant: variant, rng: &rng)
+        case .bossParry: return bossParry(rng: &rng)
+        case .abilityPickup: return abilityPickup(style: .shimmer, rng: &rng)
+        case .abilityPickupPower: return abilityPickup(style: .power, rng: &rng)
+        case .abilityPickupSlowMo: return abilityPickup(style: .slowMo, rng: &rng)
+        case .abilityWarning: return abilityWarning(rng: &rng)
+        case .abilityEnd: return abilityEnd(rng: &rng)
         case .dash: return dash(rng: &rng)
         case .stumble: return stumble(rng: &rng)
         case .wallHit: return wallHit(rng: &rng)
@@ -442,625 +491,884 @@ public final class SynthAudioEngine {
         case .giantLeg: return giantLeg(rng: &rng)
         case .giantLegRelease: return giantLegRelease(rng: &rng)
         case .flyby: return flyby(rng: &rng)
+        case .deathFall: return deathFall(rng: &rng)
+        case .deathImpact: return deathImpact(rng: &rng)
+        case .deathWater: return deathWater(rng: &rng)
+        case .deathDramatic: return deathDramatic(rng: &rng)
+        case .gameOverFall: return gameOverCadence(style: .fall, rng: &rng)
+        case .gameOverImpact: return gameOverCadence(style: .impact, rng: &rng)
+        case .gameOverWater: return gameOverCadence(style: .water, rng: &rng)
+        case .gameOverDramatic: return gameOverCadence(style: .dramatic, rng: &rng)
         }
     }
 
-    // MARK: Cue voices
+    // MARK: - Cue Voices (Cohesive, Warm, Soft-Clipped)
 
-    /// Short filtered noise burst over a low thump. Roof is a dull concrete tap;
-    /// crane adds ringing metallic partials.
     private static func footstep(metallic: Bool, rng: inout NoiseRNG) -> [Float] {
-        let duration = metallic ? 0.13 : 0.09
+        let duration = metallic ? 0.095 : 0.072
         var out = silence(duration)
-        let thumpFreq = metallic ? rng.range(150, 175) : rng.range(95, 115)
-        addSineSweep(&out, start: 0, duration: 0.06, freqStart: thumpFreq * 1.4, freqEnd: thumpFreq, amplitude: metallic ? 0.35 : 0.5, decay: 0.018)
+        let thumpFreq = metallic ? rng.range(145, 165) : rng.range(105, 125)
+        addSineSweep(&out, start: 0, duration: 0.045, freqStart: thumpFreq * 1.35, freqEnd: thumpFreq, amplitude: metallic ? 0.34 : 0.48, decay: 0.015)
 
         var noise = [Float](repeating: 0, count: out.count)
         for i in 0..<noise.count { noise[i] = rng.white() }
         if metallic {
-            bandpass(&noise, lowCut: 1800, highCut: 6500)
-            applyEnvelope(&noise, attack: 0.001, decay: 0.022)
-            mix(&out, noise, gain: 0.55)
-            let base = rng.range(1150, 1450)
-            let partials: [(ratio: Double, amp: Float)] = [(1.0, 0.16), (2.37, 0.11), (3.91, 0.07)]
-            for partial in partials {
-                addPartial(&out, start: 0, duration: duration, freq: base * partial.ratio, amplitude: partial.amp, decay: 0.035)
-            }
+            bandpass(&noise, lowCut: 1200, highCut: 4800)
+            applyEnvelope(&noise, attack: 0.001, decay: 0.016)
+            mix(&out, noise, gain: 0.42)
+            let base = rng.range(1080, 1260)
+            addPartial(&out, start: 0, duration: duration, freq: base, amplitude: 0.12, decay: 0.026)
+            addPartial(&out, start: 0, duration: duration, freq: base * 2.13, amplitude: 0.06, decay: 0.016)
         } else {
-            bandpass(&noise, lowCut: 500, highCut: 2800)
-            applyEnvelope(&noise, attack: 0.001, decay: 0.014)
-            mix(&out, noise, gain: 0.7)
+            bandpass(&noise, lowCut: 360, highCut: 2400)
+            applyEnvelope(&noise, attack: 0.001, decay: 0.012)
+            mix(&out, noise, gain: 0.56)
         }
+        softLimit(&out, drive: 1.08, ceiling: 0.60)
         fadeOut(&out, seconds: 0.01)
         return out
     }
 
-    /// Rising sine sweep with a breath of noise.
+    /// Buoyant warm parkour jump lift with a light breath of air.
     private static func jump(rng: inout NoiseRNG) -> [Float] {
-        var out = silence(0.2)
-        let f0 = rng.range(290, 320)
-        addSineSweep(&out, start: 0, duration: 0.18, freqStart: f0, freqEnd: f0 * 2.1, amplitude: 0.55, decay: 0.09, attack: 0.004)
-        addSineSweep(&out, start: 0, duration: 0.18, freqStart: f0 * 2, freqEnd: f0 * 4.2, amplitude: 0.12, decay: 0.06, attack: 0.004)
-        var noise = [Float](repeating: 0, count: out.count)
-        for i in 0..<noise.count { noise[i] = rng.white() }
-        bandpass(&noise, lowCut: 1200, highCut: 4000)
-        applyEnvelope(&noise, attack: 0.003, decay: 0.03)
-        mix(&out, noise, gain: 0.18)
+        var out = silence(0.16)
+        let f0 = rng.range(265, 295)
+        addSineSweep(&out, start: 0, duration: 0.13, freqStart: f0, freqEnd: f0 * 1.85, amplitude: 0.52, decay: 0.06, attack: 0.004)
+        addSineSweep(&out, start: 0, duration: 0.11, freqStart: f0 * 2.0, freqEnd: f0 * 3.7, amplitude: 0.14, decay: 0.032, attack: 0.004)
+        var air = [Float](repeating: 0, count: out.count)
+        for i in 0..<air.count { air[i] = rng.white() }
+        bandpass(&air, lowCut: 1000, highCut: 3600)
+        applyEnvelope(&air, attack: 0.003, decay: 0.025)
+        mix(&out, air, gain: 0.18)
+        softLimit(&out, drive: 1.05, ceiling: 0.78)
         fadeOut(&out, seconds: 0.02)
         return out
     }
 
-    /// Higher, quicker sweep with an added fifth for a "second wind" feel.
+    /// Crisp buoyant second-wind leap with a warm musical fifth interval.
     private static func doubleJump(rng: inout NoiseRNG) -> [Float] {
-        var out = silence(0.22)
-        let f0 = rng.range(430, 460)
-        addSineSweep(&out, start: 0, duration: 0.2, freqStart: f0, freqEnd: f0 * 1.9, amplitude: 0.45, decay: 0.1, attack: 0.003)
-        addSineSweep(&out, start: 0.01, duration: 0.19, freqStart: f0 * 1.5, freqEnd: f0 * 2.85, amplitude: 0.22, decay: 0.08, attack: 0.003)
-        addSineSweep(&out, start: 0, duration: 0.2, freqStart: f0 * 3, freqEnd: f0 * 5.7, amplitude: 0.08, decay: 0.05, attack: 0.003)
-        fadeOut(&out, seconds: 0.02)
+        var out = silence(0.21)
+        let f0 = rng.range(392, 415) // ~G4
+        addSineSweep(&out, start: 0, duration: 0.17, freqStart: f0, freqEnd: f0 * 1.75, amplitude: 0.42, decay: 0.08, attack: 0.003)
+        addSineSweep(&out, start: 0.018, duration: 0.17, freqStart: f0 * 1.498, freqEnd: f0 * 2.62, amplitude: 0.28, decay: 0.075, attack: 0.003)
+        addRhodesPluck(&out, start: 0.015, duration: 0.16, freq: f0 * 2.0, amplitude: 0.18, decay: 0.065)
+        var air = [Float](repeating: 0, count: out.count)
+        for i in 0..<air.count { air[i] = rng.white() }
+        bandpass(&air, lowCut: 1600, highCut: 4800)
+        applyEnvelope(&air, attack: 0.004, decay: 0.035)
+        mix(&out, air, gain: 0.14)
+        softLimit(&out, drive: 1.05, ceiling: 0.78)
+        fadeOut(&out, seconds: 0.025)
         return out
     }
 
-    /// Low-passed noise scrape with a slow swell and gritty amplitude wobble.
+    /// Smooth silky parkour swoosh (filtered wind/cloth glide — never muddy rock rumble).
     private static func slide(rng: inout NoiseRNG) -> [Float] {
-        var out = silence(0.38)
-        for i in 0..<out.count { out[i] = rng.white() }
-        lowpass(&out, cutoff: rng.range(900, 1200))
-        lowpass(&out, cutoff: 1400)
-        let wobbleRate = rng.range(28, 36)
-        for i in 0..<out.count {
+        var out = silence(0.32)
+        var raw = [Float](repeating: 0, count: out.count)
+        for i in 0..<raw.count { raw[i] = rng.white() }
+        // Sweeping band-pass air glide: starts crisp (~2200 Hz) and settles smoothly to warm (~650 Hz).
+        var lpState: Float = 0
+        var hpState: Float = 0
+        let hpAlpha = Float(1 - exp(-2 * .pi * 240 / sampleRate))
+        for i in 0..<raw.count {
             let t = Double(i) / sampleRate
-            let swell = min(1, t / 0.05) * exp(-max(0, t - 0.12) / 0.12)
-            let wobble = 0.75 + 0.25 * sin(2 * .pi * wobbleRate * t)
-            out[i] *= Float(swell * wobble) * 0.9
+            let progress = min(1, t / 0.30)
+            let cutoff = 2300.0 * pow(0.30, progress)
+            let lpAlpha = Float(1 - exp(-2 * .pi * cutoff / sampleRate))
+            lpState += lpAlpha * (raw[i] - lpState)
+            hpState += hpAlpha * (lpState - hpState)
+            let shaped = lpState - hpState
+            let env = min(1, t / 0.028) * exp(-max(0, t - 0.055) / 0.105)
+            out[i] = shaped * Float(env) * 0.95
         }
-        addSineSweep(&out, start: 0, duration: 0.3, freqStart: 140, freqEnd: 90, amplitude: 0.18, decay: 0.15, attack: 0.02)
+        // Subtle warm aerodynamic body undertone.
+        addSineSweep(&out, start: 0.005, duration: 0.22, freqStart: 220, freqEnd: 115, amplitude: 0.16, decay: 0.09, attack: 0.015)
+        softLimit(&out, drive: 1.08, ceiling: 0.70)
         fadeOut(&out, seconds: 0.04)
         return out
     }
 
-    /// Bright two-note chime a fifth apart with octave shimmer.
-    private static func perfect(rng: inout NoiseRNG) -> [Float] {
-        var out = silence(0.55)
-        let root = 1318.5 * rng.range(0.995, 1.005) // E6
+    /// Silky warm harmonic fifth chime (perfect jump / bonus — sparkling, never harsh).
+    private static func perfect(variant: Int, rng: inout NoiseRNG) -> [Float] {
+        var out = silence(0.46)
+        // Pentatonic-friendly warm roots (A5 / B5 / D6 subtle variety).
+        let bases: [Double] = [659.25, 739.99, 698.46]
+        let root = bases[variant % bases.count] * rng.range(0.997, 1.003)
         let fifth = root * 1.4983
-        addBell(&out, start: 0, duration: 0.4, freq: root, amplitude: 0.4, decay: 0.16)
-        addBell(&out, start: 0.07, duration: 0.48, freq: fifth, amplitude: 0.42, decay: 0.2)
-        addBell(&out, start: 0.07, duration: 0.4, freq: fifth * 2, amplitude: 0.12, decay: 0.12)
+        addRhodesPluck(&out, start: 0.0, duration: 0.34, freq: root, amplitude: 0.42, decay: 0.14)
+        addRhodesPluck(&out, start: 0.055, duration: 0.40, freq: fifth, amplitude: 0.44, decay: 0.17)
+        addPartial(&out, start: 0.055, duration: 0.30, freq: fifth * 2.0, amplitude: 0.10, decay: 0.09)
+        lowpass(&out, cutoff: 5800)
+        softLimit(&out, drive: 1.05, ceiling: 0.76)
         fadeOut(&out, seconds: 0.05)
         return out
     }
 
-    /// Three ascending notes with a soft octave shimmer, distinct from the perfect-jump cue.
-    private static func abilityPickup(rng: inout NoiseRNG) -> [Float] {
-        var out = silence(0.42)
-        let root = 523.25 * rng.range(0.998, 1.002)
-        addBell(&out, start: 0, duration: 0.22, freq: root, amplitude: 0.36, decay: 0.09)
-        addBell(&out, start: 0.06, duration: 0.24, freq: root * 1.5, amplitude: 0.35, decay: 0.10)
-        addBell(&out, start: 0.12, duration: 0.30, freq: root * 2, amplitude: 0.44, decay: 0.13)
-        addBell(&out, start: 0.12, duration: 0.25, freq: root * 4, amplitude: 0.09, decay: 0.09)
-        fadeOut(&out, seconds: 0.04)
+    /// Crisp, joyful coin/dollar marimba-bell pickup (short, musical, non-fatiguing in streaks).
+    private static func collectible(variant: Int, rng: inout NoiseRNG) -> [Float] {
+        var out = silence(0.28)
+        let root = 783.99 * rng.range(0.996, 1.004) // G5
+        let top = root * 1.4983 // D6
+        addRhodesPluck(&out, start: 0.0, duration: 0.16, freq: root, amplitude: 0.36, decay: 0.065)
+        addRhodesPluck(&out, start: 0.042, duration: 0.23, freq: top, amplitude: 0.42, decay: 0.105)
+        addPartial(&out, start: 0.042, duration: 0.16, freq: top * 2.0, amplitude: 0.08, decay: 0.055)
+        lowpass(&out, cutoff: 6200)
+        softLimit(&out, drive: 1.04, ceiling: 0.70)
+        fadeOut(&out, seconds: 0.03)
         return out
     }
 
-    /// Sub-bass punch followed by a band-passed noise whoosh.
-    private static func dash(rng: inout NoiseRNG) -> [Float] {
-        var out = silence(0.42)
-        addSineSweep(&out, start: 0, duration: 0.16, freqStart: 160, freqEnd: 48, amplitude: 0.8, decay: 0.06, attack: 0.002)
-        var noise = [Float](repeating: 0, count: out.count)
-        for i in 0..<noise.count { noise[i] = rng.white() }
-        bandpass(&noise, lowCut: 600, highCut: 5200)
-        for i in 0..<noise.count {
-            let t = Double(i) / sampleRate
-            let env = min(1, t / 0.04) * exp(-max(0, t - 0.08) / 0.13)
-            noise[i] *= Float(env)
+    /// Crisp steel deflection ring + triumphant upward fifth power chime for Boss Parry.
+    private static func bossParry(rng: inout NoiseRNG) -> [Float] {
+        var out = silence(0.50)
+        // Tight resonant parry impact
+        addSineSweep(&out, start: 0, duration: 0.14, freqStart: 185, freqEnd: 68, amplitude: 0.62, decay: 0.045, attack: 0.001)
+        let steel = rng.range(880, 920)
+        addPartial(&out, start: 0, duration: 0.28, freq: steel, amplitude: 0.28, decay: 0.08)
+        addPartial(&out, start: 0, duration: 0.22, freq: steel * 2.41, amplitude: 0.14, decay: 0.05)
+        // Triumphant harmonic power-up ring
+        addRhodesPluck(&out, start: 0.035, duration: 0.34, freq: 587.33, amplitude: 0.34, decay: 0.14) // D5
+        addRhodesPluck(&out, start: 0.09, duration: 0.40, freq: 880.0, amplitude: 0.42, decay: 0.18) // A5
+        addRhodesPluck(&out, start: 0.145, duration: 0.35, freq: 1174.66, amplitude: 0.30, decay: 0.16) // D6
+        lowpass(&out, cutoff: 6400)
+        softLimit(&out, drive: 1.12, ceiling: 0.84)
+        fadeOut(&out, seconds: 0.05)
+        return out
+    }
+
+    private enum AbilityPickupStyle { case shimmer, power, slowMo }
+
+    /// Tailored ability pickup arpeggio cues.
+    private static func abilityPickup(style: AbilityPickupStyle, rng: inout NoiseRNG) -> [Float] {
+        var out = silence(0.56)
+        let detune = rng.range(0.998, 1.002)
+        switch style {
+        case .shimmer:
+            // Ascending warm major-9th sparkle (D5 - F#5 - A5 - E6)
+            let notes: [(Double, Double, Float)] = [
+                (0.00, 587.33, 0.34),
+                (0.055, 739.99, 0.34),
+                (0.11, 880.00, 0.38),
+                (0.165, 1318.51, 0.40),
+            ]
+            for (t, f, a) in notes {
+                addRhodesPluck(&out, start: t, duration: 0.38, freq: f * detune, amplitude: a, decay: 0.15)
+            }
+        case .power:
+            // Energetic rising power triad + sub boost (A4 - E5 - A5 - C#6)
+            addSineSweep(&out, start: 0, duration: 0.18, freqStart: 120, freqEnd: 220, amplitude: 0.35, decay: 0.08, attack: 0.004)
+            let notes: [(Double, Double, Float)] = [
+                (0.00, 440.00, 0.36),
+                (0.05, 659.25, 0.38),
+                (0.10, 880.00, 0.42),
+                (0.155, 1108.73, 0.44),
+            ]
+            for (t, f, a) in notes {
+                addRhodesPluck(&out, start: t, duration: 0.40, freq: f * detune, amplitude: a, decay: 0.16)
+            }
+        case .slowMo:
+            // Dreamy warm time-dilation bloom: downward air sweep + lush warm major-7th bell.
+            addSineSweep(&out, start: 0, duration: 0.45, freqStart: 420, freqEnd: 140, amplitude: 0.28, decay: 0.22, attack: 0.02)
+            let notes: [(Double, Double, Float)] = [
+                (0.00, 880.00, 0.32),
+                (0.08, 659.25, 0.36),
+                (0.16, 523.25, 0.42),
+            ]
+            for (t, f, a) in notes {
+                addRhodesPluck(&out, start: t, duration: 0.40, freq: f * detune, amplitude: a, decay: 0.20)
+            }
+            lowpass(&out, cutoff: 2600)
         }
-        mix(&out, noise, gain: 0.55)
-        addSineSweep(&out, start: 0.02, duration: 0.3, freqStart: 700, freqEnd: 1800, amplitude: 0.08, decay: 0.2, attack: 0.03)
+        lowpass(&out, cutoff: 6200)
+        softLimit(&out, drive: 1.08, ceiling: 0.80)
+        fadeOut(&out, seconds: 0.06)
+        return out
+    }
+
+    /// Clean, gentle double-pulse warning chime for the final 1.5s of an active ability.
+    private static func abilityWarning(rng: inout NoiseRNG) -> [Float] {
+        var out = silence(0.36)
+        let f = 783.99 * rng.range(0.998, 1.002) // G5
+        addRhodesPluck(&out, start: 0.0, duration: 0.14, freq: f, amplitude: 0.32, decay: 0.055)
+        addRhodesPluck(&out, start: 0.14, duration: 0.18, freq: f * 0.8909, amplitude: 0.30, decay: 0.075) // F5
+        lowpass(&out, cutoff: 4200)
+        softLimit(&out, drive: 1.04, ceiling: 0.62)
+        fadeOut(&out, seconds: 0.03)
+        return out
+    }
+
+    /// Soft descending two-note power-down chime when an ability expires.
+    private static func abilityEnd(rng: inout NoiseRNG) -> [Float] {
+        var out = silence(0.42)
+        let detune = rng.range(0.998, 1.002)
+        addRhodesPluck(&out, start: 0.0, duration: 0.20, freq: 659.25 * detune, amplitude: 0.34, decay: 0.085) // E5
+        addRhodesPluck(&out, start: 0.095, duration: 0.30, freq: 440.00 * detune, amplitude: 0.36, decay: 0.14) // A4
+        addSineSweep(&out, start: 0.02, duration: 0.28, freqStart: 320, freqEnd: 155, amplitude: 0.14, decay: 0.13, attack: 0.01)
+        lowpass(&out, cutoff: 3800)
+        softLimit(&out, drive: 1.05, ceiling: 0.68)
+        fadeOut(&out, seconds: 0.05)
+        return out
+    }
+
+    /// Punchy futuristic energy dash: clean sub-thump + silky filtered air burst + warm harmonic zip.
+    private static func dash(rng: inout NoiseRNG) -> [Float] {
+        var out = silence(0.36)
+        addSineSweep(&out, start: 0, duration: 0.14, freqStart: 158, freqEnd: 52, amplitude: 0.72, decay: 0.052, attack: 0.002)
+        var raw = [Float](repeating: 0, count: out.count)
+        for i in 0..<raw.count { raw[i] = rng.white() }
+        // Rising-then-settling silky whoosh
+        var lp: Float = 0
+        var hp: Float = 0
+        let hpAlpha = Float(1 - exp(-2 * .pi * 380 / sampleRate))
+        for i in 0..<raw.count {
+            let t = Double(i) / sampleRate
+            let cutoff = 700.0 + 2800.0 * sin(.pi * min(1, t / 0.34))
+            let lpAlpha = Float(1 - exp(-2 * .pi * cutoff / sampleRate))
+            lp += lpAlpha * (raw[i] - lp)
+            hp += hpAlpha * (lp - hp)
+            let env = min(1, t / 0.022) * exp(-max(0, t - 0.05) / 0.10)
+            out[i] += (lp - hp) * Float(env) * 0.44
+        }
+        // Subtle warm harmonic energy zip
+        addSineSweep(&out, start: 0.012, duration: 0.22, freqStart: 440, freqEnd: 880, amplitude: 0.18, decay: 0.09, attack: 0.01)
+        addSineSweep(&out, start: 0.018, duration: 0.20, freqStart: 659.25, freqEnd: 1318.5, amplitude: 0.09, decay: 0.08, attack: 0.01)
+        lowpass(&out, cutoff: 5200)
+        softLimit(&out, drive: 1.12, ceiling: 0.82)
         fadeOut(&out, seconds: 0.04)
         return out
     }
 
-    /// Body thud plus a short scuffing scrape.
     private static func stumble(rng: inout NoiseRNG) -> [Float] {
-        var out = silence(0.3)
-        addSineSweep(&out, start: 0, duration: 0.12, freqStart: 130, freqEnd: 70, amplitude: 0.7, decay: 0.04)
+        var out = silence(0.28)
+        addSineSweep(&out, start: 0, duration: 0.12, freqStart: 128, freqEnd: 68, amplitude: 0.64, decay: 0.04)
         var noise = [Float](repeating: 0, count: out.count)
         for i in 0..<noise.count { noise[i] = rng.white() }
-        bandpass(&noise, lowCut: 300, highCut: 2200)
-        let scrapeStart = Int(0.05 * sampleRate)
+        bandpass(&noise, lowCut: 260, highCut: 2000)
+        let scrapeStart = Int(0.045 * sampleRate)
         for i in 0..<noise.count {
             let t = Double(max(0, i - scrapeStart)) / sampleRate
-            noise[i] *= i < scrapeStart ? 0 : Float(min(1, t / 0.02) * exp(-t / 0.08))
+            noise[i] *= i < scrapeStart ? 0 : Float(min(1, t / 0.02) * exp(-t / 0.075))
         }
-        mix(&out, noise, gain: 0.6)
+        mix(&out, noise, gain: 0.52)
+        softLimit(&out, drive: 1.1, ceiling: 0.78)
         fadeOut(&out, seconds: 0.03)
         return out
     }
 
-    /// Heavy low impact with a short noise crack.
     private static func wallHit(rng: inout NoiseRNG) -> [Float] {
-        var out = silence(0.32)
-        addSineSweep(&out, start: 0, duration: 0.22, freqStart: 120, freqEnd: 42, amplitude: 0.95, decay: 0.07, attack: 0.001)
+        var out = silence(0.30)
+        addSineSweep(&out, start: 0, duration: 0.20, freqStart: 115, freqEnd: 42, amplitude: 0.88, decay: 0.068, attack: 0.001)
         var noise = [Float](repeating: 0, count: out.count)
         for i in 0..<noise.count { noise[i] = rng.white() }
-        lowpass(&noise, cutoff: 1800)
-        applyEnvelope(&noise, attack: 0.001, decay: 0.03)
-        mix(&out, noise, gain: 0.6)
-        addPartial(&out, start: 0, duration: 0.2, freq: rng.range(210, 240), amplitude: 0.2, decay: 0.05)
+        lowpass(&noise, cutoff: 1500)
+        applyEnvelope(&noise, attack: 0.001, decay: 0.028)
+        mix(&out, noise, gain: 0.52)
+        addPartial(&out, start: 0, duration: 0.18, freq: rng.range(195, 225), amplitude: 0.18, decay: 0.045)
+        softLimit(&out, drive: 1.18, ceiling: 0.84)
         fadeOut(&out, seconds: 0.03)
         return out
     }
 
-    /// Many short high-passed noise grains scattered over a bright initial crack.
     private static func glassShatter(rng: inout NoiseRNG) -> [Float] {
-        var out = silence(0.5)
+        var out = silence(0.42)
         var crack = [Float](repeating: 0, count: out.count)
         for i in 0..<crack.count { crack[i] = rng.white() }
-        highpass(&crack, cutoff: 3000)
-        applyEnvelope(&crack, attack: 0.001, decay: 0.05)
-        mix(&out, crack, gain: 0.7)
+        bandpass(&crack, lowCut: 2200, highCut: 6200)
+        applyEnvelope(&crack, attack: 0.001, decay: 0.042)
+        mix(&out, crack, gain: 0.50)
 
-        let grainCount = 26
-        for g in 0..<grainCount {
-            let start = rng.range(0.0, 0.34) * (g < 8 ? 0.3 : 1.0)
-            let length = rng.range(0.008, 0.03)
-            let freq = rng.range(2800, 9000)
-            let amp = Float(rng.range(0.08, 0.22) * (1 - start / 0.5))
+        for g in 0..<18 {
+            let start = rng.range(0.0, 0.26) * (g < 7 ? 0.35 : 1.0)
+            let length = rng.range(0.010, 0.032)
+            let freq = rng.range(2000, 5600)
+            let amp = Float(rng.range(0.06, 0.15) * (1 - start / 0.42))
             addPartial(&out, start: start, duration: length * 3, freq: freq, amplitude: amp, decay: length)
         }
+        lowpass(&out, cutoff: 6600)
+        softLimit(&out, drive: 1.06, ceiling: 0.74)
         fadeOut(&out, seconds: 0.05)
         return out
     }
 
-    /// Mid wooden knock with a noise transient.
     private static func obstacleHit(rng: inout NoiseRNG) -> [Float] {
-        var out = silence(0.2)
-        let f = rng.range(180, 230)
-        addSineSweep(&out, start: 0, duration: 0.14, freqStart: f * 1.6, freqEnd: f, amplitude: 0.7, decay: 0.035, attack: 0.001)
-        addPartial(&out, start: 0, duration: 0.12, freq: f * 2.7, amplitude: 0.18, decay: 0.02)
+        var out = silence(0.18)
+        let f = rng.range(170, 215)
+        addSineSweep(&out, start: 0, duration: 0.12, freqStart: f * 1.55, freqEnd: f, amplitude: 0.65, decay: 0.032, attack: 0.001)
+        addPartial(&out, start: 0, duration: 0.10, freq: f * 2.5, amplitude: 0.15, decay: 0.018)
         var noise = [Float](repeating: 0, count: out.count)
         for i in 0..<noise.count { noise[i] = rng.white() }
-        bandpass(&noise, lowCut: 800, highCut: 3500)
-        applyEnvelope(&noise, attack: 0.001, decay: 0.015)
-        mix(&out, noise, gain: 0.5)
+        bandpass(&noise, lowCut: 650, highCut: 3000)
+        applyEnvelope(&noise, attack: 0.001, decay: 0.014)
+        mix(&out, noise, gain: 0.42)
+        softLimit(&out, drive: 1.08, ceiling: 0.74)
         fadeOut(&out, seconds: 0.02)
         return out
     }
 
-    /// Soft airy wing beat: band-passed noise with a quick swell.
     private static func flap(rng: inout NoiseRNG) -> [Float] {
-        var out = silence(0.12)
+        var out = silence(0.13)
         for i in 0..<out.count { out[i] = rng.white() }
-        bandpass(&out, lowCut: rng.range(500, 700), highCut: rng.range(2200, 2800))
+        bandpass(&out, lowCut: rng.range(420, 600), highCut: rng.range(1800, 2400))
         for i in 0..<out.count {
             let t = Double(i) / sampleRate
-            out[i] *= Float(min(1, t / 0.025) * exp(-max(0, t - 0.03) / 0.03)) * 0.8
+            out[i] *= Float(min(1, t / 0.024) * exp(-max(0, t - 0.03) / 0.032)) * 0.72
         }
         fadeOut(&out, seconds: 0.015)
         return out
     }
 
-    /// Rising warning tone with a fast tremolo.
     private static func bombPre(rng: inout NoiseRNG) -> [Float] {
-        var out = silence(0.45)
-        let f0 = rng.range(520, 560)
+        var out = silence(0.42)
+        let f0 = rng.range(480, 520)
         var phase = 0.0
         for i in 0..<out.count {
             let t = Double(i) / sampleRate
-            let freq = f0 + 380 * (t / 0.45)
+            let freq = f0 + 320 * (t / 0.42)
             phase += 2 * .pi * freq / sampleRate
-            let tremolo = 0.6 + 0.4 * sin(2 * .pi * 18 * t)
-            let env = min(1, t / 0.02) * (t > 0.4 ? max(0, (0.45 - t) / 0.05) : 1)
-            out[i] = Float(sin(phase) * tremolo * env) * 0.4 + Float(sin(phase * 2) * tremolo * env) * 0.1
+            let tremolo = 0.65 + 0.35 * sin(2 * .pi * 15 * t)
+            let env = min(1, t / 0.02) * (t > 0.36 ? max(0, (0.42 - t) / 0.06) : 1)
+            out[i] = Float((sin(phase) + 0.15 * sin(phase * 2)) * tremolo * env) * 0.34
         }
         return out
     }
 
-    /// Sharp launch thump into a descending whistle.
     private static func bombLaunch(rng: inout NoiseRNG) -> [Float] {
-        var out = silence(0.5)
-        addSineSweep(&out, start: 0, duration: 0.12, freqStart: 200, freqEnd: 70, amplitude: 0.7, decay: 0.04, attack: 0.001)
+        var out = silence(0.42)
+        addSineSweep(&out, start: 0, duration: 0.12, freqStart: 190, freqEnd: 68, amplitude: 0.65, decay: 0.04, attack: 0.001)
         var noise = [Float](repeating: 0, count: out.count)
         for i in 0..<noise.count { noise[i] = rng.white() }
-        bandpass(&noise, lowCut: 900, highCut: 4000)
-        applyEnvelope(&noise, attack: 0.002, decay: 0.06)
-        mix(&out, noise, gain: 0.5)
-        addSineSweep(&out, start: 0.06, duration: 0.42, freqStart: rng.range(1500, 1600), freqEnd: 520, amplitude: 0.22, decay: 0.3, attack: 0.02)
+        bandpass(&noise, lowCut: 750, highCut: 3400)
+        applyEnvelope(&noise, attack: 0.002, decay: 0.055)
+        mix(&out, noise, gain: 0.45)
+        addSineSweep(&out, start: 0.05, duration: 0.34, freqStart: rng.range(1250, 1380), freqEnd: 460, amplitude: 0.18, decay: 0.24, attack: 0.02)
+        softLimit(&out, drive: 1.08, ceiling: 0.76)
         fadeOut(&out, seconds: 0.04)
         return out
     }
 
-    /// Deep sub drop, long low-passed noise tail, and a crack at the front.
     private static func bombExplode(rng: inout NoiseRNG) -> [Float] {
-        var out = silence(1.1)
-        addSineSweep(&out, start: 0, duration: 0.6, freqStart: 110, freqEnd: 32, amplitude: 1.0, decay: 0.28, attack: 0.002)
+        var out = silence(0.85)
+        addSineSweep(&out, start: 0, duration: 0.52, freqStart: 105, freqEnd: 32, amplitude: 0.92, decay: 0.24, attack: 0.002)
         var body = [Float](repeating: 0, count: out.count)
         for i in 0..<body.count { body[i] = rng.white() }
-        lowpass(&body, cutoff: 900)
-        lowpass(&body, cutoff: 1200)
+        lowpass(&body, cutoff: 820)
         for i in 0..<body.count {
             let t = Double(i) / sampleRate
-            body[i] *= Float(min(1, t / 0.004) * exp(-t / 0.32))
+            body[i] *= Float(min(1, t / 0.004) * exp(-t / 0.26))
         }
-        mix(&out, body, gain: 0.9)
+        mix(&out, body, gain: 0.78)
         var crack = [Float](repeating: 0, count: out.count)
         for i in 0..<crack.count { crack[i] = rng.white() }
-        highpass(&crack, cutoff: 2500)
-        applyEnvelope(&crack, attack: 0.001, decay: 0.025)
-        mix(&out, crack, gain: 0.5)
-        // Gentle saturation to glue the layers.
-        for i in 0..<out.count { out[i] = tanh(out[i] * 1.3) * 0.85 }
-        fadeOut(&out, seconds: 0.1)
+        bandpass(&crack, lowCut: 1600, highCut: 4600)
+        applyEnvelope(&crack, attack: 0.001, decay: 0.022)
+        mix(&out, crack, gain: 0.36)
+        softLimit(&out, drive: 1.25, ceiling: 0.86)
+        fadeOut(&out, seconds: 0.09)
         return out
     }
 
-    /// Tight metallic clang: inharmonic partials over a short noise hit.
     private static func bombHit(rng: inout NoiseRNG) -> [Float] {
-        var out = silence(0.35)
-        let base = rng.range(380, 420)
-        let partials: [(ratio: Double, amp: Float, decay: Double)] = [(1.0, 0.4, 0.12), (1.83, 0.28, 0.09), (2.71, 0.2, 0.06), (4.15, 0.12, 0.04)]
-        for partial in partials {
-            addPartial(&out, start: 0, duration: 0.35, freq: base * partial.ratio, amplitude: partial.amp, decay: partial.decay)
-        }
-        addSineSweep(&out, start: 0, duration: 0.1, freqStart: 150, freqEnd: 80, amplitude: 0.5, decay: 0.03)
+        var out = silence(0.30)
+        let base = rng.range(340, 380)
+        addPartial(&out, start: 0, duration: 0.28, freq: base, amplitude: 0.34, decay: 0.10)
+        addPartial(&out, start: 0, duration: 0.24, freq: base * 1.83, amplitude: 0.20, decay: 0.07)
+        addSineSweep(&out, start: 0, duration: 0.11, freqStart: 145, freqEnd: 65, amplitude: 0.55, decay: 0.035)
         var noise = [Float](repeating: 0, count: out.count)
         for i in 0..<noise.count { noise[i] = rng.white() }
-        bandpass(&noise, lowCut: 1500, highCut: 6000)
-        applyEnvelope(&noise, attack: 0.001, decay: 0.012)
-        mix(&out, noise, gain: 0.45)
+        bandpass(&noise, lowCut: 1100, highCut: 4400)
+        applyEnvelope(&noise, attack: 0.001, decay: 0.015)
+        mix(&out, noise, gain: 0.38)
+        softLimit(&out, drive: 1.15, ceiling: 0.80)
         fadeOut(&out, seconds: 0.03)
         return out
     }
 
-    /// Rumbling low noise with random debris crackles.
     private static func crumble(rng: inout NoiseRNG) -> [Float] {
-        var out = silence(0.7)
+        var out = silence(0.55)
         for i in 0..<out.count { out[i] = rng.white() }
-        lowpass(&out, cutoff: 700)
-        lowpass(&out, cutoff: 900)
+        lowpass(&out, cutoff: 650)
         for i in 0..<out.count {
             let t = Double(i) / sampleRate
-            let wobble = 0.7 + 0.3 * sin(2 * .pi * 9 * t + 1.3)
-            out[i] *= Float(min(1, t / 0.03) * exp(-t / 0.3) * wobble) * 1.2
+            let wobble = 0.72 + 0.28 * sin(2 * .pi * 8.5 * t + 1.1)
+            out[i] *= Float(min(1, t / 0.025) * exp(-t / 0.24) * wobble) * 1.05
         }
-        for _ in 0..<14 {
-            let start = rng.range(0.02, 0.55)
-            let freq = rng.range(600, 2400)
-            addPartial(&out, start: start, duration: 0.04, freq: freq, amplitude: Float(rng.range(0.06, 0.16)), decay: 0.008)
+        for _ in 0..<10 {
+            let start = rng.range(0.02, 0.42)
+            let freq = rng.range(520, 2000)
+            addPartial(&out, start: start, duration: 0.035, freq: freq, amplitude: Float(rng.range(0.05, 0.13)), decay: 0.008)
         }
+        softLimit(&out, drive: 1.1, ceiling: 0.76)
         fadeOut(&out, seconds: 0.06)
         return out
     }
 
-    /// Enormous low stomp with a metallic groan.
     private static func giantLeg(rng: inout NoiseRNG) -> [Float] {
-        var out = silence(0.9)
-        addSineSweep(&out, start: 0, duration: 0.7, freqStart: 70, freqEnd: 28, amplitude: 1.0, decay: 0.3, attack: 0.003)
+        var out = silence(0.75)
+        addSineSweep(&out, start: 0, duration: 0.58, freqStart: 68, freqEnd: 28, amplitude: 0.92, decay: 0.25, attack: 0.003)
         var noise = [Float](repeating: 0, count: out.count)
         for i in 0..<noise.count { noise[i] = rng.white() }
-        lowpass(&noise, cutoff: 500)
-        applyEnvelope(&noise, attack: 0.002, decay: 0.12)
-        mix(&out, noise, gain: 0.7)
-        let groan = rng.range(82, 90)
-        var phase = 0.0
-        for i in 0..<out.count {
-            let t = Double(i) / sampleRate
-            phase += 2 * .pi * (groan - 8 * t) / sampleRate
-            let env = min(1, t / 0.08) * exp(-t / 0.35)
-            out[i] += Float((sin(phase) + 0.4 * sin(phase * 2.01) + 0.2 * sin(phase * 3.3)) * env) * 0.22
-        }
-        for i in 0..<out.count { out[i] = tanh(out[i] * 1.2) * 0.9 }
-        fadeOut(&out, seconds: 0.1)
+        lowpass(&noise, cutoff: 460)
+        applyEnvelope(&noise, attack: 0.002, decay: 0.10)
+        mix(&out, noise, gain: 0.62)
+        softLimit(&out, drive: 1.2, ceiling: 0.84)
+        fadeOut(&out, seconds: 0.08)
         return out
     }
 
-    /// Hydraulic hiss with a rising mechanical whine and a latch clack.
     private static func giantLegRelease(rng: inout NoiseRNG) -> [Float] {
-        var out = silence(0.6)
+        var out = silence(0.50)
         var hiss = [Float](repeating: 0, count: out.count)
         for i in 0..<hiss.count { hiss[i] = rng.white() }
-        bandpass(&hiss, lowCut: 2500, highCut: 9000)
+        bandpass(&hiss, lowCut: 1800, highCut: 6200)
         for i in 0..<hiss.count {
             let t = Double(i) / sampleRate
-            hiss[i] *= Float(min(1, t / 0.03) * exp(-t / 0.2))
+            hiss[i] *= Float(min(1, t / 0.025) * exp(-t / 0.16))
         }
-        mix(&out, hiss, gain: 0.5)
-        addSineSweep(&out, start: 0.02, duration: 0.45, freqStart: 180, freqEnd: 420, amplitude: 0.2, decay: 0.3, attack: 0.05)
-        addSineSweep(&out, start: 0.02, duration: 0.45, freqStart: 361, freqEnd: 843, amplitude: 0.08, decay: 0.25, attack: 0.05)
-        addPartial(&out, start: 0.42, duration: 0.15, freq: 950, amplitude: 0.3, decay: 0.03)
-        addPartial(&out, start: 0.42, duration: 0.15, freq: 2310, amplitude: 0.15, decay: 0.02)
+        mix(&out, hiss, gain: 0.42)
+        addSineSweep(&out, start: 0.02, duration: 0.36, freqStart: 180, freqEnd: 380, amplitude: 0.16, decay: 0.22, attack: 0.04)
+        addPartial(&out, start: 0.34, duration: 0.12, freq: 880, amplitude: 0.24, decay: 0.025)
+        softLimit(&out, drive: 1.08, ceiling: 0.74)
         fadeOut(&out, seconds: 0.05)
         return out
     }
 
-    /// Doppler-style pass: noise swell whose brightness rises then falls.
     private static func flyby(rng: inout NoiseRNG) -> [Float] {
-        var out = silence(0.8)
+        var out = silence(0.60)
         var noise = [Float](repeating: 0, count: out.count)
         for i in 0..<noise.count { noise[i] = rng.white() }
-        // Sweep the low-pass cutoff by re-filtering in short blocks.
-        let block = 512
-        var filtered = noise
         var state: Float = 0
-        for start in stride(from: 0, to: noise.count, by: block) {
-            let t = Double(start) / sampleRate
-            let progress = t / 0.8
-            let cutoff = 400 + 3600 * sin(.pi * progress)
-            let alpha = Float(1 - exp(-2 * .pi * cutoff / sampleRate))
-            for i in start..<min(noise.count, start + block) {
-                state += alpha * (noise[i] - state)
-                filtered[i] = state
-            }
-        }
-        for i in 0..<out.count {
+        for i in 0..<noise.count {
             let t = Double(i) / sampleRate
-            let env = sin(.pi * t / 0.8)
-            out[i] = filtered[i] * Float(env * env) * 1.1
+            let progress = t / 0.60
+            let cutoff = 380 + 2800 * sin(.pi * progress)
+            let alpha = Float(1 - exp(-2 * .pi * cutoff / sampleRate))
+            state += alpha * (noise[i] - state)
+            let env = sin(.pi * progress)
+            out[i] = state * Float(env * env) * 0.9
         }
-        addSineSweep(&out, start: 0.1, duration: 0.6, freqStart: 220, freqEnd: 140, amplitude: 0.12, decay: 0.5, attack: 0.2)
+        addSineSweep(&out, start: 0.08, duration: 0.44, freqStart: 210, freqEnd: 135, amplitude: 0.10, decay: 0.35, attack: 0.12)
+        softLimit(&out, drive: 1.05, ceiling: 0.70)
         fadeOut(&out, seconds: 0.05)
         return out
     }
 
-    // MARK: - Music rendering
+    // MARK: - Death & Game-Over Stings
 
-    private struct Bed {
-        let bpm: Double
-        /// Root MIDI note of the tonic.
-        let root: Int
-        /// Scale intervals in semitones from the root.
-        let scale: [Int]
-        /// Chord roots as scale degrees, one per bar (8 bars).
-        let progression: [Int]
-        let isTitle: Bool
-        /// Lead pattern: scale degree per eighth note (nil = rest), 8 bars x 8.
-        let lead: [Int?]
+    /// Airy falling pitch-glissando drop for rooftop falls.
+    private static func deathFall(rng: inout NoiseRNG) -> [Float] {
+        var out = silence(0.55)
+        let f0 = rng.range(520, 560)
+        addSineSweep(&out, start: 0.0, duration: 0.48, freqStart: f0, freqEnd: 145, amplitude: 0.40, decay: 0.26, attack: 0.015)
+        addSineSweep(&out, start: 0.01, duration: 0.42, freqStart: f0 * 1.5, freqEnd: 215, amplitude: 0.14, decay: 0.20, attack: 0.015)
+        var wind = [Float](repeating: 0, count: out.count)
+        for i in 0..<wind.count { wind[i] = rng.white() }
+        bandpass(&wind, lowCut: 300, highCut: 1600)
+        applyEnvelope(&wind, attack: 0.03, decay: 0.22)
+        mix(&out, wind, gain: 0.24)
+        lowpass(&out, cutoff: 2600)
+        softLimit(&out, drive: 1.08, ceiling: 0.74)
+        fadeOut(&out, seconds: 0.07)
+        return out
     }
 
-    private static func bed(for track: MusicTrack, isTitle: Bool) -> Bed {
-        let bpm = tempo(for: track, isTitle: isTitle)
+    /// Low resonant knockout power-down thump for wall / city-cast impacts.
+    private static func deathImpact(rng: inout NoiseRNG) -> [Float] {
+        var out = silence(0.52)
+        addSineSweep(&out, start: 0, duration: 0.44, freqStart: 160, freqEnd: 48, amplitude: 0.68, decay: 0.20, attack: 0.003)
+        addRhodesPluck(&out, start: 0.02, duration: 0.36, freq: 220.0 * rng.range(0.995, 1.005), amplitude: 0.26, decay: 0.16)
+        addRhodesPluck(&out, start: 0.10, duration: 0.36, freq: 164.81, amplitude: 0.28, decay: 0.18)
+        lowpass(&out, cutoff: 1800)
+        softLimit(&out, drive: 1.15, ceiling: 0.80)
+        fadeOut(&out, seconds: 0.07)
+        return out
+    }
+
+    /// Warm muffled sub-plunge complement for canal water deaths.
+    private static func deathWater(rng: inout NoiseRNG) -> [Float] {
+        var out = silence(0.62)
+        addSineSweep(&out, start: 0, duration: 0.48, freqStart: 260, freqEnd: 62, amplitude: 0.50, decay: 0.24, attack: 0.012)
+        // Soft rising-then-sinking bubble plucks
+        for (idx, t) in [0.06, 0.15, 0.25].enumerated() {
+            let f = 280.0 + Double(idx) * 55.0 + rng.range(-10, 10)
+            addSineSweep(&out, start: t, duration: 0.10, freqStart: f, freqEnd: f * 1.45, amplitude: 0.18, decay: 0.04, attack: 0.004)
+        }
+        lowpass(&out, cutoff: 1100)
+        softLimit(&out, drive: 1.06, ceiling: 0.72)
+        fadeOut(&out, seconds: 0.08)
+        return out
+    }
+
+    /// Dramatic low brassy/sub down-sweep for bomb, boss projectile, or boss catch.
+    private static func deathDramatic(rng: inout NoiseRNG) -> [Float] {
+        var out = silence(0.64)
+        addSineSweep(&out, start: 0, duration: 0.56, freqStart: 195, freqEnd: 46, amplitude: 0.74, decay: 0.26, attack: 0.004)
+        let detune = rng.range(0.996, 1.004)
+        addRhodesPluck(&out, start: 0.0, duration: 0.45, freq: 293.66 * detune, amplitude: 0.28, decay: 0.18) // D4
+        addRhodesPluck(&out, start: 0.08, duration: 0.48, freq: 233.08 * detune, amplitude: 0.30, decay: 0.22) // Bb3
+        lowpass(&out, cutoff: 1600)
+        softLimit(&out, drive: 1.18, ceiling: 0.82)
+        fadeOut(&out, seconds: 0.08)
+        return out
+    }
+
+    private enum GameOverStyle { case fall, impact, water, dramatic }
+
+    /// Musical game-over sting played when the payslip card appears.
+    private static func gameOverCadence(style: GameOverStyle, rng: inout NoiseRNG) -> [Float] {
+        var out = silence(1.15)
+        let detune = rng.range(0.998, 1.002)
+        let notes: [(start: Double, freq: Double, amp: Float, decay: Double)]
+        let cutoff: Double
+        switch style {
+        case .fall:
+            // Wistful descending Dm9 Rhodes cadence (A4 -> F4 -> E4 -> D4 + warm D3 sub)
+            notes = [
+                (0.00, 440.00, 0.32, 0.22),
+                (0.14, 349.23, 0.32, 0.24),
+                (0.28, 329.63, 0.34, 0.26),
+                (0.44, 293.66, 0.42, 0.48),
+                (0.44, 146.83, 0.34, 0.52),
+                (0.44, 349.23, 0.20, 0.44),
+            ]
+            cutoff = 2600
+        case .impact:
+            // Punchy muted minor cadence (G4 -> F4 -> D4 + low D3 resolve)
+            notes = [
+                (0.00, 392.00, 0.36, 0.18),
+                (0.13, 349.23, 0.34, 0.20),
+                (0.28, 293.66, 0.44, 0.50),
+                (0.28, 146.83, 0.40, 0.54),
+                (0.28, 220.00, 0.24, 0.45),
+            ]
+            cutoff = 2100
+        case .water:
+            // Muffled underwater downward chord (E4 -> C4 -> A3 + A2 sub)
+            notes = [
+                (0.00, 329.63, 0.30, 0.24),
+                (0.16, 261.63, 0.32, 0.26),
+                (0.34, 220.00, 0.40, 0.52),
+                (0.34, 110.00, 0.38, 0.56),
+                (0.34, 261.63, 0.18, 0.48),
+            ]
+            cutoff = 1350
+        case .dramatic:
+            // Cinematic minor-9th resolve (F4 -> E4 -> C#4 -> D4 + deep D2/A2)
+            notes = [
+                (0.00, 349.23, 0.34, 0.20),
+                (0.14, 329.63, 0.34, 0.22),
+                (0.28, 277.18, 0.32, 0.22),
+                (0.44, 293.66, 0.44, 0.54),
+                (0.44, 146.83, 0.42, 0.58),
+                (0.44, 220.00, 0.26, 0.50),
+            ]
+            cutoff = 2300
+        }
+        for n in notes {
+            addRhodesPluck(&out, start: n.start, duration: max(0.35, 1.12 - n.start), freq: n.freq * detune, amplitude: n.amp, decay: n.decay)
+        }
+        lowpass(&out, cutoff: cutoff)
+        softLimit(&out, drive: 1.08, ceiling: 0.78)
+        fadeOut(&out, seconds: 0.14)
+        return out
+    }
+
+    // MARK: - Stereo Adaptive Music Rendering (Fallback when .m4a stems are absent)
+
+    private struct TrackHarmony {
+        let root: Int
+        let chords: [[Int]]
+        let bassRoots: [Int]
+        let isHalfTimeDnb: Bool
+    }
+
+    private static func harmony(for track: MusicTrack) -> TrackHarmony {
         switch track {
         case .run:
-            // D minor, i-VI-III-VII. Warm and steady.
-            let lead: [Int?] = isTitle
-                ? [0, nil, nil, nil, 4, nil, nil, nil, 2, nil, nil, nil, 4, nil, nil, nil,
-                   5, nil, nil, nil, 4, nil, nil, nil, 2, nil, nil, nil, 1, nil, nil, nil,
-                   0, nil, nil, nil, 4, nil, nil, nil, 2, nil, nil, nil, 4, nil, nil, nil,
-                   6, nil, nil, nil, 5, nil, nil, nil, 4, nil, nil, nil, 2, nil, nil, nil]
-                : [0, nil, 2, 4, nil, 4, 2, nil, 5, nil, 4, 2, nil, 2, 0, nil,
-                   2, nil, 4, 5, nil, 5, 4, nil, 6, nil, 5, 4, nil, 2, 1, nil,
-                   0, nil, 2, 4, nil, 4, 2, nil, 5, nil, 4, 2, nil, 2, 0, nil,
-                   4, nil, 5, 6, nil, 6, 5, nil, 4, 2, 1, nil, 0, nil, nil, nil]
-            return Bed(bpm: bpm, root: 50, scale: [0, 2, 3, 5, 7, 8, 10], progression: [0, 5, 2, 6, 0, 5, 2, 6], isTitle: isTitle, lead: lead)
+            return TrackHarmony(
+                root: 50, // D3
+                chords: [
+                    [0, 3, 7, 10], [-4, 0, 3, 7], [-2, 2, 5, 7], [-5, -2, 2, 5],
+                    [0, 3, 7, 10], [3, 7, 10, 14], [5, 8, 12, 15], [7, 10, 12, 14],
+                ],
+                bassRoots: [0, -4, -2, -5, 0, 3, 5, 7],
+                isHalfTimeDnb: true
+            )
         case .daringescape:
-            // A minor, i-VII-VI-VII with a iv turnaround. Urgent.
-            let lead: [Int?] = isTitle
-                ? [4, nil, nil, 2, nil, nil, 0, nil, 6, nil, nil, 4, nil, nil, 2, nil,
-                   5, nil, nil, 4, nil, nil, 2, nil, 6, nil, nil, 5, nil, nil, 4, nil,
-                   4, nil, nil, 2, nil, nil, 0, nil, 6, nil, nil, 4, nil, nil, 2, nil,
-                   3, nil, nil, 5, nil, nil, 4, nil, 2, nil, nil, 1, nil, nil, nil, nil]
-                : [0, 2, 4, 2, 0, 2, 4, 5, 6, 5, 4, 5, 6, nil, 4, nil,
-                   5, 4, 2, 4, 5, nil, 4, 2, 6, nil, 5, 4, 2, 1, 2, nil,
-                   0, 2, 4, 2, 0, 2, 4, 5, 6, 5, 4, 5, 6, nil, 7, nil,
-                   3, 4, 5, 4, 3, nil, 2, nil, 1, 2, 1, nil, 0, nil, nil, nil]
-            return Bed(bpm: bpm, root: 45, scale: [0, 2, 3, 5, 7, 8, 10], progression: [0, 6, 5, 6, 0, 6, 3, 4], isTitle: isTitle, lead: lead)
+            return TrackHarmony(
+                root: 45, // A2
+                chords: [
+                    [0, 3, 7, 10], [-4, 0, 3, 7], [5, 8, 12, 15], [7, 10, 14, 17],
+                    [0, 3, 7, 10], [-4, 0, 3, 7], [-2, 2, 5, 10], [7, 12, 14, 17],
+                ],
+                bassRoots: [0, -4, 5, 7, 0, -4, -2, 7],
+                isHalfTimeDnb: false
+            )
         case .machrunner:
-            // E minor, driving i-VI-VII-i with a Phrygian colour. Fast.
-            let lead: [Int?] = isTitle
-                ? [0, nil, 1, nil, 2, nil, nil, nil, 4, nil, nil, nil, 2, nil, 1, nil,
-                   0, nil, 1, nil, 2, nil, nil, nil, 6, nil, nil, nil, 5, nil, 4, nil,
-                   0, nil, 1, nil, 2, nil, nil, nil, 4, nil, nil, nil, 2, nil, 1, nil,
-                   5, nil, 4, nil, 2, nil, 1, nil, 0, nil, nil, nil, nil, nil, nil, nil]
-                : [0, 1, 2, nil, 4, nil, 2, 1, 0, 1, 2, nil, 4, 5, 4, nil,
-                   5, nil, 4, 2, 1, nil, 2, 4, 6, nil, 5, 4, 2, nil, 1, nil,
-                   0, 1, 2, nil, 4, nil, 2, 1, 0, 1, 2, nil, 4, 5, 4, nil,
-                   6, 5, 4, nil, 2, 1, 2, nil, 0, nil, nil, nil, 4, nil, nil, nil]
-            return Bed(bpm: bpm, root: 40, scale: [0, 1, 3, 5, 7, 8, 10], progression: [0, 5, 6, 0, 0, 5, 6, 4], isTitle: isTitle, lead: lead)
+            return TrackHarmony(
+                root: 40, // E2
+                chords: [
+                    [0, 3, 7, 10], [-4, 0, 3, 7], [3, 7, 10, 14], [-2, 2, 5, 9],
+                    [0, 3, 7, 10], [-4, 0, 3, 7], [5, 8, 12, 15], [7, 12, 14, 17],
+                ],
+                bassRoots: [0, -4, 3, -2, 0, -4, 5, 7],
+                isHalfTimeDnb: false
+            )
         }
     }
 
-    /// Renders an 8-bar loop. Bar length is rounded to whole samples and the
-    /// tempo reported by `tempo(for:isTitle:)` is derived from that rounding so
-    /// the beat clock stays aligned with the audible loop.
-    private func renderMusicBed(track: MusicTrack, isTitle: Bool) -> AVAudioPCMBuffer? {
-        let bed = Self.bed(for: track, isTitle: isTitle)
+    /// Renders a warm, spacious stereo title bed (distinct from gameplay in tempo, voicing, and density).
+    private func renderTitleBed(track: MusicTrack) -> AVAudioPCMBuffer? {
+        let bpm = Self.tempo(for: track, isTitle: true)
+        let h = Self.harmony(for: track)
         let sr = Self.sampleRate
-        let samplesPerBeat = Int((60.0 / bed.bpm * sr).rounded())
-        let samplesPerBar = samplesPerBeat * 4
-        let bars = bed.progression.count
-        let total = samplesPerBar * bars
-        // Render a short tail past the loop end so it can be folded back over the head.
+        let spb = Int((60.0 / bpm * sr).rounded())
+        let spBar = spb * 4
+        let bars = 8
+        let total = spBar * bars
         let fade = min(1024, total / 8)
-        var rendered = [Float](repeating: 0, count: total + fade)
-        var rng = NoiseRNG(seed: UInt64(track.rawValue.utf8.reduce(7) { $0 &* 31 &+ UInt32($1) }) &+ (isTitle ? 1 : 2))
-
-        let eighth = samplesPerBeat / 2
-        let sixteenth = samplesPerBeat / 4
+        var left = [Float](repeating: 0, count: total + fade)
+        var right = [Float](repeating: 0, count: total + fade)
+        var rng = NoiseRNG(seed: UInt64(track.rawValue.utf8.reduce(17) { $0 &* 31 &+ UInt32($1) }) &+ 91)
 
         for bar in 0..<bars {
-            let barStart = bar * samplesPerBar
-            let degree = bed.progression[bar]
-            let chord = Self.chordNotes(root: bed.root, scale: bed.scale, degree: degree)
+            let start = bar * spBar
+            let chord = h.chords[bar % h.chords.count]
+            let bassMidi = h.root + h.bassRoots[bar % h.bassRoots.count] - 12
 
-            // Pad: sustained triad, soft attack, slight detune.
-            for note in chord {
-                let freq = Self.midiToHz(note + 12)
-                let amp: Float = bed.isTitle ? 0.07 : 0.045
-                Self.addPad(&rendered, start: barStart, length: samplesPerBar, freq: freq, amplitude: amp, sr: sr)
-                Self.addPad(&rendered, start: barStart, length: samplesPerBar, freq: freq * 1.004, amplitude: amp * 0.6, sr: sr)
+            for (idx, iv) in chord.enumerated() {
+                let hz = Self.midiToHz(h.root + 12 + iv)
+                Self.addStereoPad(&left, &right, start: start, length: spBar, freq: hz, amplitude: 0.065, pan: Float(idx) * 0.25 - 0.35, sr: sr)
+                Self.addStereoRhodes(&left, &right, start: start + idx * 700, length: spb * 2, freq: hz, amplitude: 0.085, pan: Float(idx) * 0.24 - 0.36, sr: sr)
             }
+            Self.addStereoBass(&left, &right, start: start, length: spb * 2, freq: Self.midiToHz(bassMidi), amplitude: 0.22, sr: sr)
+            Self.addStereoBass(&left, &right, start: start + spb * 2, length: spb * 2, freq: Self.midiToHz(bassMidi), amplitude: 0.17, sr: sr)
 
-            // Bass: title plays halves, gameplay plays driving eighths.
-            let bassNote = chord[0] - 12
-            if bed.isTitle {
-                Self.addBass(&rendered, start: barStart, length: samplesPerBeat * 2, freq: Self.midiToHz(bassNote), amplitude: 0.22, sr: sr)
-                Self.addBass(&rendered, start: barStart + samplesPerBeat * 2, length: samplesPerBeat * 2, freq: Self.midiToHz(bassNote), amplitude: 0.2, sr: sr)
-            } else {
-                for step in 0..<8 {
-                    let note = (step == 6) ? bassNote + 12 : bassNote
-                    Self.addBass(&rendered, start: barStart + step * eighth, length: eighth, freq: Self.midiToHz(note), amplitude: step % 2 == 0 ? 0.3 : 0.22, sr: sr)
-                }
+            Self.addStereoKick(&left, &right, start: start, sr: sr, amplitude: 0.28)
+            for beat in 0..<4 {
+                Self.addStereoHat(&left, &right, start: start + beat * spb + spb / 2, sr: sr, amplitude: 0.045, pan: beat % 2 == 0 ? -0.25 : 0.25, rng: &rng)
             }
+            // Delicate ambient bell motif
+            let mNote = h.root + 24 + chord[(bar + 2) % chord.count]
+            Self.addStereoRhodes(&left, &right, start: start + spb * 2 + spb / 2, length: spb, freq: Self.midiToHz(mNote), amplitude: 0.11, pan: bar % 2 == 0 ? 0.28 : -0.28, sr: sr)
+        }
 
-            // Lead line.
-            for step in 0..<8 {
-                guard let deg = bed.lead[bar * 8 + step] else { continue }
-                let note = Self.scaleNote(root: bed.root, scale: bed.scale, degree: deg) + 24
-                let start = barStart + step * eighth
-                let length = bed.isTitle ? eighth * 2 : Int(Double(eighth) * 0.9)
-                Self.addLead(&rendered, start: start, length: length, freq: Self.midiToHz(note), amplitude: bed.isTitle ? 0.11 : 0.13, soft: bed.isTitle, sr: sr)
-            }
+        let (outL, outR) = Self.foldStereoLoop(left: left, right: right, total: total, fade: fade)
+        var peak: Float = 0
+        for i in 0..<total { peak = max(peak, max(abs(outL[i]), abs(outR[i]))) }
+        let scale: Float = peak > 0.72 ? 0.72 / peak : 1.0
+        return makeStereoBuffer(left: outL, right: outR, scale: scale)
+    }
 
-            // Drums.
-            if bed.isTitle {
-                // Sparse heartbeat kick on beats 1 and 3, brushed hat on the off-eighths.
-                Self.addKick(&rendered, start: barStart, sr: sr, amplitude: 0.35)
-                Self.addKick(&rendered, start: barStart + samplesPerBeat * 2, sr: sr, amplitude: 0.3)
-                for step in stride(from: 1, to: 8, by: 2) {
-                    Self.addHat(&rendered, start: barStart + step * eighth, sr: sr, amplitude: 0.05, rng: &rng)
-                }
+    /// Renders 4 phase-locked stereo adaptive gameplay layers (Base, Groove, Drive, Climax).
+    private func renderGameplayLayers(track: MusicTrack) -> [AVAudioPCMBuffer]? {
+        let bpm = Self.tempo(for: track, isTitle: false)
+        let h = Self.harmony(for: track)
+        let sr = Self.sampleRate
+        let spb = Int((60.0 / bpm * sr).rounded())
+        let spBar = spb * 4
+        let bars = 8
+        let total = spBar * bars
+        let fade = min(1024, total / 8)
+        let eighth = spb / 2
+        var rng = NoiseRNG(seed: UInt64(track.rawValue.utf8.reduce(31) { $0 &* 37 &+ UInt32($1) }) &+ 7)
+
+        var layersL = (0..<Self.gameplayLayerCount).map { _ in [Float](repeating: 0, count: total + fade) }
+        var layersR = (0..<Self.gameplayLayerCount).map { _ in [Float](repeating: 0, count: total + fade) }
+
+        for bar in 0..<bars {
+            let barStart = bar * spBar
+            let chordIdx = h.isHalfTimeDnb ? ((bar / 2) % h.chords.count) : (bar % h.chords.count)
+            let chord = h.chords[chordIdx]
+            let bassMidi = h.root + h.bassRoots[chordIdx] - 12
+
+            // Layer 0: Base (kick, sub-bass, warm Rhodes & pad)
+            if h.isHalfTimeDnb {
+                Self.addStereoKick(&layersL[0], &layersR[0], start: barStart, sr: sr, amplitude: 0.46)
+                Self.addStereoKick(&layersL[0], &layersR[0], start: barStart + spb * 2 + eighth, sr: sr, amplitude: 0.40)
             } else {
                 for beat in 0..<4 {
-                    Self.addKick(&rendered, start: barStart + beat * samplesPerBeat, sr: sr, amplitude: 0.6)
-                    Self.addHat(&rendered, start: barStart + beat * samplesPerBeat + eighth, sr: sr, amplitude: 0.12, rng: &rng)
+                    Self.addStereoKick(&layersL[0], &layersR[0], start: barStart + beat * spb, sr: sr, amplitude: 0.46)
                 }
-                Self.addSnare(&rendered, start: barStart + samplesPerBeat, sr: sr, amplitude: 0.32, rng: &rng)
-                Self.addSnare(&rendered, start: barStart + samplesPerBeat * 3, sr: sr, amplitude: 0.32, rng: &rng)
-                // Sixteenth hat ghost notes for drive.
-                for step in stride(from: 1, to: 16, by: 2) {
-                    Self.addHat(&rendered, start: barStart + step * sixteenth, sr: sr, amplitude: 0.05, rng: &rng)
-                }
+            }
+            for (idx, iv) in chord.enumerated() {
+                let hz = Self.midiToHz(h.root + 12 + iv)
+                Self.addStereoPad(&layersL[0], &layersR[0], start: barStart, length: spBar, freq: hz, amplitude: 0.048, pan: Float(idx) * 0.26 - 0.38, sr: sr)
+                Self.addStereoRhodes(&layersL[0], &layersR[0], start: barStart, length: spb * 2, freq: hz, amplitude: 0.065, pan: Float(idx) * 0.22 - 0.33, sr: sr)
+            }
+            Self.addStereoBass(&layersL[0], &layersR[0], start: barStart, length: spb * 2, freq: Self.midiToHz(bassMidi), amplitude: 0.25, sr: sr)
+            Self.addStereoBass(&layersL[0], &layersR[0], start: barStart + spb * 2, length: spb * 2, freq: Self.midiToHz(bassMidi), amplitude: 0.22, sr: sr)
+
+            // Layer 1: Groove (snare + silky hi-hat pocket)
+            Self.addStereoSnare(&layersL[1], &layersR[1], start: barStart + spb, sr: sr, amplitude: 0.30, pan: 0.06, rng: &rng)
+            Self.addStereoSnare(&layersL[1], &layersR[1], start: barStart + spb * 3, sr: sr, amplitude: 0.32, pan: -0.06, rng: &rng)
+            for step in 0..<8 {
+                let amp: Float = step % 2 == 1 ? 0.11 : 0.055
+                Self.addStereoHat(&layersL[1], &layersR[1], start: barStart + step * eighth, sr: sr, amplitude: amp, pan: step % 2 == 0 ? -0.32 : 0.32, rng: &rng)
+            }
+
+            // Layer 2: Drive (syncopated octave bass + stereo pentatonic pluck arp)
+            for step in 0..<8 {
+                let bMidi = step % 2 == 1 ? bassMidi + 12 : bassMidi
+                Self.addStereoBass(&layersL[2], &layersR[2], start: barStart + step * eighth, length: eighth, freq: Self.midiToHz(bMidi), amplitude: step % 2 == 0 ? 0.16 : 0.12, sr: sr)
+                let arpIv = chord[(step + bar) % chord.count]
+                let arpHz = Self.midiToHz(h.root + 24 + arpIv)
+                Self.addStereoRhodes(&layersL[2], &layersR[2], start: barStart + step * eighth, length: eighth, freq: arpHz, amplitude: 0.095, pan: step % 2 == 0 ? -0.40 : 0.40, sr: sr)
+            }
+
+            // Layer 3: Climax (singable melodic pluck lead)
+            let hookSteps = [0, 3, 5]
+            for (k, step) in hookSteps.enumerated() {
+                let iv = chord[(k + bar + 1) % chord.count]
+                let hz = Self.midiToHz(h.root + 24 + iv + (bar >= 4 && k == 2 ? 12 : 0))
+                Self.addStereoRhodes(&layersL[3], &layersR[3], start: barStart + step * eighth, length: spb, freq: hz, amplitude: 0.15, pan: bar % 2 == 0 ? 0.24 : -0.24, sr: sr)
             }
         }
 
-        // Gentle master saturation and headroom.
-        var peak: Float = 0
-        for i in 0..<rendered.count {
-            rendered[i] = tanh(rendered[i] * 1.1)
-            peak = max(peak, abs(rendered[i]))
+        // Fold each layer and normalize with ONE shared headroom scale computed from the full sum.
+        var folded: [([Float], [Float])] = []
+        var sumPeak: Float = 0
+        var sumL = [Float](repeating: 0, count: total)
+        var sumR = [Float](repeating: 0, count: total)
+        for idx in 0..<Self.gameplayLayerCount {
+            let pair = Self.foldStereoLoop(left: layersL[idx], right: layersR[idx], total: total, fade: fade)
+            folded.append(pair)
+            for i in 0..<total {
+                sumL[i] += pair.0[i]
+                sumR[i] += pair.1[i]
+            }
         }
-        if peak > 0.9 {
-            let scale = 0.9 / peak
-            for i in 0..<rendered.count { rendered[i] *= scale }
+        for i in 0..<total {
+            sumPeak = max(sumPeak, max(abs(sumL[i]), abs(sumR[i])))
         }
-        // Fold the tail back over the head: sample `total` continues into sample 0,
-        // so the loop seam is continuous.
-        var out = Array(rendered[0..<total])
+        let sharedScale: Float = sumPeak > 0.85 ? 0.85 / sumPeak : 1.0
+        var result: [AVAudioPCMBuffer] = []
+        for (l, r) in folded {
+            guard let buf = makeStereoBuffer(left: l, right: r, scale: sharedScale) else { return nil }
+            result.append(buf)
+        }
+        return result
+    }
+
+    private static func foldStereoLoop(left: [Float], right: [Float], total: Int, fade: Int) -> ([Float], [Float]) {
+        var outL = Array(left[0..<total])
+        var outR = Array(right[0..<total])
         for i in 0..<fade {
             let g = Float(i) / Float(fade)
-            out[i] = rendered[total + i] * (1 - g) + rendered[i] * g
+            outL[i] = left[total + i] * (1 - g) + left[i] * g
+            outR[i] = right[total + i] * (1 - g) + right[i] * g
         }
-
-        let buffer = makeBuffer(out)
-        #if DEBUG
-        let actualBPM = 60.0 * sr / Double(samplesPerBeat)
-        print(String(format: "[SynthAudioEngine] rendered music bed %@ frames=%d bpm=%.2f peak=%.2f", Self.bedKey(track: track, isTitle: isTitle), total, actualBPM, peak))
-        #endif
-        return buffer
+        return (outL, outR)
     }
 
     private static func midiToHz(_ note: Int) -> Double {
         440 * pow(2, Double(note - 69) / 12)
     }
 
-    private static func scaleNote(root: Int, scale: [Int], degree: Int) -> Int {
-        let octave = Int((Double(degree) / Double(scale.count)).rounded(.down))
-        let index = degree - octave * scale.count
-        return root + scale[index] + 12 * octave
+    private static func panGains(_ pan: Float) -> (Float, Float) {
+        let p = max(-1, min(1, pan))
+        return (cos((p + 1) * .pi / 4), sin((p + 1) * .pi / 4))
     }
 
-    private static func chordNotes(root: Int, scale: [Int], degree: Int) -> [Int] {
-        [scaleNote(root: root, scale: scale, degree: degree),
-         scaleNote(root: root, scale: scale, degree: degree + 2),
-         scaleNote(root: root, scale: scale, degree: degree + 4)]
-    }
-
-    private static func addPad(_ out: inout [Float], start: Int, length: Int, freq: Double, amplitude: Float, sr: Double) {
-        let attack = Int(0.25 * sr)
-        let release = Int(0.2 * sr)
-        var phase = 0.0
-        let step = 2 * Double.pi * freq / sr
-        let end = min(out.count, start + length + release)
+    private static func addStereoPad(_ outL: inout [Float], _ outR: inout [Float], start: Int, length: Int, freq: Double, amplitude: Float, pan: Float, sr: Double) {
+        let (gL, gR) = panGains(pan)
+        let attack = Int(0.28 * sr)
+        let release = Int(0.22 * sr)
+        var phaseL = 0.0
+        var phaseR = 0.0
+        let stepL = 2 * Double.pi * freq * 0.998 / sr
+        let stepR = 2 * Double.pi * freq * 1.002 / sr
+        let end = min(outL.count, start + length + release)
         for i in max(0, start)..<end {
             let local = i - start
             var env = 1.0
             if local < attack { env = Double(local) / Double(attack) }
             if local > length { env = max(0, 1 - Double(local - length) / Double(release)) }
-            // Soft triangle-ish tone: sine plus a quiet third harmonic.
-            let s = sin(phase) + 0.18 * sin(phase * 3)
-            out[i] += Float(s * env) * amplitude
-            phase += step
+            let sL = sin(phaseL) + 0.16 * sin(phaseL * 2)
+            let sR = sin(phaseR) + 0.16 * sin(phaseR * 2)
+            outL[i] += Float(sL * env) * amplitude * gL
+            outR[i] += Float(sR * env) * amplitude * gR
+            phaseL += stepL
+            phaseR += stepR
         }
     }
 
-    private static func addBass(_ out: inout [Float], start: Int, length: Int, freq: Double, amplitude: Float, sr: Double) {
+    private static func addStereoRhodes(_ outL: inout [Float], _ outR: inout [Float], start: Int, length: Int, freq: Double, amplitude: Float, pan: Float, sr: Double) {
+        let (gL, gR) = panGains(pan)
         var phase = 0.0
         let step = 2 * Double.pi * freq / sr
-        let end = min(out.count, start + length)
-        let decay = 0.35 * Double(length) / sr
+        let end = min(outL.count, start + length)
+        let decay = max(0.10, Double(length) / sr * 0.55)
         for i in max(0, start)..<end {
             let t = Double(i - start) / sr
             let env = min(1, t / 0.005) * exp(-t / decay)
-            // Sine fundamental with a soft second harmonic for small-speaker presence.
-            let s = sin(phase) + 0.3 * sin(phase * 2)
-            out[i] += Float(s * env) * amplitude
+            let mod = sin(phase * 2) * (0.55 * exp(-t / 0.06) + 0.10)
+            let s = Float((sin(phase + mod) + 0.12 * sin(phase * 2) * exp(-t / 0.08)) * env) * amplitude
+            outL[i] += s * gL
+            outR[i] += s * gR
             phase += step
         }
     }
 
-    private static func addLead(_ out: inout [Float], start: Int, length: Int, freq: Double, amplitude: Float, soft: Bool, sr: Double) {
+    private static func addStereoBass(_ outL: inout [Float], _ outR: inout [Float], start: Int, length: Int, freq: Double, amplitude: Float, sr: Double) {
         var phase = 0.0
         let step = 2 * Double.pi * freq / sr
-        let end = min(out.count, start + length)
-        let decay = soft ? 0.5 : 0.18
+        let end = min(outL.count, start + length)
+        let decay = max(0.14, 0.45 * Double(length) / sr)
         for i in max(0, start)..<end {
             let t = Double(i - start) / sr
-            let env = min(1, t / (soft ? 0.03 : 0.004)) * exp(-t / decay)
-            // Band-limited-ish square: first three odd harmonics.
-            let s = soft ? sin(phase) + 0.1 * sin(phase * 2) : sin(phase) + 0.33 * sin(phase * 3) + 0.2 * sin(phase * 5)
-            out[i] += Float(s * env) * amplitude
+            let env = min(1, t / 0.006) * exp(-t / decay)
+            let s = Float((sin(phase) + 0.26 * sin(phase * 2) + 0.06 * sin(phase * 3)) * env) * amplitude
+            outL[i] += s
+            outR[i] += s
             phase += step
         }
     }
 
-    private static func addKick(_ out: inout [Float], start: Int, sr: Double, amplitude: Float) {
-        let length = Int(0.22 * sr)
+    private static func addStereoKick(_ outL: inout [Float], _ outR: inout [Float], start: Int, sr: Double, amplitude: Float) {
+        let length = Int(0.20 * sr)
         var phase = 0.0
-        let end = min(out.count, start + length)
+        let end = min(outL.count, start + length)
         for i in max(0, start)..<end {
             let t = Double(i - start) / sr
-            let freq = 45 + 110 * exp(-t / 0.03)
+            let freq = 45 + 100 * exp(-t / 0.025)
             phase += 2 * Double.pi * freq / sr
-            let env = min(1, t / 0.002) * exp(-t / 0.09)
-            out[i] += Float(sin(phase) * env) * amplitude
+            let env = min(1, t / 0.002) * exp(-t / 0.082)
+            let s = Float(sin(phase) * env) * amplitude
+            outL[i] += s
+            outR[i] += s
         }
     }
 
-    private static func addSnare(_ out: inout [Float], start: Int, sr: Double, amplitude: Float, rng: inout NoiseRNG) {
-        let length = Int(0.16 * sr)
+    private static func addStereoSnare(_ outL: inout [Float], _ outR: inout [Float], start: Int, sr: Double, amplitude: Float, pan: Float, rng: inout NoiseRNG) {
+        let (gL, gR) = panGains(pan)
+        let length = Int(0.15 * sr)
         var phase = 0.0
         var lp: Float = 0
-        let end = min(out.count, start + length)
+        let end = min(outL.count, start + length)
         for i in max(0, start)..<end {
             let t = Double(i - start) / sr
-            phase += 2 * Double.pi * 190 / sr
-            let tone = Float(sin(phase) * exp(-t / 0.04))
-            let alpha: Float = 0.6
-            lp += alpha * (rng.white() - lp)
-            let noise = (rng.white() - lp) * Float(exp(-t / 0.06))
-            out[i] += (tone * 0.5 + noise * 0.8) * amplitude
+            phase += 2 * Double.pi * 192 / sr
+            let tone = Float(sin(phase) * exp(-t / 0.036))
+            lp += 0.55 * (rng.white() - lp)
+            let snap = (rng.white() - lp) * Float(exp(-t / 0.052))
+            let s = (tone * 0.42 + snap * 0.72) * amplitude
+            outL[i] += s * gL
+            outR[i] += s * gR
         }
     }
 
-    private static func addHat(_ out: inout [Float], start: Int, sr: Double, amplitude: Float, rng: inout NoiseRNG) {
-        let length = Int(0.04 * sr)
+    private static func addStereoHat(_ outL: inout [Float], _ outR: inout [Float], start: Int, sr: Double, amplitude: Float, pan: Float, rng: inout NoiseRNG) {
+        let (gL, gR) = panGains(pan)
+        let length = Int(0.042 * sr)
         var lp: Float = 0
-        let end = min(out.count, start + length)
+        let end = min(outL.count, start + length)
         for i in max(0, start)..<end {
             let t = Double(i - start) / sr
-            lp += 0.5 * (rng.white() - lp)
-            out[i] += (rng.white() - lp) * Float(exp(-t / 0.012)) * amplitude
+            lp += 0.45 * (rng.white() - lp)
+            let s = (rng.white() - lp) * Float(exp(-t / 0.013)) * amplitude
+            outL[i] += s * gL
+            outR[i] += s * gR
         }
     }
 
@@ -1075,7 +1383,14 @@ public final class SynthAudioEngine {
         for i in 0..<count { target[i] += source[i] * gain }
     }
 
-    /// Adds a sine whose frequency glides exponentially from `freqStart` to `freqEnd`.
+    private static func softLimit(_ buffer: inout [Float], drive: Float, ceiling: Float) {
+        let norm = tanh(drive)
+        guard norm > 1e-6 else { return }
+        for i in 0..<buffer.count {
+            buffer[i] = (tanh(buffer[i] * drive) / norm) * ceiling
+        }
+    }
+
     private static func addSineSweep(_ out: inout [Float], start: Double, duration: Double, freqStart: Double, freqEnd: Double, amplitude: Float, decay: Double, attack: Double = 0.001) {
         let begin = Int(start * sampleRate)
         let length = Int(duration * sampleRate)
@@ -1092,7 +1407,6 @@ public final class SynthAudioEngine {
         }
     }
 
-    /// Adds a fixed-frequency sine partial with exponential decay.
     private static func addPartial(_ out: inout [Float], start: Double, duration: Double, freq: Double, amplitude: Float, decay: Double) {
         let begin = Int(start * sampleRate)
         let length = Int(duration * sampleRate)
@@ -1102,17 +1416,28 @@ public final class SynthAudioEngine {
             let index = begin + i
             guard index >= 0, index < out.count else { continue }
             let t = Double(i) / sampleRate
-            let env = min(1, t / 0.001) * exp(-t / decay)
+            let env = min(1, t / 0.0015) * exp(-t / decay)
             out[index] += Float(sin(phase) * env) * amplitude
             phase += step
         }
     }
 
-    /// Bell tone: fundamental plus a slightly detuned upper partial.
-    private static func addBell(_ out: inout [Float], start: Double, duration: Double, freq: Double, amplitude: Float, decay: Double) {
-        addPartial(&out, start: start, duration: duration, freq: freq, amplitude: amplitude, decay: decay)
-        addPartial(&out, start: start, duration: duration, freq: freq * 2.76, amplitude: amplitude * 0.25, decay: decay * 0.4)
-        addPartial(&out, start: start, duration: duration, freq: freq * 5.4, amplitude: amplitude * 0.08, decay: decay * 0.2)
+    /// Warm FM Rhodes/kalimba pluck: glassy soft attack settling into a silky tone.
+    private static func addRhodesPluck(_ out: inout [Float], start: Double, duration: Double, freq: Double, amplitude: Float, decay: Double) {
+        let begin = Int(start * sampleRate)
+        let length = Int(duration * sampleRate)
+        var phase = 0.0
+        let step = 2 * .pi * freq / sampleRate
+        for i in 0..<length {
+            let index = begin + i
+            guard index >= 0, index < out.count else { continue }
+            let t = Double(i) / sampleRate
+            let env = min(1, t / 0.004) * exp(-t / decay)
+            let mod = sin(phase * 2.0) * (0.65 * exp(-t / 0.045) + 0.08)
+            let s = sin(phase + mod) + 0.14 * sin(phase * 2.0) * exp(-t / 0.06)
+            out[index] += Float(s * env) * amplitude
+            phase += step
+        }
     }
 
     private static func applyEnvelope(_ buffer: inout [Float], attack: Double, decay: Double) {

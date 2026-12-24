@@ -159,6 +159,8 @@ public final class LevelBuilder {
     var lastCollapseState: CollapseState?
     /// Chunk index of the last tower, to keep an ordinary roof between two towers.
     var lastCollapseChunkIndex = -10
+    /// Chunk index of the last endless peaked roof, to prevent back-to-back peaks.
+    var lastPeakedRoofIndex = -10
     /// Distance by which the next tower is planned. Redrawn after every tower.
     var nextCollapseDueMeters = TowerCollapseRules.firstDueMeters
     /// Stream for collapse spacing and draws. Separate from the layout generator.
@@ -320,6 +322,7 @@ public final class LevelBuilder {
         lastCollapseMeters = nil
         lastCollapseState = nil
         lastCollapseChunkIndex = -10
+        lastPeakedRoofIndex = -10
         nextCollapseDueMeters = TowerCollapseRules.firstDueMeters
         collapseRNG = SeededRNG(seed: seed ^ 0x7A11_C0DE)
         curIndex = 0
@@ -1827,10 +1830,21 @@ public final class LevelBuilder {
             }
         }
 
+        let peakedRoof = tryAttachPeakedRoof(
+            seqType: seqType,
+            chunkFrame: chunkFrame,
+            isTrafficChunk: isTrafficChunk,
+            hasSplitRoute: splitKind != nil || longSplitRemaining > 0 || startsLongSplit,
+            obstacles: obstacles,
+            referenceSpeed: vx,
+            solidRects: &solidRects,
+            into: rootNode
+        )
+
         // First-pass collectibles only appear on ordinary roofs and hallways.
         if (seqType == .roof || seqType == .hallway) && !isTrafficChunk && splitKind == nil && longSplitRemaining == 0 && pendingSetPieceStep == nil {
             let seed = currentSeed &+ UInt64(curIndex &* 7919)
-            let obstacleRects = obstacles.map(\.rect)
+            let obstacleRects = obstacles.map(\.rect) + (peakedRoof.map { [$0.footprintRect] } ?? [])
             let rewardY = activeEndlessPlan?.pattern == .stepUpReward ? topY + Self.endlessStepHeight : topY
             let rewardRoof = chunkFrame.offsetBy(dx: 0, dy: rewardY - topY)
             // Endless runs put the city's ability item on some clean roofs; it replaces the dollars there.

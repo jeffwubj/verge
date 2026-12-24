@@ -23,7 +23,38 @@ public struct MenuOverlayView: View {
     @State private var showCityPack = false
     #endif
     @State private var shopCategory: ShopCategory = .trails
+    @State private var pendingPurchase: PendingShopPurchase?
     @State private var topBarWidth: CGFloat = 780
+
+    private enum PendingShopPurchase: Identifiable {
+        case trail(TrailSkin)
+        case aura(PlayerAura)
+        case tint(PlayerTint)
+
+        var id: String {
+            switch self {
+            case .trail(let s): return "trail-\(s.rawValue)"
+            case .aura(let a): return "aura-\(a.rawValue)"
+            case .tint(let t): return "tint-\(t.rawValue)"
+            }
+        }
+
+        var name: String {
+            switch self {
+            case .trail(let s): return L10n.skinDisplayName(for: s)
+            case .aura(let a): return L10n.auraDisplayName(for: a)
+            case .tint(let t): return L10n.tintDisplayName(for: t)
+            }
+        }
+
+        var price: Int {
+            switch self {
+            case .trail(let s): return s.price
+            case .aura(let a): return a.price
+            case .tint(let t): return t.price
+            }
+        }
+    }
 
     private enum DrawerTab: Hashable {
         case missions
@@ -105,6 +136,57 @@ public struct MenuOverlayView: View {
         }
         .animation(.spring(response: 0.28, dampingFraction: 0.82), value: showCityPack)
         .animation(.spring(response: 0.28, dampingFraction: 0.82), value: showDrawer)
+        .alert(
+            (pendingPurchase.map { hud.missions.walletBalance >= $0.price } ?? true)
+                ? L10n.shopConfirmTitle
+                : L10n.shopNotEnoughTitle,
+            isPresented: Binding(
+                get: { pendingPurchase != nil },
+                set: { if !$0 { pendingPurchase = nil } }
+            ),
+            presenting: pendingPurchase
+        ) { item in
+            if hud.missions.walletBalance >= item.price {
+                Button(L10n.shopCancelLabel, role: .cancel) {
+                    pendingPurchase = nil
+                }
+                Button("\(L10n.shopBuyLabel) \(L10n.salaryText(item.price))") {
+                    confirmPurchase(item)
+                    pendingPurchase = nil
+                }
+            } else {
+                Button("OK", role: .cancel) {
+                    pendingPurchase = nil
+                }
+            }
+        } message: { item in
+            if hud.missions.walletBalance >= item.price {
+                Text(L10n.shopConfirmMessage(name: item.name, price: item.price, balance: hud.missions.walletBalance))
+            } else {
+                Text(L10n.shopNotEnoughMessage(name: item.name, needMore: item.price - hud.missions.walletBalance))
+            }
+        }
+    }
+
+    private func confirmPurchase(_ item: PendingShopPurchase) {
+        let store = hud.missions
+        switch item {
+        case .trail(let skin):
+            if store.purchase(trail: skin) {
+                hud.selectedTrailSkin = skin
+                UINotificationFeedbackGenerator().notificationOccurred(.success)
+            }
+        case .aura(let aura):
+            if store.purchase(aura: aura) {
+                hud.selectedAura = aura
+                UINotificationFeedbackGenerator().notificationOccurred(.success)
+            }
+        case .tint(let tint):
+            if store.purchase(tint: tint) {
+                hud.selectedTint = tint
+                UINotificationFeedbackGenerator().notificationOccurred(.success)
+            }
+        }
     }
 
     // MARK: - Top Bar
@@ -978,11 +1060,13 @@ public struct MenuOverlayView: View {
                             if owned {
                                 hud.selectedTrailSkin = skin
                                 selectionHaptic()
-                            } else if store.purchase(trail: skin) {
-                                hud.selectedTrailSkin = skin
-                                UINotificationFeedbackGenerator().notificationOccurred(.success)
                             } else {
-                                UINotificationFeedbackGenerator().notificationOccurred(.warning)
+                                if !canAfford {
+                                    UINotificationFeedbackGenerator().notificationOccurred(.warning)
+                                } else {
+                                    selectionHaptic()
+                                }
+                                pendingPurchase = .trail(skin)
                             }
                         }
                     }
@@ -1002,11 +1086,13 @@ public struct MenuOverlayView: View {
                             if owned {
                                 hud.selectedAura = aura
                                 selectionHaptic()
-                            } else if store.purchase(aura: aura) {
-                                hud.selectedAura = aura
-                                UINotificationFeedbackGenerator().notificationOccurred(.success)
                             } else {
-                                UINotificationFeedbackGenerator().notificationOccurred(.warning)
+                                if !canAfford {
+                                    UINotificationFeedbackGenerator().notificationOccurred(.warning)
+                                } else {
+                                    selectionHaptic()
+                                }
+                                pendingPurchase = .aura(aura)
                             }
                         }
                     }
@@ -1026,11 +1112,13 @@ public struct MenuOverlayView: View {
                             if owned {
                                 hud.selectedTint = tint
                                 selectionHaptic()
-                            } else if store.purchase(tint: tint) {
-                                hud.selectedTint = tint
-                                UINotificationFeedbackGenerator().notificationOccurred(.success)
                             } else {
-                                UINotificationFeedbackGenerator().notificationOccurred(.warning)
+                                if !canAfford {
+                                    UINotificationFeedbackGenerator().notificationOccurred(.warning)
+                                } else {
+                                    selectionHaptic()
+                                }
+                                pendingPurchase = .tint(tint)
                             }
                         }
                     }

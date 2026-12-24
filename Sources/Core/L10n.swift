@@ -1330,6 +1330,44 @@ public enum L10n {
         pick(zh: "领取", ja: "受取", ko: "수령", en: "CLAIM", fr: "PRENDRE", es: "RECLAMAR")
     }
 
+    public static var shopConfirmTitle: String {
+        pick(zh: "确认购买", ja: "購入確認", ko: "구매 확인", en: "Confirm Purchase", fr: "Confirmer l'achat", es: "Confirmar compra")
+    }
+
+    public static var shopCancelLabel: String {
+        pick(zh: "取消", ja: "キャンセル", ko: "취소", en: "Cancel", fr: "Annuler", es: "Cancelar")
+    }
+
+    public static var shopBuyLabel: String {
+        pick(zh: "购买", ja: "購入", ko: "구매", en: "Buy", fr: "Acheter", es: "Comprar")
+    }
+
+    public static var shopNotEnoughTitle: String {
+        pick(zh: "余额不足", ja: "残高不足", ko: "잔액 부족", en: "Not Enough Cash", fr: "Solde insuffisant", es: "Saldo insuficiente")
+    }
+
+    public static func shopConfirmMessage(name: String, price: Int, balance: Int) -> String {
+        pick(
+            zh: "确定花费 \(salaryText(price)) 购买「\(name)」吗？\n当前余额：\(salaryText(balance))",
+            ja: "\(salaryText(price))で「\(name)」を購入しますか？\n残高：\(salaryText(balance))",
+            ko: "\(salaryText(price))로 '\(name)'을(를) 구매할까요?\n잔액: \(salaryText(balance))",
+            en: "Spend \(salaryText(price)) to unlock \(name)?\nBalance: \(salaryText(balance))",
+            fr: "Dépenser \(salaryText(price)) pour \(name) ?\nSolde : \(salaryText(balance))",
+            es: "¿Gastar \(salaryText(price)) en \(name)?\nSaldo: \(salaryText(balance))"
+        )
+    }
+
+    public static func shopNotEnoughMessage(name: String, needMore: Int) -> String {
+        pick(
+            zh: "购买「\(name)」还差 \(salaryText(needMore))，再跑几局赚工资吧！",
+            ja: "「\(name)」まであと \(salaryText(needMore)) です。",
+            ko: "'\(name)' 구매에 \(salaryText(needMore)) 더 필요합니다.",
+            en: "You need \(salaryText(needMore)) more for \(name).",
+            fr: "Il vous manque \(salaryText(needMore)) pour \(name).",
+            es: "Te faltan \(salaryText(needMore)) para \(name)."
+        )
+    }
+
     public static func achievementTitle(_ achievement: CareerAchievement) -> String {
         switch achievement {
         case .firstEscape: return pick(zh: "首次逃出 100m", ja: "初脱出 100m", ko: "첫 탈출 100m", en: "Escape 100m", fr: "Fuir 100m", es: "Escapa 100m")

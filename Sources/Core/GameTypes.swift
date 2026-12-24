@@ -48,11 +48,11 @@ public enum MusicTrack: String, CaseIterable, Identifiable {
     public var displayName: String {
         switch self {
         case .run:
-            return "OFF THE CLOCK"
+            return "命运"
         case .daringescape:
-            return "EXIT RUN"
+            return "欢乐颂"
         case .machrunner:
-            return "OVERTIME"
+            return "土耳其进行曲"
         }
     }
 

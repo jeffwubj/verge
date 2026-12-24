@@ -748,17 +748,17 @@ public struct MenuOverlayView: View {
 private extension MusicTrack {
     var menuLabel: String {
         switch self {
-        case .run: return "Off the Clock"
-        case .daringescape: return "Exit Run"
-        case .machrunner: return "Overtime"
+        case .run: return "命运"
+        case .daringescape: return "欢乐颂"
+        case .machrunner: return "土耳其进行曲"
         }
     }
 
     var compactMenuLabel: String {
         switch self {
-        case .run: return "Clock"
-        case .daringescape: return "Exit"
-        case .machrunner: return "Late"
+        case .run: return "命运"
+        case .daringescape: return "欢乐颂"
+        case .machrunner: return "进行曲"
         }
     }
 }

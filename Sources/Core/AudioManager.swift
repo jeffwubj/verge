@@ -41,6 +41,12 @@ public final class AudioManager {
     private var missingSFX: Set<String> = []
 
     private let musicNode = AVAudioPlayerNode()
+    /// Speeds the looping bed up with the run. Rate and pitch rise together.
+    private let musicSpeed = AVAudioUnitVarispeed()
+    private var musicRate: Float = 1
+    private var musicTargetRate: Float = 1
+    /// Beats already played, including earlier rate changes. The live tail is added in `beatPhase`.
+    private var musicBeatsPlayed: Double = 0
     /// Decoded music beds, keyed by file base name. Title beds are short; gameplay beds are
     /// decoded once per track change on a background queue.
     private var musicBuffers: [String: AVAudioPCMBuffer] = [:]
@@ -168,7 +174,10 @@ public final class AudioManager {
                 voices.append(voice)
             }
             engine.attach(musicNode)
-            engine.connect(musicNode, to: engine.mainMixerNode, format: format)
+            engine.attach(musicSpeed)
+            engine.connect(musicNode, to: musicSpeed, format: format)
+            engine.connect(musicSpeed, to: engine.mainMixerNode, format: format)
+            musicSpeed.rate = musicRate
             // The media server can reset (route change, interruption); rebuild on the next play.
             configurationObserver = NotificationCenter.default.addObserver(
                 forName: .AVAudioEngineConfigurationChange, object: engine, queue: .main
@@ -423,6 +432,10 @@ public final class AudioManager {
         isPlayingSynthMusic = isSynth
         musicBuffers[key] = buffer
         musicElapsedBeforePause = 0
+        musicBeatsPlayed = 0
+        musicRate = 1
+        musicTargetRate = 1
+        musicSpeed.rate = 1
         musicStartedAt = CACurrentMediaTime()
         guard startEngineIfNeeded() else { return }
         scheduleMusic(buffer, volume: isSynth ? SynthAudioEngine.bedVolume : musicVolume)
@@ -447,6 +460,7 @@ public final class AudioManager {
 
     public func pauseMusic() {
         guard !musicWasPaused else { return }
+        foldMusicClock()
         musicWasPaused = true
         musicElapsedBeforePause += max(0, CACurrentMediaTime() - musicStartedAt)
         if isEngineRunning { musicNode.pause() }
@@ -461,6 +475,10 @@ public final class AudioManager {
     public func stopMusic() {
         musicWasPaused = false
         musicElapsedBeforePause = 0
+        musicBeatsPlayed = 0
+        musicRate = 1
+        musicTargetRate = 1
+        musicSpeed.rate = 1
         musicStartedAt = 0
         stopMusicNode()
         currentMusicKey = nil
@@ -481,10 +499,10 @@ public final class AudioManager {
               let track = currentMusicTrack else {
             return .idle
         }
-        let bpm = SynthAudioEngine.tempo(for: track, isTitle: currentMusicIsTitle)
-        let secondsPerBeat = 60.0 / bpm
-        let elapsed = max(0, musicElapsedBeforePause + (CACurrentMediaTime() - musicStartedAt))
-        let beatFloat = elapsed / secondsPerBeat
+        let baseBPM = SynthAudioEngine.tempo(for: track, isTitle: currentMusicIsTitle)
+        let bpm = baseBPM * Double(musicRate)
+        let live = musicWasPaused ? 0 : max(0, CACurrentMediaTime() - musicStartedAt)
+        let beatFloat = musicBeatsPlayed + live * bpm / 60.0
         let beatIndex = Int(floor(beatFloat))
         let phase = beatFloat - floor(beatFloat)
         let barFloat = beatFloat / 4.0
@@ -494,7 +512,7 @@ public final class AudioManager {
             beatIndex: beatIndex,
             phase: phase,
             barPhase: barPhase,
-            elapsed: elapsed,
+            elapsed: beatFloat * 60.0 / max(bpm, 1),
             isPlaying: true
         )
     }
@@ -504,6 +522,45 @@ public final class AudioManager {
         let bp = beatPhase
         guard bp.isPlaying else { return false }
         return bp.phase <= tolerance || bp.phase >= (1.0 - tolerance)
+    }
+
+    /// Playback rate for a run speed. Title music stays at 1. The top of the curve is
+    /// reached before the absolute speed cap, so the late run already feels urgent.
+    public static func musicRate(forRunSpeed speed: CGFloat, timeScale: Double, isTitle: Bool) -> Float {
+        guard !isTitle else { return 1 }
+        let felt = Double(speed) * max(0.2, timeScale)
+        let start = 150.0
+        let urgent = 620.0
+        let t = min(1, max(0, (felt - start) / (urgent - start)))
+        let eased = t * t * (3 - 2 * t)
+        return Float(1 + 0.36 * eased)
+    }
+
+    /// Call once per gameplay frame. Eases the bed toward the rate that matches the runner.
+    public func followRunSpeed(_ speed: CGFloat, timeScale: Double, dt: TimeInterval) {
+        guard currentMusicKey != nil, !currentMusicIsTitle else {
+            setMusicRate(1, dt: dt)
+            return
+        }
+        let target = Self.musicRate(forRunSpeed: speed, timeScale: timeScale, isTitle: false)
+        setMusicRate(target, dt: dt)
+    }
+
+    private func setMusicRate(_ target: Float, dt: TimeInterval) {
+        foldMusicClock()
+        musicTargetRate = min(1.4, max(0.7, target))
+        let blend = Float(min(1, max(0, dt) * 3.2))
+        musicRate += (musicTargetRate - musicRate) * blend
+        if abs(musicRate - musicTargetRate) < 0.002 { musicRate = musicTargetRate }
+        musicSpeed.rate = musicRate
+        musicStartedAt = CACurrentMediaTime()
+    }
+
+    private func foldMusicClock() {
+        guard currentMusicKey != nil, !musicWasPaused, let track = currentMusicTrack else { return }
+        let live = max(0, CACurrentMediaTime() - musicStartedAt)
+        let bpm = SynthAudioEngine.tempo(for: track, isTitle: currentMusicIsTitle) * Double(musicRate)
+        musicBeatsPlayed += live * bpm / 60.0
     }
 
     private func updateMusicVolume() {

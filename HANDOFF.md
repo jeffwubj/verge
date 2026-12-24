@@ -7,7 +7,7 @@
 - 仓库：`https://github.com/jeffwubj/verge`，**公开**，`main` 分支。
 - 技术栈：Swift 5 + SpriteKit + SwiftUI，iOS 17+，iPhone / iPad，仅横屏。工程由 XcodeGen 从 `project.yml` 生成，`Verge.xcodeproj/` 不入库。
 - Bundle ID `net.hyperpurity.offtheclock`，公司团队 `VXR6S6V9Q8`。App Store 名称 `Off The Clock: Escape`，主屏幕短名按语言见 `Sources/Localization/*.lproj/InfoPlist.strings`。
-- 版本 0.0.4（build 39），TestFlight 内测中，未提交正式审核。上传新包前先确认 App Store Connect 里最新的 build 号。
+- 版本 0.0.4（build 40），TestFlight 内测中，未提交正式审核。上传新包前先确认 App Store Connect 里最新的 build 号。
 - 单机：无账号、无服务器、无内购、无广告、无 Game Center。`PrivacyInfo.xcprivacy` 随包提交。进度和设置只存 `UserDefaults`。
 - CI：`.github/workflows/ci.yml` 在推送到 `main` 或提 PR 时，在 macOS runner 上生成工程并跑模拟器测试。
 
@@ -18,7 +18,7 @@
 - 9 座城市（`CityProfile`）、每城 4 个街区（`CityDistrict`）、5 种天气（`Theme`）。天气修正速度、重力、工资和能量。
 - 无尽专属：`PatternDirector` 节奏排程、分层路线、驳回章湿墨、鸽群引路、遮阳棚、吊车滑轨、冲刺返能、老板反击、追逐老板、办公室会议、末班车、职场小剧情、每城一个能力道具、塌楼。
 - 局外：等级职称与任务（`MissionStore`）、里程碑、5 种尾迹皮肤、工资条结算与分享、高光录像（`HighlightRecorder`，失败不影响游戏）。
-- 音频：`AudioManager` 优先播放 `Assets/sound/*.caf` 与 `Assets/music/*.m4a`，缺失时回退 `SynthAudioEngine`。这两处音频由 `scripts/generate_audio.py` 生成并随仓库提交。节奏加成仍按 `SynthAudioEngine.tempo` 计拍，所以配乐循环必须落在同一速度上。
+- 音频：`AudioManager` 优先播放 `Assets/sound/*.caf` 与 `Assets/music/*.m4a`，缺失时回退 `SynthAudioEngine`。这两处音频由 `scripts/generate_audio.py` 生成并随仓库提交。局内配乐的播放速度跟随跑速，音高一起变化；节奏加成按实际播放速度计拍。配乐循环仍按 `SynthAudioEngine.tempo` 的基准速度写成整拍。三首分别是命运、欢乐颂、土耳其进行曲的公共领域主题重奏，不是旧录音。
 
 ### 商业化预留
 

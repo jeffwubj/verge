@@ -1150,6 +1150,12 @@ public final class GameScene: SKScene {
             isNearTakeoffEdge: nearEdge
         )
         handlePlayerEvents(playerEvents)
+        // Music rate follows the speed the runner is actually covering, including slow motion.
+        audio.followRunSpeed(
+            controller.velocity.x,
+            timeScale: activeAbility?.timeScale ?? 1,
+            dt: wallDt
+        )
         // Water is a fail surface. Touching it ends the run immediately; there is no swimming.
         if !controller.isDead, !controller.isFlying, let water = levelBuilder.waterHit(controller.hitbox) {
             CitySetPieceSynth.shared.play(.waterFail)

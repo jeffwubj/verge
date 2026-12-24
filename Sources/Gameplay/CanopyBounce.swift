@@ -437,19 +437,31 @@ final class CanopyBounceSystem {
     }
 }
 
-// MARK: - Original pixel visuals
+// MARK: - Original rooftop spring awning visuals
 
-/// Draws the canopy and its high reward from flat pixel blocks. No bundled art is used.
+/// Draws the arched spring awning canopy and its high reward token from crisp vector/pixel shapes.
 @MainActor
 enum CanopyVisualBuilder {
-    private static func colors(for city: GameCity) -> (main: UIColor, trim: UIColor) {
+    private static func colors(for city: GameCity) -> (main: UIColor, trim: UIColor, shade: UIColor) {
         switch city {
         case .bangkok:
-            return (UIColor(red: 0.95, green: 0.36, blue: 0.30, alpha: 1), UIColor(red: 1.0, green: 0.86, blue: 0.40, alpha: 1))
+            return (
+                UIColor(red: 0.94, green: 0.34, blue: 0.27, alpha: 1),
+                UIColor(red: 1.0, green: 0.87, blue: 0.44, alpha: 1),
+                UIColor(red: 0.58, green: 0.14, blue: 0.12, alpha: 1)
+            )
         case .barcelona:
-            return (UIColor(red: 0.20, green: 0.70, blue: 0.64, alpha: 1), UIColor(red: 0.98, green: 0.93, blue: 0.80, alpha: 1))
+            return (
+                UIColor(red: 0.18, green: 0.68, blue: 0.63, alpha: 1),
+                UIColor(red: 0.98, green: 0.93, blue: 0.81, alpha: 1),
+                UIColor(red: 0.09, green: 0.39, blue: 0.38, alpha: 1)
+            )
         default:
-            return (UIColor(red: 0.93, green: 0.55, blue: 0.22, alpha: 1), UIColor(red: 1.0, green: 0.95, blue: 0.82, alpha: 1))
+            return (
+                UIColor(red: 0.91, green: 0.50, blue: 0.20, alpha: 1),
+                UIColor(red: 1.0, green: 0.94, blue: 0.80, alpha: 1),
+                UIColor(red: 0.56, green: 0.25, blue: 0.09, alpha: 1)
+            )
         }
     }
 
@@ -463,62 +475,213 @@ enum CanopyVisualBuilder {
 
     static func attach(_ placement: CanopyPlacement, to parent: SKNode, city: GameCity) -> CanopyBounceSystem.ActiveCanopy {
         let palette = colors(for: city)
+        let dark = UIColor(red: 0.08, green: 0.11, blue: 0.16, alpha: 1)
+        let steel = UIColor(red: 0.30, green: 0.37, blue: 0.45, alpha: 1)
+        let steelLight = UIColor(red: 0.64, green: 0.72, blue: 0.80, alpha: 1)
+
         let pad = SKNode()
         pad.name = "canopy.pad"
         pad.position = CGPoint(x: placement.padRect.minX, y: placement.roofY)
         pad.zPosition = GameConfig.playerZ - 1
 
         let width = placement.padRect.width
-        // Striped awning with a scalloped hem, two posts and a taut spring line.
-        pad.addChild(block(CGRect(x: 0, y: 10, width: width, height: 8), palette.main, z: 0))
-        var stripeX: CGFloat = 4
-        while stripeX < width - 4 {
-            pad.addChild(block(CGRect(x: stripeX, y: 10, width: 4, height: 8), palette.trim, z: 0.1))
-            stripeX += 10
+        let midX = width * 0.5
+
+        // Soft contact shadow anchored on the rooftop.
+        pad.addChild(block(CGRect(x: -1, y: 0, width: width + 2, height: 2.5),
+                           UIColor.black.withAlphaComponent(0.32), z: -0.25))
+
+        // Bolted steel base plates + curved tubular support legs + tension spring bar.
+        for bx in [CGFloat(0), width - 8] {
+            pad.addChild(block(CGRect(x: bx, y: 0, width: 8, height: 3), dark, z: -0.15))
+            pad.addChild(block(CGRect(x: bx + 1, y: 1, width: 6, height: 1.5), steelLight, z: -0.12))
         }
-        var scallopX: CGFloat = 0
-        while scallopX < width {
-            pad.addChild(block(CGRect(x: scallopX + 1, y: 7, width: min(6, width - scallopX - 1), height: 3), palette.main, z: 0))
-            scallopX += 8
+        let framePath = CGMutablePath()
+        // Left curved leg.
+        framePath.move(to: CGPoint(x: 4, y: 2.5))
+        framePath.addQuadCurve(to: CGPoint(x: 2, y: 12), control: CGPoint(x: 7, y: 7))
+        // Right curved leg.
+        framePath.move(to: CGPoint(x: width - 4, y: 2.5))
+        framePath.addQuadCurve(to: CGPoint(x: width - 2, y: 12), control: CGPoint(x: width - 7, y: 7))
+        // Tensioned spring cross-arch underneath the canopy.
+        framePath.move(to: CGPoint(x: 5, y: 7))
+        framePath.addQuadCurve(to: CGPoint(x: width - 5, y: 7), control: CGPoint(x: midX, y: 13.5))
+        let frameOutline = SKShapeNode(path: framePath)
+        frameOutline.strokeColor = dark
+        frameOutline.lineWidth = 4.2
+        frameOutline.lineCap = .round
+        frameOutline.zPosition = -0.1
+        pad.addChild(frameOutline)
+        let frameSteel = SKShapeNode(path: framePath)
+        frameSteel.strokeColor = steel
+        frameSteel.lineWidth = 2.0
+        frameSteel.lineCap = .round
+        frameSteel.zPosition = -0.08
+        pad.addChild(frameSteel)
+
+        // Dark underside shadow tucked under the arched canopy lip.
+        let undersidePath = CGMutablePath()
+        undersidePath.move(to: CGPoint(x: -1, y: 10.5))
+        undersidePath.addQuadCurve(to: CGPoint(x: width + 1, y: 10.5), control: CGPoint(x: midX, y: 15.5))
+        undersidePath.addLine(to: CGPoint(x: width - 2, y: 8))
+        undersidePath.addQuadCurve(to: CGPoint(x: 2, y: 8), control: CGPoint(x: midX, y: 12))
+        undersidePath.closeSubpath()
+        let underside = SKShapeNode(path: undersidePath)
+        underside.fillColor = palette.shade
+        underside.strokeColor = dark
+        underside.lineWidth = 1.0
+        underside.zPosition = -0.02
+        pad.addChild(underside)
+
+        // Taut arched fabric canopy body.
+        let archPath = CGMutablePath()
+        archPath.move(to: CGPoint(x: -2, y: 10.5))
+        archPath.addQuadCurve(to: CGPoint(x: width + 2, y: 10.5), control: CGPoint(x: midX, y: 21.5))
+        archPath.addLine(to: CGPoint(x: width + 1, y: 9.5))
+        archPath.addQuadCurve(to: CGPoint(x: -1, y: 9.5), control: CGPoint(x: midX, y: 14.5))
+        archPath.closeSubpath()
+        let canopyBody = SKShapeNode(path: archPath)
+        canopyBody.fillColor = palette.main
+        canopyBody.strokeColor = dark
+        canopyBody.lineWidth = 1.6
+        canopyBody.zPosition = 0.05
+        pad.addChild(canopyBody)
+
+        // Crisp curved fabric stripes following the arch contour.
+        let stripeCount = 3
+        let stripeW: CGFloat = 5.5
+        for i in 0..<stripeCount {
+            let t0 = (CGFloat(i) * 2 + 1) / CGFloat(stripeCount * 2 + 1)
+            let sx = width * t0
+            func archTopY(_ x: CGFloat) -> CGFloat {
+                let u = max(0, min(1, (x + 2) / (width + 4)))
+                // Quadratic Bezier y(u) with y0=10.5, y1=21.5, y2=10.5.
+                return 10.5 + 2 * u * (1 - u) * 11.0
+            }
+            func archBotY(_ x: CGFloat) -> CGFloat {
+                let u = max(0, min(1, (x + 1) / (width + 2)))
+                return 9.5 + 2 * u * (1 - u) * 5.0
+            }
+            let xL = sx - stripeW * 0.5
+            let xR = sx + stripeW * 0.5
+            let sPath = CGMutablePath()
+            sPath.move(to: CGPoint(x: xL, y: archBotY(xL)))
+            sPath.addLine(to: CGPoint(x: xL, y: archTopY(xL) - 0.6))
+            sPath.addLine(to: CGPoint(x: xR, y: archTopY(xR) - 0.6))
+            sPath.addLine(to: CGPoint(x: xR, y: archBotY(xR)))
+            sPath.closeSubpath()
+            let stripe = SKShapeNode(path: sPath)
+            stripe.fillColor = palette.trim
+            stripe.strokeColor = .clear
+            stripe.zPosition = 0.1
+            pad.addChild(stripe)
         }
-        pad.addChild(block(CGRect(x: 2, y: 0, width: 2, height: 10), UIColor(white: 0.25, alpha: 1), z: -0.1))
-        pad.addChild(block(CGRect(x: width - 4, y: 0, width: 2, height: 10), UIColor(white: 0.25, alpha: 1), z: -0.1))
-        // Down chevron above the pad reads as "swipe down here" without relying on color alone.
-        let chevron = UIColor(white: 1.0, alpha: 0.9)
-        pad.addChild(block(CGRect(x: width * 0.5 - 6, y: 24, width: 12, height: 2), chevron, z: 0))
-        pad.addChild(block(CGRect(x: width * 0.5 - 4, y: 22, width: 8, height: 2), chevron, z: 0))
-        pad.addChild(block(CGRect(x: width * 0.5 - 2, y: 20, width: 4, height: 2), chevron, z: 0))
+
+        // Upward-springing specular sheen across the canopy crest.
+        let sheenPath = CGMutablePath()
+        sheenPath.move(to: CGPoint(x: width * 0.22, y: 14.3))
+        sheenPath.addQuadCurve(to: CGPoint(x: width * 0.78, y: 14.3), control: CGPoint(x: midX, y: 18.2))
+        let sheen = SKShapeNode(path: sheenPath)
+        sheen.strokeColor = UIColor.white.withAlphaComponent(0.78)
+        sheen.lineWidth = 1.6
+        sheen.lineCap = .round
+        sheen.zPosition = 0.15
+        pad.addChild(sheen)
+
+        // Crisp stitched valance trim along the front arch lip.
+        let stitchPath = CGMutablePath()
+        stitchPath.move(to: CGPoint(x: 1, y: 10.2))
+        stitchPath.addQuadCurve(to: CGPoint(x: width - 1, y: 10.2), control: CGPoint(x: midX, y: 14.6))
+        let stitch = SKShapeNode(path: stitchPath)
+        stitch.strokeColor = palette.trim.withAlphaComponent(0.85)
+        stitch.lineWidth = 1.0
+        stitch.zPosition = 0.14
+        pad.addChild(stitch)
+
+        // Crisp outlined downward chevron above the canopy ("fast-fall here").
+        let chevPath = CGMutablePath()
+        chevPath.move(to: CGPoint(x: midX - 6, y: 26.5))
+        chevPath.addLine(to: CGPoint(x: midX, y: 21.5))
+        chevPath.addLine(to: CGPoint(x: midX + 6, y: 26.5))
+        let chevOutline = SKShapeNode(path: chevPath)
+        chevOutline.strokeColor = dark
+        chevOutline.lineWidth = 4.2
+        chevOutline.lineCap = .round
+        chevOutline.lineJoin = .round
+        chevOutline.zPosition = 0.18
+        pad.addChild(chevOutline)
+        let chevFill = SKShapeNode(path: chevPath)
+        chevFill.strokeColor = UIColor(white: 1.0, alpha: 0.95)
+        chevFill.lineWidth = 2.0
+        chevFill.lineCap = .round
+        chevFill.lineJoin = .round
+        chevFill.zPosition = 0.20
+        pad.addChild(chevFill)
         parent.addChild(pad)
 
+        // Refined glowing gold reward medallion.
         let reward = SKNode()
         reward.name = "canopy.reward"
         reward.position = CGPoint(x: placement.rewardRect.midX, y: placement.rewardRect.midY)
         reward.zPosition = GameConfig.playerZ - 0.5
         let gold = UIColor(red: 1.0, green: 0.80, blue: 0.22, alpha: 1)
-        let outline = SKSpriteNode(color: UIColor(white: 0.12, alpha: 1), size: CGSize(width: 18, height: 18))
-        reward.addChild(outline)
-        let coin = SKSpriteNode(color: gold, size: CGSize(width: 14, height: 14))
-        coin.zPosition = 0.1
-        reward.addChild(coin)
-        let shine = SKSpriteNode(color: .white, size: CGSize(width: 3, height: 8))
-        shine.position = CGPoint(x: -3, y: 1)
-        shine.zPosition = 0.2
-        reward.addChild(shine)
-        let halo = SKSpriteNode(color: gold.withAlphaComponent(0.22), size: CGSize(width: 28, height: 28))
+        let goldDeep = UIColor(red: 0.82, green: 0.54, blue: 0.10, alpha: 1)
+        let halo = SKShapeNode(circleOfRadius: 13.5)
+        halo.fillColor = gold.withAlphaComponent(0.22)
+        halo.strokeColor = .clear
         halo.zPosition = -0.1
         reward.addChild(halo)
-        // A dotted guide from pad to reward shows the bounce line. Parented to the pad so it
-        // is removed together with the canopy and stays still when the reward bobs.
+        let coin = SKShapeNode(circleOfRadius: 8.5)
+        coin.fillColor = gold
+        coin.strokeColor = dark
+        coin.lineWidth = 1.8
+        coin.zPosition = 0.1
+        reward.addChild(coin)
+        let innerRing = SKShapeNode(circleOfRadius: 5.8)
+        innerRing.fillColor = .clear
+        innerRing.strokeColor = goldDeep
+        innerRing.lineWidth = 1.2
+        innerRing.zPosition = 0.15
+        reward.addChild(innerRing)
+        // Center diamond emblem + crisp specular glint.
+        let gemPath = CGMutablePath()
+        gemPath.move(to: CGPoint(x: 0, y: 3.4))
+        gemPath.addLine(to: CGPoint(x: 2.8, y: 0))
+        gemPath.addLine(to: CGPoint(x: 0, y: -3.4))
+        gemPath.addLine(to: CGPoint(x: -2.8, y: 0))
+        gemPath.closeSubpath()
+        let gem = SKShapeNode(path: gemPath)
+        gem.fillColor = UIColor(red: 1.0, green: 0.96, blue: 0.78, alpha: 1)
+        gem.strokeColor = goldDeep
+        gem.lineWidth = 0.8
+        gem.zPosition = 0.2
+        reward.addChild(gem)
+        let glint = SKShapeNode(circleOfRadius: 1.5)
+        glint.fillColor = .white
+        glint.strokeColor = .clear
+        glint.position = CGPoint(x: -3.2, y: 3.2)
+        glint.zPosition = 0.25
+        reward.addChild(glint)
+
+        // Subtle dashed parabolic arc from canopy to reward, parented to pad so it cleans up together.
         let reach = placement.rewardRect.midX - placement.padRect.midX
-        let rise = placement.rewardRect.midY - placement.roofY - 18
-        for i in 1...9 {
-            let t = CGFloat(i) / 10
-            let dot = SKSpriteNode(color: gold.withAlphaComponent(0.85), size: CGSize(width: 3, height: 3))
-            dot.position = CGPoint(x: (width * 0.5 + reach * t).rounded(),
-                                   y: (18 + rise * t * (2 - t)).rounded())
-            dot.zPosition = 0.3
-            dot.name = "canopy.guide"
-            pad.addChild(dot)
+        let rise = placement.rewardRect.midY - placement.roofY - 22
+        let count = 7
+        for i in 1...count {
+            let t = CGFloat(i) / CGFloat(count + 1)
+            let x = midX + reach * t
+            let y = 22 + rise * t * (2 - t)
+            let dx = reach
+            let dy = rise * 2 * (1 - t)
+            let dash = SKShapeNode(rectOf: CGSize(width: 5.5, height: 1.8), cornerRadius: 0.9)
+            dash.fillColor = gold.withAlphaComponent(0.72)
+            dash.strokeColor = dark.withAlphaComponent(0.45)
+            dash.lineWidth = 0.6
+            dash.position = CGPoint(x: x.rounded(), y: y.rounded())
+            dash.zRotation = atan2(dy, dx)
+            dash.zPosition = 0.3
+            dash.name = "canopy.guide"
+            pad.addChild(dash)
         }
         if !MotionEffectsPolicy.prefersReducedMotion {
             reward.run(.repeatForever(.sequence([

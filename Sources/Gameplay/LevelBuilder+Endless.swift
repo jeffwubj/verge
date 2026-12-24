@@ -272,6 +272,50 @@ extension LevelBuilder {
         }
     }
 
+    // MARK: - Peaked roofs
+
+    /// Optionally attaches a stepped pitched/peaked roof to an eligible endless `.roof` chunk.
+    ///
+    /// Uses `PeakedRoofPlanner`'s dedicated hash stream so daily/legacy layouts and the shared
+    /// endless `rng` remain completely unchanged.
+    @discardableResult
+    func tryAttachPeakedRoof(
+        seqType: SequenceType,
+        chunkFrame: CGRect,
+        isTrafficChunk: Bool,
+        hasSplitRoute: Bool,
+        obstacles: [ObstacleInstance],
+        referenceSpeed: CGFloat,
+        solidRects: inout [CGRect],
+        into rootNode: SKNode
+    ) -> PeakedRoofPlacement? {
+        guard generationMode == .endless else { return nil }
+        let prevTop = chunks.last?.frame.maxY ?? chunkFrame.maxY
+        let isSteepDrop = (prevTop - chunkFrame.maxY) >= 3 * GameConfig.tileSize - 1
+        guard let placement = PeakedRoofPlanner.plan(
+            seed: currentSeed,
+            isEndless: true,
+            city: modifiers.city,
+            chunkIndex: curIndex,
+            chunkType: seqType,
+            roofFrame: chunkFrame,
+            isTrafficChunk: isTrafficChunk,
+            hasSplitRoute: hasSplitRoute,
+            hasSetPiece: pendingSetPieceStep != nil,
+            isStepUpReward: activeEndlessPlan?.pattern == .stepUpReward,
+            isSteepDrop: isSteepDrop,
+            obstacles: obstacles.map(\.rect),
+            referenceSpeed: referenceSpeed,
+            lastPlacedIndex: lastPeakedRoofIndex
+        ) else {
+            return nil
+        }
+        solidRects.append(contentsOf: placement.stepRects)
+        rootNode.addChild(PeakedRoofVisualBuilder.build(placement: placement, city: modifiers.city, theme: theme))
+        lastPeakedRoofIndex = curIndex
+        return placement
+    }
+
     // MARK: - Pacing budget
 
     /// Applies the pacing budget to one ordinary roof the director just planned.

@@ -7,7 +7,7 @@
 - 仓库：`https://github.com/jeffwubj/verge`，**公开**，`main` 分支。
 - 技术栈：Swift 5 + SpriteKit + SwiftUI，iOS 17+，iPhone / iPad，仅横屏。工程由 XcodeGen 从 `project.yml` 生成，`Verge.xcodeproj/` 不入库。
 - Bundle ID `net.hyperpurity.offtheclock`，公司团队 `VXR6S6V9Q8`。App Store 名称 `Off The Clock: Escape`，主屏幕短名按语言见 `Sources/Localization/*.lproj/InfoPlist.strings`。
-- 版本 0.0.4（build 38），TestFlight 内测中，未提交正式审核。上传新包前先确认 App Store Connect 里最新的 build 号。
+- 版本 0.0.4（build 39），TestFlight 内测中，未提交正式审核。上传新包前先确认 App Store Connect 里最新的 build 号。
 - 单机：无账号、无服务器、无内购、无广告、无 Game Center。`PrivacyInfo.xcprivacy` 随包提交。进度和设置只存 `UserDefaults`。
 - CI：`.github/workflows/ci.yml` 在推送到 `main` 或提 PR 时，在 macOS runner 上生成工程并跑模拟器测试。
 

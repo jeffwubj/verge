@@ -1920,6 +1920,13 @@ public final class GameScene: SKScene {
                             smashed: true
                         )
                         handlePlayerEvents(clipEvents)
+                    } else if clipEvents.contains(.shieldSaved) {
+                        levelBuilder.triggerObstacle(
+                            id: obstacle.id,
+                            playerVelocityX: controller.velocity.x,
+                            smashed: true
+                        )
+                        handlePlayerEvents(clipEvents)
                     } else if clipEvents.contains(.stumbled) {
                         levelBuilder.triggerObstacle(
                             id: obstacle.id,

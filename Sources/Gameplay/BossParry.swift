@@ -222,8 +222,8 @@ enum BossParryVisuals {
         )
     }
 
-    /// Telegraph cue: counter-rotating dashed diamond around the hand plus a chevron pointing
-    /// back at the boss. Readable in grayscale and at night because of the shape and outline.
+    /// Telegraph cue: counter-rotating diamonds around the hand, bright timing glint, plus a chevron
+    /// pointing back at the boss. Readable in grayscale and at night because of the shape and outline.
     static func showParryTelegraph(on bossNode: SKNode, city: GameCity? = nil) {
         if let city {
             if bossNode.userData == nil { bossNode.userData = NSMutableDictionary() }
@@ -236,7 +236,10 @@ enum BossParryVisuals {
         cue.position = BossVisualMetrics.handOffset
         cue.zPosition = 0.6
 
+        let gold = UIColor(red: 1.0, green: 0.86, blue: 0.28, alpha: 1.0)
+
         let diamond = SKShapeNode(path: diamondPath(radius: 22))
+        diamond.name = "boss.parry.outerDiamond"
         diamond.strokeColor = .white
         diamond.fillColor = UIColor.white.withAlphaComponent(0.10)
         diamond.lineWidth = 2.5
@@ -244,11 +247,30 @@ enum BossParryVisuals {
         cue.addChild(diamond)
 
         let outline = SKShapeNode(path: diamondPath(radius: 25))
-        outline.strokeColor = UIColor.black.withAlphaComponent(0.7)
+        outline.strokeColor = UIColor.black.withAlphaComponent(0.75)
         outline.fillColor = .clear
-        outline.lineWidth = 1.5
+        outline.lineWidth = 1.6
         outline.zPosition = -0.1
         cue.addChild(outline)
+
+        // Counter-rotating inner diamond reticle sharpens the parry window read.
+        let innerDiamond = SKShapeNode(path: diamondPath(radius: 14.5))
+        innerDiamond.name = "boss.parry.innerDiamond"
+        innerDiamond.strokeColor = gold
+        innerDiamond.fillColor = .clear
+        innerDiamond.lineWidth = 1.8
+        innerDiamond.zRotation = .pi / 4
+        innerDiamond.zPosition = 0.1
+        cue.addChild(innerDiamond)
+
+        // Crisp 4-point timing glint at the reticle center.
+        let glint = SKShapeNode(path: timingGlintPath(radius: 8.5))
+        glint.name = "boss.parry.timingGlint"
+        glint.fillColor = .white
+        glint.strokeColor = gold
+        glint.lineWidth = 1.0
+        glint.zPosition = 0.2
+        cue.addChild(glint)
 
         let chevron = SKShapeNode(path: returnChevronPath())
         chevron.strokeColor = .white
@@ -264,29 +286,49 @@ enum BossParryVisuals {
             return
         }
         diamond.run(SKAction.repeatForever(SKAction.rotate(byAngle: .pi / 2, duration: 0.32)))
+        innerDiamond.run(SKAction.repeatForever(SKAction.rotate(byAngle: -.pi / 2, duration: 0.28)))
+        glint.run(SKAction.repeatForever(SKAction.sequence([
+            SKAction.group([SKAction.scale(to: 1.35, duration: 0.14), SKAction.fadeAlpha(to: 1.0, duration: 0.14)]),
+            SKAction.group([SKAction.scale(to: 0.55, duration: 0.18), SKAction.fadeAlpha(to: 0.55, duration: 0.18)])
+        ])))
         cue.run(SKAction.repeatForever(SKAction.sequence([
             SKAction.scale(to: 1.15, duration: 0.16),
             SKAction.scale(to: 1.0, duration: 0.16)
         ])))
     }
 
-    /// In-flight cue: a bracket ring around the thrown device, counter to its spin.
+    /// In-flight cue: a high-contrast bracket reticle around the thrown device, counter to its spin.
     static func markParryable(projectileNode: SKNode) {
         removeCue(from: projectileNode)
         let ring = SKShapeNode(path: bracketRingPath(radius: 17))
         ring.name = NodeName.projectileCue
         ring.strokeColor = .white
-        ring.lineWidth = 2.5
+        ring.lineWidth = 2.6
         ring.lineCap = .round
         ring.glowWidth = 0
         ring.zPosition = 0.2
+
+        let backing = SKShapeNode(path: bracketRingPath(radius: 18.5))
+        backing.strokeColor = UIColor.black.withAlphaComponent(0.70)
+        backing.lineWidth = 1.6
+        backing.lineCap = .round
+        backing.zPosition = -0.1
+        ring.addChild(backing)
+
+        let glintTicks = SKShapeNode(path: reticleTicksPath(inner: 13.5, outer: 20.5))
+        glintTicks.strokeColor = UIColor(red: 1.0, green: 0.86, blue: 0.28, alpha: 0.95)
+        glintTicks.lineWidth = 1.6
+        glintTicks.lineCap = .round
+        glintTicks.zPosition = 0.1
+        ring.addChild(glintTicks)
+
         projectileNode.addChild(ring)
         if !MotionEffectsPolicy.prefersReducedMotion {
-            ring.run(SKAction.repeatForever(SKAction.rotate(byAngle: -.pi * 2, duration: 0.6)))
+            ring.run(SKAction.repeatForever(SKAction.rotate(byAngle: -.pi * 2, duration: 0.56)))
         }
     }
 
-    /// Parry moment: clash spark, the device stops spinning and heads back.
+    /// Parry moment: curved white/gold deflect slash arc, radial impact ring, and spark rays.
     static func beginReturn(bossNode: SKNode, projectileNode: SKNode, from point: CGPoint, style: BossCityStyle) {
         removeCue(from: bossNode)
         removeCue(from: projectileNode)
@@ -298,17 +340,17 @@ enum BossParryVisuals {
             trail.emissionAngle = 0
         }
         if let parent = projectileNode.parent {
-            clashSpark(at: point, in: parent)
+            deflectSlashBurst(at: point, in: parent)
         }
         _ = style
     }
 
-    /// Arrival: the device bonks the boss, who reels back with a brief comic wobble.
+    /// Arrival: the device slams back into the boss with a crisp comic action star burst and recoil.
     static func finishReturn(bossNode: SKNode, projectileNode: SKNode, foreground: SKNode?, style: BossCityStyle) {
         let impactPoint = projectileNode.position
         BossVisualBuilders.settleProjectile(projectileNode)
         if let foreground {
-            clashSpark(at: impactPoint, in: foreground)
+            impactRecoilBurst(at: impactPoint, in: foreground)
         }
         playRecoil(on: bossNode, style: style)
     }
@@ -381,24 +423,225 @@ enum BossParryVisuals {
         return path
     }
 
-    private static func clashSpark(at point: CGPoint, in parent: SKNode) {
-        let spark = SKNode()
-        spark.name = MotionEffectsPolicy.transientNodeName
-        spark.position = point
-        spark.zPosition = 15
-        parent.addChild(spark)
+    static func timingGlintPath(radius: CGFloat) -> CGPath {
+        let path = CGMutablePath()
+        for i in 0..<8 {
+            let r = i.isMultiple(of: 2) ? radius : radius * 0.26
+            let a = CGFloat(i) / 8 * .pi * 2
+            let p = CGPoint(x: cos(a) * r, y: sin(a) * r)
+            if i == 0 { path.move(to: p) } else { path.addLine(to: p) }
+        }
+        path.closeSubpath()
+        return path
+    }
 
-        let star = SKShapeNode(path: starPath(radius: 12))
+    private static func reticleTicksPath(inner: CGFloat, outer: CGFloat) -> CGPath {
+        let path = CGMutablePath()
+        for i in 0..<4 {
+            let angle = CGFloat(i) * .pi / 2
+            path.move(to: CGPoint(x: cos(angle) * inner, y: sin(angle) * inner))
+            path.addLine(to: CGPoint(x: cos(angle) * outer, y: sin(angle) * outer))
+        }
+        return path
+    }
+
+    /// Curved white/gold crescent deflect slash arc oriented forward toward the boss.
+    static func deflectCrescentPath() -> CGPath {
+        let path = CGMutablePath()
+        path.move(to: CGPoint(x: -6, y: 24))
+        path.addQuadCurve(to: CGPoint(x: 20, y: 0), control: CGPoint(x: 18, y: 17))
+        path.addQuadCurve(to: CGPoint(x: -6, y: -24), control: CGPoint(x: 18, y: -17))
+        path.addQuadCurve(to: CGPoint(x: 10, y: 0), control: CGPoint(x: 10, y: -12))
+        path.addQuadCurve(to: CGPoint(x: -6, y: 24), control: CGPoint(x: 10, y: 12))
+        path.closeSubpath()
+        return path
+    }
+
+    /// Jagged 10-point comic action burst star for boss recoil impact.
+    static func comicStarPath(outerRadius: CGFloat, innerRadius: CGFloat) -> CGPath {
+        let path = CGMutablePath()
+        let points = 10
+        for i in 0..<(points * 2) {
+            let isOuter = i.isMultiple(of: 2)
+            let radius = isOuter ? (i % 4 == 0 ? outerRadius : outerRadius * 0.82) : innerRadius
+            let angle = CGFloat(i) / CGFloat(points * 2) * .pi * 2
+            let pt = CGPoint(x: cos(angle) * radius, y: sin(angle) * radius)
+            if i == 0 { path.move(to: pt) } else { path.addLine(to: pt) }
+        }
+        path.closeSubpath()
+        return path
+    }
+
+    /// Crisp deflect slash arc, radial shockwave ring, and directional spark rays at parry contact.
+    private static func deflectSlashBurst(at point: CGPoint, in parent: SKNode) {
+        let reduced = MotionEffectsPolicy.prefersReducedMotion
+        let gold = UIColor(red: 1.0, green: 0.86, blue: 0.28, alpha: 1.0)
+
+        let burst = SKNode()
+        burst.name = MotionEffectsPolicy.transientNodeName
+        burst.position = point
+        burst.zPosition = 15
+        parent.addChild(burst)
+
+        // Curved white/gold deflect crescent slash arc.
+        let slash = SKShapeNode(path: deflectCrescentPath())
+        slash.name = "boss.parry.slashArc"
+        slash.fillColor = gold.withAlphaComponent(0.88)
+        slash.strokeColor = .white
+        slash.lineWidth = 2.0
+        slash.zPosition = 1.5
+        burst.addChild(slash)
+
+        // Radial impact shockwave ring.
+        let ring = SKShapeNode(circleOfRadius: reduced ? 18 : 10)
+        ring.name = "boss.parry.shockRing"
+        ring.strokeColor = .white
+        ring.fillColor = .clear
+        ring.lineWidth = 2.4
+        ring.zPosition = 1.0
+        burst.addChild(ring)
+
+        // Bright clash core star.
+        let star = SKShapeNode(path: starPath(radius: 13))
         star.fillColor = .white
-        star.strokeColor = UIColor.black.withAlphaComponent(0.6)
-        star.lineWidth = 1
-        spark.addChild(star)
-        let grow: CGFloat = MotionEffectsPolicy.prefersReducedMotion ? 1.2 : 1.8
+        star.strokeColor = UIColor.black.withAlphaComponent(0.65)
+        star.lineWidth = 1.2
+        star.zPosition = 2.0
+        burst.addChild(star)
+
+        if reduced {
+            slash.run(SKAction.fadeOut(withDuration: 0.20))
+            ring.run(SKAction.fadeOut(withDuration: 0.20))
+            star.run(SKAction.fadeOut(withDuration: 0.18))
+            burst.run(SKAction.sequence([SKAction.wait(forDuration: 0.24), SKAction.removeFromParent()]))
+            return
+        }
+
+        slash.setScale(0.70)
+        let slashSweep = SKAction.group([
+            SKAction.scaleX(to: 1.55, y: 1.30, duration: 0.18),
+            SKAction.moveBy(x: 12, y: 0, duration: 0.18),
+            SKAction.fadeOut(withDuration: 0.18)
+        ])
+        slashSweep.timingMode = .easeOut
+        slash.run(slashSweep)
+
+        let ringExpand = SKAction.scale(to: 3.1, duration: 0.22)
+        ringExpand.timingMode = .easeOut
+        ring.run(SKAction.group([ringExpand, SKAction.fadeOut(withDuration: 0.22)]))
+
+        star.setScale(0.6)
         star.run(SKAction.group([
-            SKAction.scale(to: grow, duration: 0.18),
+            SKAction.scale(to: 1.85, duration: 0.18),
             SKAction.fadeOut(withDuration: 0.18)
         ]))
-        spark.run(SKAction.sequence([SKAction.wait(forDuration: 0.25), SKAction.removeFromParent()]))
+
+        // Sharp directional spark rays fanning toward the boss.
+        for i in 0..<6 {
+            let spread = CGFloat(i) / 5.0 - 0.5
+            let angle = spread * 1.5
+            let rayPath = CGMutablePath()
+            rayPath.move(to: CGPoint(x: 0, y: 0))
+            rayPath.addLine(to: CGPoint(x: 14, y: 0))
+            let ray = SKShapeNode(path: rayPath)
+            ray.strokeColor = i.isMultiple(of: 2) ? .white : gold
+            ray.lineWidth = i.isMultiple(of: 2) ? 2.2 : 1.7
+            ray.lineCap = .round
+            ray.zRotation = angle
+            ray.position = CGPoint(x: cos(angle) * 8, y: sin(angle) * 8)
+            ray.zPosition = 1.6
+            burst.addChild(ray)
+
+            let shoot = SKAction.moveBy(x: cos(angle) * 38, y: sin(angle) * 32, duration: 0.22)
+            shoot.timingMode = .easeOut
+            ray.run(SKAction.group([shoot, SKAction.scaleX(to: 0.35, duration: 0.22), SKAction.fadeOut(withDuration: 0.22)]))
+        }
+
+        burst.run(SKAction.sequence([SKAction.wait(forDuration: 0.28), SKAction.removeFromParent()]))
+    }
+
+    /// Crisp comic/action star burst when the parried projectile slams back into the boss.
+    private static func impactRecoilBurst(at point: CGPoint, in parent: SKNode) {
+        let reduced = MotionEffectsPolicy.prefersReducedMotion
+        let gold = UIColor(red: 1.0, green: 0.86, blue: 0.28, alpha: 1.0)
+
+        let burst = SKNode()
+        burst.name = MotionEffectsPolicy.transientNodeName
+        burst.position = point
+        burst.zPosition = 15
+        parent.addChild(burst)
+
+        let comicStar = SKShapeNode(path: comicStarPath(outerRadius: 19, innerRadius: 8))
+        comicStar.name = "boss.parry.impactBurst"
+        comicStar.fillColor = gold
+        comicStar.strokeColor = UIColor.black.withAlphaComponent(0.75)
+        comicStar.lineWidth = 1.6
+        comicStar.zPosition = 1.5
+        burst.addChild(comicStar)
+
+        let innerStar = SKShapeNode(path: starPath(radius: 10))
+        innerStar.fillColor = .white
+        innerStar.strokeColor = .clear
+        innerStar.zPosition = 2.0
+        burst.addChild(innerStar)
+
+        if reduced {
+            comicStar.run(SKAction.fadeOut(withDuration: 0.22))
+            innerStar.run(SKAction.fadeOut(withDuration: 0.18))
+            burst.run(SKAction.sequence([SKAction.wait(forDuration: 0.26), SKAction.removeFromParent()]))
+            return
+        }
+
+        let ring = SKShapeNode(circleOfRadius: 10)
+        ring.strokeColor = .white
+        ring.fillColor = .clear
+        ring.lineWidth = 2.2
+        ring.zPosition = 1.0
+        burst.addChild(ring)
+
+        comicStar.setScale(0.55)
+        let starPop = SKAction.scale(to: 1.45, duration: 0.08)
+        starPop.timingMode = .easeOut
+        comicStar.run(SKAction.sequence([
+            starPop,
+            SKAction.group([
+                SKAction.scale(to: 1.15, duration: 0.18),
+                SKAction.rotate(byAngle: 0.22, duration: 0.18),
+                SKAction.fadeOut(withDuration: 0.18)
+            ])
+        ]))
+
+        innerStar.setScale(0.5)
+        innerStar.run(SKAction.group([
+            SKAction.scale(to: 1.75, duration: 0.18),
+            SKAction.fadeOut(withDuration: 0.18)
+        ]))
+
+        let ringExpand = SKAction.scale(to: 3.0, duration: 0.24)
+        ringExpand.timingMode = .easeOut
+        ring.run(SKAction.group([ringExpand, SKAction.fadeOut(withDuration: 0.24)]))
+
+        // Radial comic impact spikes shooting outward.
+        for i in 0..<8 {
+            let angle = CGFloat(i) * .pi / 4 + 0.18
+            let spikePath = CGMutablePath()
+            spikePath.move(to: CGPoint(x: 0, y: 0))
+            spikePath.addLine(to: CGPoint(x: 11, y: 0))
+            let spike = SKShapeNode(path: spikePath)
+            spike.strokeColor = i.isMultiple(of: 2) ? .white : gold
+            spike.lineWidth = 2.0
+            spike.lineCap = .round
+            spike.zRotation = angle
+            spike.position = CGPoint(x: cos(angle) * 10, y: sin(angle) * 10)
+            spike.zPosition = 1.4
+            burst.addChild(spike)
+
+            let fly = SKAction.moveBy(x: cos(angle) * 30, y: sin(angle) * 28, duration: 0.22)
+            fly.timingMode = .easeOut
+            spike.run(SKAction.group([fly, SKAction.fadeOut(withDuration: 0.22)]))
+        }
+
+        burst.run(SKAction.sequence([SKAction.wait(forDuration: 0.28), SKAction.removeFromParent()]))
     }
 
     private static func showDizzyStars(on bossNode: SKNode) {

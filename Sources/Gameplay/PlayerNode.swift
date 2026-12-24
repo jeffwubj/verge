@@ -38,7 +38,9 @@ public final class PlayerNode: SKNode {
 
     private static let afterimageInterval: TimeInterval = 0.024
     private static let slideSparkInterval: TimeInterval = 0.040
-    private static let flipDuration: TimeInterval = 0.30
+    private static let flipDuration: TimeInterval = 0.28
+    private static let landSquashDuration: TimeInterval = 0.12
+    private static let jumpStretchDuration: TimeInterval = 0.13
 
     private static let prismColors: [UIColor] = [
         UIColor(red: 0.00, green: 0.96, blue: 1.00, alpha: 1.0), // cyan
@@ -62,6 +64,12 @@ public final class PlayerNode: SKNode {
     private let flightOverlay: SKSpriteNode
     private let flightFlame: SKSpriteNode
     private let shieldRingNode: SKShapeNode
+    private let shieldTicksNode: SKShapeNode
+    private let abilityAuraNode: SKShapeNode
+    private let dashSlashNode: SKNode
+    private let dashSlashOuter: SKShapeNode
+    private let dashSlashCore: SKShapeNode
+    private let dashSlashWisps: SKShapeNode
     private var coatWingTexture: SKTexture
     private var paperPlaneTexture: SKTexture
     private var jetChairTexture: SKTexture
@@ -76,11 +84,19 @@ public final class PlayerNode: SKNode {
     private var currentState: AnimState = .run(tier: 1)
     private var animTime: TimeInterval = 0
     private var shieldPulseTime: TimeInterval = 0
+    private var abilityAuraTime: TimeInterval = 0
+    private var dashSlashTime: TimeInterval = 0
+    private var dashImpactFlashTimer: TimeInterval = 0
+    private var squashTimer: TimeInterval = 0
+    private var squashDuration: TimeInterval = 0
+    private var squashStartX: CGFloat = 1.0
+    private var squashStartY: CGFloat = 1.0
     private var currentFrameIndex: Int = 0
     private var afterimageTimer: TimeInterval = 0
     private var afterimageToggle: Bool = false
     private var afterimageStep: Int = 0
     private var slideSparkTimer: TimeInterval = 0
+    private var slideSparkStep: Int = 0
     private var flightTrailTimer: TimeInterval = 0
     private var flightFlameTimer: TimeInterval = 0
     private var flightFlameIndex: Int = 0
@@ -114,15 +130,96 @@ public final class PlayerNode: SKNode {
         self.flameFrames = slicedFlames
         self.flightOverlay = SKSpriteNode(texture: self.coatWingTexture, color: .white, size: CGSize(width: 36, height: 22))
         self.flightFlame = SKSpriteNode(texture: slicedFlames.first, color: .white, size: CGSize(width: 16, height: 14))
-        let shieldRing = SKShapeNode(circleOfRadius: 16)
-        shieldRing.strokeColor = UIColor(red: 0.35, green: 0.94, blue: 1.0, alpha: 0.85)
+
+        // Segmented octagonal translucent barrier ring with dark contrast edge + corner glint ticks.
+        let shieldRing = SKShapeNode(path: Self.octagonPath(radius: 17.0))
+        shieldRing.name = "player.shieldRing"
+        shieldRing.strokeColor = UIColor(red: 0.35, green: 0.94, blue: 1.0, alpha: 0.90)
         shieldRing.fillColor = UIColor(red: 0.25, green: 0.90, blue: 1.0, alpha: 0.14)
-        shieldRing.lineWidth = 1.6
-        shieldRing.glowWidth = 2.0
+        shieldRing.lineWidth = 1.8
+        shieldRing.lineJoin = .round
+        shieldRing.glowWidth = 1.5
         shieldRing.position = CGPoint(x: 0, y: 1)
         shieldRing.zPosition = 2
         shieldRing.isHidden = true
+
+        let shieldBacking = SKShapeNode(path: Self.octagonPath(radius: 18.2))
+        shieldBacking.strokeColor = UIColor(white: 0.04, alpha: 0.55)
+        shieldBacking.fillColor = .clear
+        shieldBacking.lineWidth = 1.2
+        shieldBacking.zPosition = -0.1
+        shieldRing.addChild(shieldBacking)
+
+        let shieldSegments = SKShapeNode(path: Self.segmentedOctagonPath(radius: 14.5))
+        shieldSegments.strokeColor = UIColor(white: 1.0, alpha: 0.55)
+        shieldSegments.fillColor = .clear
+        shieldSegments.lineWidth = 1.0
+        shieldSegments.lineCap = .round
+        shieldSegments.zPosition = 0.1
+        shieldRing.addChild(shieldSegments)
+
+        let shieldTicks = SKShapeNode(path: Self.shieldCornerTicksPath(radius: 17.5))
+        shieldTicks.name = "player.shieldTicks"
+        shieldTicks.strokeColor = .white
+        shieldTicks.fillColor = .clear
+        shieldTicks.lineWidth = 1.8
+        shieldTicks.lineCap = .round
+        shieldTicks.zPosition = 0.2
+        shieldRing.addChild(shieldTicks)
         self.shieldRingNode = shieldRing
+        self.shieldTicksNode = shieldTicks
+
+        // Subtle ability-active aura ring behind the runner when a city power-up is active.
+        let aura = SKShapeNode(path: Self.segmentedOctagonPath(radius: 15.5))
+        aura.name = "player.abilityAura"
+        aura.strokeColor = UIColor(red: 0.82, green: 0.52, blue: 1.0, alpha: 0.85)
+        aura.fillColor = .clear
+        aura.lineWidth = 1.6
+        aura.lineCap = .round
+        aura.glowWidth = 1.2
+        aura.position = CGPoint(x: 0, y: 1)
+        aura.zPosition = -0.3
+        aura.isHidden = true
+        self.abilityAuraNode = aura
+
+        // Crisp forward dash crescent slash / aerodynamic attack cone ahead of the runner.
+        let slashRoot = SKNode()
+        slashRoot.name = "player.dashSlash"
+        slashRoot.position = CGPoint(x: 5, y: 1)
+        slashRoot.zPosition = 2.2
+        slashRoot.isHidden = true
+
+        let slashOuter = SKShapeNode(path: Self.dashCrescentPath())
+        slashOuter.name = "player.dashSlashOuter"
+        slashOuter.fillColor = UIColor(red: 0.25, green: 0.94, blue: 1.0, alpha: 0.68)
+        slashOuter.strokeColor = UIColor(white: 0.06, alpha: 0.55)
+        slashOuter.lineWidth = 1.1
+        slashOuter.glowWidth = 1.6
+        slashRoot.addChild(slashOuter)
+
+        let slashCore = SKShapeNode(path: Self.dashCrescentCorePath())
+        slashCore.name = "player.dashSlashCore"
+        slashCore.strokeColor = .white
+        slashCore.fillColor = .clear
+        slashCore.lineWidth = 2.1
+        slashCore.lineCap = .round
+        slashCore.zPosition = 0.2
+        slashRoot.addChild(slashCore)
+
+        let slashWisps = SKShapeNode(path: Self.dashWindWispsPath())
+        slashWisps.name = "player.dashSlashWisps"
+        slashWisps.strokeColor = UIColor(white: 1.0, alpha: 0.78)
+        slashWisps.fillColor = .clear
+        slashWisps.lineWidth = 1.3
+        slashWisps.lineCap = .round
+        slashWisps.zPosition = 0.1
+        slashRoot.addChild(slashWisps)
+
+        self.dashSlashNode = slashRoot
+        self.dashSlashOuter = slashOuter
+        self.dashSlashCore = slashCore
+        self.dashSlashWisps = slashWisps
+
         super.init()
 
         flightOverlay.isHidden = true
@@ -132,6 +229,8 @@ public final class PlayerNode: SKNode {
         flightFlame.isHidden = true
         flightFlame.zPosition = -0.5
         addChild(flightFlame)
+
+        addChild(abilityAuraNode)
 
         sprite.texture?.filteringMode = .nearest
         sprite.position = Self.standingSpriteOffset
@@ -146,6 +245,7 @@ public final class PlayerNode: SKNode {
         addChild(waterCrop)
 
         addChild(shieldRingNode)
+        addChild(dashSlashNode)
     }
 
     @available(*, unavailable)
@@ -193,11 +293,19 @@ public final class PlayerNode: SKNode {
         currentState = .run(tier: 1)
         animTime = 0
         shieldPulseTime = 0
+        abilityAuraTime = 0
+        dashSlashTime = 0
+        dashImpactFlashTimer = 0
+        squashTimer = 0
+        squashDuration = 0
+        squashStartX = 1.0
+        squashStartY = 1.0
         currentFrameIndex = 0
         afterimageTimer = 0
         afterimageToggle = false
         afterimageStep = 0
         slideSparkTimer = 0
+        slideSparkStep = 0
         flightTrailTimer = 0
         flightFlameTimer = 0
         flightFlameIndex = 0
@@ -219,6 +327,15 @@ public final class PlayerNode: SKNode {
         shieldRingNode.isHidden = true
         shieldRingNode.setScale(1.0)
         shieldRingNode.alpha = 1.0
+        shieldTicksNode.zRotation = 0
+        abilityAuraNode.isHidden = true
+        abilityAuraNode.setScale(1.0)
+        abilityAuraNode.alpha = 1.0
+        abilityAuraNode.zRotation = 0
+        dashSlashNode.isHidden = true
+        dashSlashNode.setScale(1.0)
+        dashSlashNode.alpha = 1.0
+        dashSlashNode.position = CGPoint(x: 5, y: 1)
 
         sprite.xScale = 1.0
         sprite.yScale = 1.0
@@ -299,23 +416,28 @@ public final class PlayerNode: SKNode {
             wasOnFloor = controller.isOnFloor
         }
 
-        // Detect double-jump trigger for tuck flip + ring + puff.
+        // Detect double-jump trigger for sharper tuck flip + concentric wind ring + puff.
         if controller.doubleJumpCounter != lastDoubleJumpCounter {
             lastDoubleJumpCounter = controller.doubleJumpCounter
             flipRemaining = Self.flipDuration
+            triggerSquash(xScale: 0.86, yScale: 1.16, duration: Self.jumpStretchDuration)
             if let parent {
                 let feetPoint = CGPoint(x: position.x, y: position.y - controller.size.height * 0.5)
                 spawnJumpRing(at: feetPoint, in: parent, color: theme.accent)
+                spawnDoubleJumpWindRing(at: feetPoint, in: parent, color: theme.accent)
                 spawnDustPuff(at: feetPoint, count: 6, in: parent, color: theme.accent.withAlphaComponent(0.9))
             }
         }
 
-        // Detect dash start burst VFX.
+        // Detect dash start burst VFX + attack slash pop.
         if controller.dashCounter != lastDashCounter {
             lastDashCounter = controller.dashCounter
             afterimageTimer = Self.afterimageInterval
+            dashSlashTime = 0
             if let parent {
+                let dashTint = dashSlashTint(theme: theme)
                 spawnJumpRing(at: position, in: parent, color: theme.secondaryAccent)
+                spawnDashSlashWave(at: CGPoint(x: position.x + 10, y: position.y + 1), in: parent, color: dashTint)
                 spawnDustPuff(at: position, count: 8, in: parent, color: theme.accent)
             }
         }
@@ -339,8 +461,11 @@ public final class PlayerNode: SKNode {
             flipRemaining = 0
         }
 
-        // Subtle landing dust when touching down.
+        // Landing squash + subtle landing dust when touching down.
         if controller.isOnFloor && !wasOnFloor {
+            if !controller.isDead && !controller.isFlying && !controller.isDashing && !controller.isSliding {
+                triggerSquash(xScale: 1.18, yScale: 0.84, duration: Self.landSquashDuration)
+            }
             if let parent {
                 let feetPoint = CGPoint(x: position.x, y: position.y - controller.size.height * 0.5)
                 spawnDustPuff(
@@ -350,8 +475,29 @@ public final class PlayerNode: SKNode {
                     color: UIColor(white: 0.92, alpha: 0.85)
                 )
             }
+        } else if !controller.isOnFloor && wasOnFloor && controller.velocity.y > 60 {
+            // Crisp vertical takeoff stretch when leaving the roof on a jump.
+            if !controller.isDead && !controller.isFlying && !controller.isDashing {
+                triggerSquash(xScale: 0.86, yScale: 1.16, duration: Self.jumpStretchDuration)
+            }
         }
         wasOnFloor = controller.isOnFloor
+
+        // Advance squash-and-stretch recovery and impact flash timers.
+        var squashX: CGFloat = 1.0
+        var squashY: CGFloat = 1.0
+        if squashTimer > 0 && squashDuration > 0 && !MotionEffectsPolicy.prefersReducedMotion {
+            let progress = CGFloat(1.0 - (squashTimer / squashDuration))
+            let eased = 1.0 - (1.0 - progress) * (1.0 - progress)
+            squashX = squashStartX + (1.0 - squashStartX) * eased
+            squashY = squashStartY + (1.0 - squashStartY) * eased
+            squashTimer = max(0, squashTimer - safeDt)
+        } else {
+            squashTimer = 0
+        }
+        if dashImpactFlashTimer > 0 {
+            dashImpactFlashTimer = max(0, dashImpactFlashTimer - safeDt)
+        }
 
         // Determine target animation state.
         let targetState = resolvedState(for: controller)
@@ -372,20 +518,28 @@ public final class PlayerNode: SKNode {
             : 1.0
 
         if controller.isFlying {
+            dashSlashNode.isHidden = true
+            dashSlashTime = 0
             updateFlightVisuals(controller: controller, dt: safeDt, theme: theme, parent: parent)
         } else {
             flightOverlay.isHidden = true
             flightFlame.isHidden = true
             flightTrailTimer = 0
             if controller.isDashing {
-                sprite.position = Self.standingSpriteOffset
-                sprite.xScale = 1.18
-                sprite.yScale = 0.92
-                sprite.zRotation = -0.08
-                sprite.color = theme.accent
-                sprite.colorBlendFactor = 0.72
+                let dashTint = dashSlashTint(theme: theme)
+                let impactFlash = dashImpactFlashTimer > 0
+                sprite.position = CGPoint(x: Self.standingSpriteOffset.x + 1.5, y: Self.standingSpriteOffset.y - 1.2)
+                sprite.xScale = 1.24
+                sprite.yScale = 0.88
+                sprite.zRotation = -0.14
+                sprite.color = impactFlash ? .white : dashTint
+                sprite.colorBlendFactor = impactFlash ? 0.88 : 0.72
                 sprite.alpha = 1.0
+
+                updateDashSlashNode(dt: safeDt, tint: dashTint, impactFlash: impactFlash)
             } else if controller.isSliding {
+                dashSlashNode.isHidden = true
+                dashSlashTime = 0
                 sprite.position = Self.slidingSpriteOffset
                 sprite.xScale = Self.slideScaleX
                 sprite.yScale = Self.slideScaleY
@@ -394,9 +548,15 @@ public final class PlayerNode: SKNode {
                 sprite.colorBlendFactor = 0.14
                 sprite.alpha = invulnFlicker
             } else {
-                sprite.position = Self.standingSpriteOffset
-                sprite.xScale = 1.0
-                sprite.yScale = 1.0
+                dashSlashNode.isHidden = true
+                dashSlashTime = 0
+                // Anchor feet cleanly at the roof edge when squash-and-stretch scales the 30x30 sprite.
+                sprite.position = CGPoint(
+                    x: Self.standingSpriteOffset.x,
+                    y: Self.standingSpriteOffset.y + (squashY - 1.0) * 15.0
+                )
+                sprite.xScale = squashX
+                sprite.yScale = squashY
                 sprite.color = .white
                 sprite.colorBlendFactor = 0
                 sprite.alpha = controller.isDead ? 0.85 : invulnFlicker
@@ -405,24 +565,33 @@ public final class PlayerNode: SKNode {
                     flipRemaining = max(0, flipRemaining - safeDt)
                     if MotionEffectsPolicy.allowsFullBodySpin {
                         let progress = CGFloat(1.0 - (flipRemaining / Self.flipDuration))
-                        sprite.zRotation = -progress * .pi * 2.0
+                        let eased = 1.0 - (1.0 - progress) * (1.0 - progress)
+                        sprite.zRotation = -eased * .pi * 2.0
                     } else {
                         // Keep a short tuck so the double-jump still reads without a 360 spin.
                         sprite.zRotation = 0
                         sprite.xScale = 0.92
                         sprite.yScale = 1.08
+                        sprite.position = Self.standingSpriteOffset
                     }
                 } else if controller.isFastFalling {
                     sprite.zRotation = -0.22
                     sprite.xScale = 0.90
                     sprite.yScale = 1.12
+                    sprite.position = Self.standingSpriteOffset
                 } else if controller.isDead, controller.deathReason == .water {
                     // Soaked and tipping into the canal, not spinning away like a fall off the roof.
                     sprite.zRotation = -0.85
+                    sprite.xScale = 1.0
+                    sprite.yScale = 1.0
+                    sprite.position = Self.standingSpriteOffset
                     sprite.color = UIColor(red: 0.35, green: 0.62, blue: 0.78, alpha: 1)
                     sprite.colorBlendFactor = 0.42
                     sprite.alpha = 1
                 } else if controller.isDead {
+                    sprite.xScale = 1.0
+                    sprite.yScale = 1.0
+                    sprite.position = Self.standingSpriteOffset
                     sprite.zRotation += CGFloat(safeDt) * -6.5
                 } else {
                     sprite.zRotation = 0
@@ -430,7 +599,7 @@ public final class PlayerNode: SKNode {
             }
         }
 
-        // Spawn Surge Dash afterimages in parent space.
+        // Spawn Surge Dash afterimages + trailing speed streaks in parent space.
         if controller.isDashing, let parent {
             afterimageTimer += safeDt
             let afterimageInterval = MotionEffectsPolicy.spawnInterval(Self.afterimageInterval)
@@ -438,43 +607,81 @@ public final class PlayerNode: SKNode {
                 afterimageTimer = 0
                 afterimageToggle.toggle()
                 spawnTrailEffect(in: parent, theme: theme)
+                if MotionEffectsPolicy.allowsSpeedLines && afterimageStep.isMultiple(of: 2) {
+                    spawnDashSpeedStreak(near: position, in: parent, color: dashSlashTint(theme: theme))
+                }
                 afterimageStep += 1
             }
         } else {
             afterimageTimer = 0
         }
 
-        // Spawn slide ground sparks in parent space.
+        // Spawn slide ground sparks + sleek aerodynamic wind ribbons in parent space.
         if controller.isSliding && controller.isOnFloor && !controller.isDead, let parent {
             slideSparkTimer += safeDt
             let sparkInterval = MotionEffectsPolicy.spawnInterval(Self.slideSparkInterval)
             if slideSparkTimer >= sparkInterval {
                 slideSparkTimer = 0
+                slideSparkStep += 1
                 let sparkOrigin = CGPoint(
                     x: position.x - 6,
                     y: position.y - controller.size.height * 0.5 + 1
                 )
                 spawnSlideSpark(at: sparkOrigin, in: parent, color: theme.accent)
+                if MotionEffectsPolicy.allowsSpeedLines && MotionEffectsPolicy.allowsDecorativeTrails && slideSparkStep.isMultiple(of: 2) {
+                    spawnSlideWindRibbon(near: position, feetY: position.y - controller.size.height * 0.5, in: parent, color: theme.accent)
+                }
             }
         } else {
             slideSparkTimer = 0
+            slideSparkStep = 0
         }
 
-        // Subtle pulsing cyan shield aura while a one-time shield charge is active.
-        if controller.shieldCharges > 0 && !controller.isDead {
+        // Upgraded segmented octagonal shield barrier for one-time shield or briefcase guard.
+        let hasShield = controller.shieldCharges > 0
+        let hasGuard = controller.abilityGuardCharges > 0
+        if (hasShield || hasGuard) && !controller.isDead {
+            let barrierColor = hasShield
+                ? UIColor(red: 0.35, green: 0.94, blue: 1.0, alpha: 0.90)
+                : UIColor(red: 1.0, green: 0.82, blue: 0.32, alpha: 0.90)
+            shieldRingNode.strokeColor = barrierColor
+            shieldRingNode.fillColor = barrierColor.withAlphaComponent(0.14)
             shieldRingNode.isHidden = false
             if MotionEffectsPolicy.prefersReducedMotion {
                 shieldRingNode.setScale(1.0)
-                shieldRingNode.alpha = 0.78
+                shieldRingNode.alpha = 0.82
+                shieldTicksNode.zRotation = 0
             } else {
                 shieldPulseTime += safeDt
-                let pulse = 0.5 + 0.5 * CGFloat(sin(shieldPulseTime * 4.2))
-                shieldRingNode.setScale(0.95 + pulse * 0.10)
-                shieldRingNode.alpha = 0.62 + pulse * 0.30
+                let pulse = 0.5 + 0.5 * CGFloat(sin(shieldPulseTime * 4.4))
+                shieldRingNode.setScale(0.95 + pulse * 0.09)
+                shieldRingNode.alpha = 0.68 + pulse * 0.28
+                shieldTicksNode.zRotation = CGFloat(shieldPulseTime * 0.95)
             }
         } else {
             shieldRingNode.isHidden = true
             shieldPulseTime = 0
+        }
+
+        // Subtle themed ability-active aura ring when a city ability is active.
+        if let activeAbility = controller.activeAbility, !controller.isDead {
+            let auraColor = Self.abilityAuraColor(for: activeAbility)
+            abilityAuraNode.strokeColor = auraColor
+            abilityAuraNode.isHidden = false
+            if MotionEffectsPolicy.prefersReducedMotion {
+                abilityAuraNode.setScale(1.0)
+                abilityAuraNode.alpha = 0.65
+                abilityAuraNode.zRotation = 0
+            } else {
+                abilityAuraTime += safeDt
+                let pulse = 0.5 + 0.5 * CGFloat(sin(abilityAuraTime * 5.2))
+                abilityAuraNode.setScale(0.96 + pulse * 0.08)
+                abilityAuraNode.alpha = 0.48 + pulse * 0.32
+                abilityAuraNode.zRotation = -CGFloat(abilityAuraTime * 1.4)
+            }
+        } else {
+            abilityAuraNode.isHidden = true
+            abilityAuraTime = 0
         }
     }
 
@@ -565,6 +772,101 @@ public final class PlayerNode: SKNode {
             ring.run(.sequence([.group([expand, fade]), .removeFromParent()]))
         } else {
             ring.run(.sequence([.fadeOut(withDuration: duration), .removeFromParent()]))
+        }
+    }
+
+    /// Spawns a crisp directional smash impact burst (radial wedge, hit-spark cross, shock ring,
+    /// and flying splinter streaks) when the runner smashes through an obstacle.
+    public func spawnSmashBurst(at position: CGPoint, in parent: SKNode, color: UIColor) {
+        let reduced = MotionEffectsPolicy.prefersReducedMotion
+        dashImpactFlashTimer = reduced ? 0 : 0.08
+
+        let burst = SKNode()
+        burst.position = position
+        burst.zPosition = zPosition + 2.5
+        guard addTransient(burst, to: parent) else { return }
+
+        // Crisp 4-point white hit-spark cross with dark rim for sky readability.
+        let cross = SKShapeNode(path: Self.hitSparkCrossPath(radius: reduced ? 13 : 16))
+        cross.fillColor = .white
+        cross.strokeColor = UIColor(white: 0.06, alpha: 0.70)
+        cross.lineWidth = 1.2
+        cross.zPosition = 2
+        burst.addChild(cross)
+
+        // Forward-directed impact shock wedge crescent.
+        let wedge = SKShapeNode(path: Self.smashWedgePath())
+        wedge.fillColor = color.withAlphaComponent(0.75)
+        wedge.strokeColor = .white
+        wedge.lineWidth = 1.4
+        wedge.zPosition = 1
+        burst.addChild(wedge)
+
+        // Crisp shock ring.
+        let ring = SKShapeNode(circleOfRadius: reduced ? 16 : 9)
+        ring.strokeColor = color
+        ring.fillColor = .clear
+        ring.lineWidth = 2.2
+        ring.zPosition = 0.5
+        burst.addChild(ring)
+
+        if reduced {
+            cross.run(.fadeOut(withDuration: 0.18))
+            wedge.run(.fadeOut(withDuration: 0.20))
+            ring.run(.fadeOut(withDuration: 0.20))
+            burst.run(.sequence([.wait(forDuration: 0.24), .removeFromParent()]))
+            return
+        }
+
+        cross.setScale(0.55)
+        let crossPop = SKAction.scale(to: 1.35, duration: 0.07)
+        crossPop.timingMode = .easeOut
+        cross.run(.sequence([crossPop, .group([.scale(to: 0.4, duration: 0.15), .fadeOut(withDuration: 0.15)])]))
+
+        wedge.setScale(0.65)
+        let wedgeExpand = SKAction.group([
+            SKAction.scaleX(to: 1.75, y: 1.55, duration: 0.18),
+            SKAction.moveBy(x: 10, y: 0, duration: 0.18),
+            SKAction.fadeOut(withDuration: 0.18)
+        ])
+        wedgeExpand.timingMode = .easeOut
+        wedge.run(wedgeExpand)
+
+        let ringExpand = SKAction.scale(to: 2.8, duration: 0.22)
+        ringExpand.timingMode = .easeOut
+        ring.run(.group([ringExpand, .fadeOut(withDuration: 0.22)]))
+
+        burst.run(.sequence([.wait(forDuration: 0.26), .removeFromParent()]))
+
+        // Sharp flying splinter streaks radiating forward & outward.
+        let splinterCount = min(
+            MotionEffectsPolicy.scaledParticleCount(7),
+            MotionEffectsPolicy.remainingBudget(in: parent)
+        )
+        for index in 0..<splinterCount {
+            let spread = CGFloat(index) / CGFloat(max(splinterCount - 1, 1)) - 0.5
+            let angle = spread * 1.65 + CGFloat.random(in: -0.14...0.14)
+            let length = CGFloat.random(in: 8...15)
+            let thickness = CGFloat.random(in: 1.6...2.6)
+            let splinter = SKSpriteNode(
+                color: index.isMultiple(of: 2) ? .white : color,
+                size: CGSize(width: length, height: thickness)
+            )
+            splinter.position = CGPoint(
+                x: position.x + cos(angle) * 6,
+                y: position.y + sin(angle) * 6
+            )
+            splinter.zRotation = angle
+            splinter.zPosition = zPosition + 2.2
+            guard addTransient(splinter, to: parent) else { break }
+
+            let dist = CGFloat.random(in: 24...50)
+            let duration = TimeInterval.random(in: 0.16...0.26)
+            let move = SKAction.moveBy(x: cos(angle) * dist, y: sin(angle) * dist, duration: duration)
+            move.timingMode = .easeOut
+            let shrink = SKAction.scaleX(to: 0.25, y: 0.6, duration: duration)
+            let fade = SKAction.fadeOut(withDuration: duration)
+            splinter.run(.sequence([.group([move, shrink, fade]), .removeFromParent()]))
         }
     }
 
@@ -1093,5 +1395,239 @@ public final class PlayerNode: SKNode {
         move.timingMode = .easeOut
         let fade = SKAction.fadeOut(withDuration: duration)
         spark.run(.sequence([.group([move, fade]), .removeFromParent()]))
+    }
+
+    private func spawnSlideWindRibbon(near origin: CGPoint, feetY: CGFloat, in parent: SKNode, color: UIColor) {
+        let ribbonPath = CGMutablePath()
+        let len = CGFloat.random(in: 18...30)
+        ribbonPath.move(to: CGPoint(x: 0, y: 0))
+        ribbonPath.addQuadCurve(to: CGPoint(x: -len, y: 2.5), control: CGPoint(x: -len * 0.5, y: -1.5))
+        let ribbon = SKShapeNode(path: ribbonPath)
+        ribbon.strokeColor = color.withAlphaComponent(0.75)
+        ribbon.fillColor = .clear
+        ribbon.lineWidth = 1.6
+        ribbon.lineCap = .round
+        ribbon.position = CGPoint(x: origin.x - 4, y: feetY + CGFloat.random(in: 2...8))
+        ribbon.zPosition = zPosition - 0.5
+        guard addTransient(ribbon, to: parent) else { return }
+
+        let duration: TimeInterval = 0.20
+        let drift = SKAction.moveBy(x: -CGFloat.random(in: 26...42), y: 2, duration: duration)
+        drift.timingMode = .easeOut
+        ribbon.run(.sequence([.group([drift, .fadeOut(withDuration: duration)]), .removeFromParent()]))
+    }
+
+    private func spawnDoubleJumpWindRing(at origin: CGPoint, in parent: SKNode, color: UIColor) {
+        guard MotionEffectsPolicy.allowsExpandingRings else { return }
+        let container = SKNode()
+        container.position = CGPoint(x: origin.x, y: origin.y + 1)
+        container.zRotation = -0.14
+        container.zPosition = max(zPosition - 0.4, 0)
+        guard addTransient(container, to: parent) else { return }
+
+        let outer = SKShapeNode(ellipseOf: CGSize(width: 24, height: 8))
+        outer.strokeColor = .white
+        outer.fillColor = .clear
+        outer.lineWidth = 1.8
+        container.addChild(outer)
+
+        let inner = SKShapeNode(ellipseOf: CGSize(width: 14, height: 4.5))
+        inner.strokeColor = color
+        inner.fillColor = .clear
+        inner.lineWidth = 1.4
+        container.addChild(inner)
+
+        container.setScale(0.55)
+        let expand = SKAction.scaleX(to: 2.1, y: 1.5, duration: 0.24)
+        expand.timingMode = .easeOut
+        let drift = SKAction.moveBy(x: -6, y: -4, duration: 0.24)
+        container.run(.sequence([.group([expand, drift, .fadeOut(withDuration: 0.24)]), .removeFromParent()]))
+    }
+
+    private func spawnDashSlashWave(at origin: CGPoint, in parent: SKNode, color: UIColor) {
+        guard !MotionEffectsPolicy.prefersReducedMotion else { return }
+        let wave = SKShapeNode(path: Self.dashCrescentPath())
+        wave.fillColor = color.withAlphaComponent(0.55)
+        wave.strokeColor = .white
+        wave.lineWidth = 1.5
+        wave.position = origin
+        wave.zPosition = zPosition + 1.8
+        wave.setScale(0.85)
+        guard addTransient(wave, to: parent) else { return }
+
+        let thrust = SKAction.moveBy(x: 18, y: 0, duration: 0.16)
+        thrust.timingMode = .easeOut
+        let expand = SKAction.scaleX(to: 1.45, y: 1.25, duration: 0.16)
+        expand.timingMode = .easeOut
+        wave.run(.sequence([.group([thrust, expand, .fadeOut(withDuration: 0.16)]), .removeFromParent()]))
+    }
+
+    private func spawnDashSpeedStreak(near origin: CGPoint, in parent: SKNode, color: UIColor) {
+        let len = CGFloat.random(in: 20...38)
+        let streak = SKSpriteNode(
+            color: color.withAlphaComponent(0.75),
+            size: CGSize(width: len, height: 1.5)
+        )
+        streak.position = CGPoint(
+            x: origin.x - CGFloat.random(in: 4...12),
+            y: origin.y + CGFloat.random(in: -11...11)
+        )
+        streak.zPosition = zPosition - 0.8
+        guard addTransient(streak, to: parent) else { return }
+
+        let duration: TimeInterval = 0.16
+        let move = SKAction.moveBy(x: -CGFloat.random(in: 45...78), y: 0, duration: duration)
+        streak.run(.sequence([.group([move, .fadeOut(withDuration: duration)]), .removeFromParent()]))
+    }
+
+    // MARK: - Squash, Slash & Barrier Helpers
+
+    private func triggerSquash(xScale: CGFloat, yScale: CGFloat, duration: TimeInterval) {
+        guard !MotionEffectsPolicy.prefersReducedMotion else { return }
+        squashStartX = xScale
+        squashStartY = yScale
+        squashDuration = duration
+        squashTimer = duration
+    }
+
+    private func dashSlashTint(theme: ThemePalette) -> UIColor {
+        switch trailSkin {
+        case .classic:
+            return theme.accent
+        case .prism:
+            return Self.prismColors[afterimageStep % Self.prismColors.count]
+        case .neonDual:
+            return afterimageToggle ? theme.accent : theme.secondaryAccent
+        case .ember:
+            return UIColor(red: 1.0, green: 0.62, blue: 0.18, alpha: 1.0)
+        case .arc:
+            return UIColor(red: 0.56, green: 0.94, blue: 1.0, alpha: 1.0)
+        }
+    }
+
+    private func updateDashSlashNode(dt: TimeInterval, tint: UIColor, impactFlash: Bool) {
+        dashSlashNode.isHidden = false
+        dashSlashOuter.fillColor = (impactFlash ? UIColor.white : tint).withAlphaComponent(impactFlash ? 0.92 : 0.66)
+        dashSlashCore.strokeColor = .white
+        dashSlashWisps.strokeColor = tint.withAlphaComponent(0.86)
+
+        if MotionEffectsPolicy.prefersReducedMotion {
+            dashSlashNode.position = CGPoint(x: 5, y: 1)
+            dashSlashNode.setScale(1.0)
+            dashSlashNode.alpha = 0.80
+            return
+        }
+
+        dashSlashTime += dt
+        let entryT = min(1.0, CGFloat(dashSlashTime / 0.06))
+        let flutter = CGFloat(sin(dashSlashTime * 54.0))
+        let scaleX = (0.78 + entryT * 0.28) + flutter * 0.06 + (impactFlash ? 0.16 : 0)
+        let scaleY = (0.85 + entryT * 0.18) - flutter * 0.04 + (impactFlash ? 0.12 : 0)
+        dashSlashNode.xScale = scaleX
+        dashSlashNode.yScale = scaleY
+        dashSlashNode.position = CGPoint(x: 5.5 + flutter * 1.4, y: 1)
+        dashSlashNode.alpha = impactFlash ? 1.0 : (0.86 + flutter * 0.10)
+    }
+
+    private static func abilityAuraColor(for ability: RunAbility) -> UIColor {
+        switch ability {
+        case .grow:           return UIColor(red: 1.00, green: 0.78, blue: 0.34, alpha: 0.88)
+        case .shrink:         return UIColor(red: 0.82, green: 0.44, blue: 1.00, alpha: 0.88)
+        case .slowMotion:     return UIColor(red: 0.58, green: 0.88, blue: 1.00, alpha: 0.88)
+        case .springShoes:    return UIColor(red: 1.00, green: 0.42, blue: 0.42, alpha: 0.88)
+        case .umbrellaGlide:  return UIColor(red: 0.64, green: 0.78, blue: 0.98, alpha: 0.85)
+        case .tripleJump:     return UIColor(red: 0.26, green: 0.86, blue: 0.90, alpha: 0.88)
+        case .briefcaseGuard: return UIColor(red: 1.00, green: 0.82, blue: 0.36, alpha: 0.88)
+        case .magnet:         return UIColor(red: 0.32, green: 0.96, blue: 1.00, alpha: 0.90)
+        case .rush:           return UIColor(red: 1.00, green: 0.56, blue: 0.18, alpha: 0.92)
+        }
+    }
+
+    private static func octagonPath(radius: CGFloat) -> CGPath {
+        let path = CGMutablePath()
+        for i in 0..<8 {
+            let angle = CGFloat(i) * .pi / 4 + .pi / 8
+            let pt = CGPoint(x: cos(angle) * radius, y: sin(angle) * radius)
+            if i == 0 { path.move(to: pt) } else { path.addLine(to: pt) }
+        }
+        path.closeSubpath()
+        return path
+    }
+
+    private static func segmentedOctagonPath(radius: CGFloat) -> CGPath {
+        let path = CGMutablePath()
+        for i in 0..<8 {
+            let a0 = CGFloat(i) * .pi / 4 + .pi / 8 + 0.10
+            let a1 = CGFloat(i + 1) * .pi / 4 + .pi / 8 - 0.10
+            path.move(to: CGPoint(x: cos(a0) * radius, y: sin(a0) * radius))
+            path.addLine(to: CGPoint(x: cos(a1) * radius, y: sin(a1) * radius))
+        }
+        return path
+    }
+
+    private static func shieldCornerTicksPath(radius: CGFloat) -> CGPath {
+        let path = CGMutablePath()
+        for i in 0..<4 {
+            let angle = CGFloat(i) * .pi / 2
+            let inner = CGPoint(x: cos(angle) * (radius - 2.5), y: sin(angle) * (radius - 2.5))
+            let outer = CGPoint(x: cos(angle) * (radius + 3.0), y: sin(angle) * (radius + 3.0))
+            path.move(to: inner)
+            path.addLine(to: outer)
+        }
+        return path
+    }
+
+    /// Forward-curved crescent slash blade ahead of the dashing runner.
+    private static func dashCrescentPath() -> CGPath {
+        let path = CGMutablePath()
+        path.move(to: CGPoint(x: 0, y: 15))
+        path.addQuadCurve(to: CGPoint(x: 18, y: 0), control: CGPoint(x: 15, y: 11))
+        path.addQuadCurve(to: CGPoint(x: 0, y: -15), control: CGPoint(x: 15, y: -11))
+        path.addQuadCurve(to: CGPoint(x: 10.5, y: 0), control: CGPoint(x: 10, y: -8))
+        path.addQuadCurve(to: CGPoint(x: 0, y: 15), control: CGPoint(x: 10, y: 8))
+        path.closeSubpath()
+        return path
+    }
+
+    /// Bright leading edge highlight running along the tip of the crescent slash.
+    private static func dashCrescentCorePath() -> CGPath {
+        let path = CGMutablePath()
+        path.move(to: CGPoint(x: 5, y: 12.5))
+        path.addQuadCurve(to: CGPoint(x: 17.5, y: 0), control: CGPoint(x: 15.5, y: 8.5))
+        path.addQuadCurve(to: CGPoint(x: 5, y: -12.5), control: CGPoint(x: 15.5, y: -8.5))
+        return path
+    }
+
+    /// Upper and lower wind-cone whiskers framing the dash attack.
+    private static func dashWindWispsPath() -> CGPath {
+        let path = CGMutablePath()
+        path.move(to: CGPoint(x: 7, y: 13))
+        path.addLine(to: CGPoint(x: -10, y: 14.5))
+        path.move(to: CGPoint(x: 7, y: -13))
+        path.addLine(to: CGPoint(x: -10, y: -14.5))
+        return path
+    }
+
+    private static func smashWedgePath() -> CGPath {
+        let path = CGMutablePath()
+        path.move(to: CGPoint(x: -3, y: 14))
+        path.addQuadCurve(to: CGPoint(x: 16, y: 0), control: CGPoint(x: 13, y: 10))
+        path.addQuadCurve(to: CGPoint(x: -3, y: -14), control: CGPoint(x: 13, y: -10))
+        path.addQuadCurve(to: CGPoint(x: 8, y: 0), control: CGPoint(x: 8, y: -7))
+        path.addQuadCurve(to: CGPoint(x: -3, y: 14), control: CGPoint(x: 8, y: 7))
+        path.closeSubpath()
+        return path
+    }
+
+    private static func hitSparkCrossPath(radius: CGFloat) -> CGPath {
+        let path = CGMutablePath()
+        for i in 0..<8 {
+            let angle = CGFloat(i) * .pi / 4
+            let r = i.isMultiple(of: 2) ? radius : radius * 0.28
+            let pt = CGPoint(x: cos(angle) * r, y: sin(angle) * r)
+            if i == 0 { path.move(to: pt) } else { path.addLine(to: pt) }
+        }
+        path.closeSubpath()
+        return path
     }
 }

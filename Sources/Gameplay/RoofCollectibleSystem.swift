@@ -197,38 +197,149 @@ public enum RoofCollectibleVisualBuilder {
             }
             addAbilityBeacon(to: root)
         } else {
-            icon.run(.repeatForever(.sequence([
-                .moveBy(x: 0, y: 1.5, duration: 0.5),
-                .moveBy(x: 0, y: -1.5, duration: 0.5)
-            ])))
+            addDollarGlint(to: root, icon: icon)
+            if !MotionEffectsPolicy.prefersReducedMotion {
+                icon.run(.repeatForever(.sequence([
+                    .moveBy(x: 0, y: 1.5, duration: 0.5),
+                    .moveBy(x: 0, y: -1.5, duration: 0.5)
+                ])))
+            }
         }
         return root
     }
 
+    private static func addDollarGlint(to root: SKNode, icon: SKSpriteNode) {
+        let reduced = MotionEffectsPolicy.prefersReducedMotion
+
+        // Crisp 4-point specular glint near the top-right corner of the compact bill stack.
+        let glint = SKShapeNode(path: sparkPath(radius: 3.4))
+        glint.name = "reward.dollarGlint"
+        glint.fillColor = .white
+        glint.strokeColor = PickupStyle.dollars.ring
+        glint.lineWidth = 0.6
+        glint.position = CGPoint(x: 5.5, y: 5.0)
+        glint.zPosition = 1.5
+        glint.alpha = reduced ? 0.72 : 0.0
+        icon.addChild(glint)
+
+        guard !reduced else { return }
+
+        // Crisp thin diagonal gleam sweep clipped visually within the compact 16x16 footprint.
+        let gleamPath = CGMutablePath()
+        gleamPath.move(to: CGPoint(x: -2.2, y: -4.2))
+        gleamPath.addLine(to: CGPoint(x: 2.2, y: 4.2))
+        let gleam = SKShapeNode(path: gleamPath)
+        gleam.name = "reward.dollarGleam"
+        gleam.strokeColor = UIColor(red: 1.0, green: 0.99, blue: 0.86, alpha: 0.92)
+        gleam.lineWidth = 1.6
+        gleam.lineCap = .round
+        gleam.position = CGPoint(x: -5.5, y: 0)
+        gleam.zPosition = 1.4
+        gleam.alpha = 0
+        icon.addChild(gleam)
+
+        let sweep = SKAction.sequence([
+            .wait(forDuration: 1.05),
+            .moveTo(x: -5.5, duration: 0),
+            .fadeAlpha(to: 0.88, duration: 0.06),
+            .group([
+                .moveTo(x: 5.5, duration: 0.24),
+                .sequence([.wait(forDuration: 0.14), .fadeOut(withDuration: 0.10)])
+            ]),
+            .wait(forDuration: 0.85)
+        ])
+        gleam.run(.repeatForever(sweep))
+
+        let twinkle = SKAction.sequence([
+            .wait(forDuration: 1.22),
+            .group([.scale(to: 1.18, duration: 0.14), .fadeAlpha(to: 0.98, duration: 0.14)]),
+            .group([.scale(to: 0.45, duration: 0.22), .fadeOut(withDuration: 0.22)]),
+            .wait(forDuration: 0.62)
+        ])
+        glint.setScale(0.5)
+        glint.run(.repeatForever(twinkle))
+    }
+
     private static func addAbilityBeacon(to root: SKNode) {
-        let beacon = SKShapeNode(circleOfRadius: 26)
-        beacon.strokeColor = PickupStyle.ability.ring
-        beacon.lineWidth = 2
-        beacon.alpha = 0.65
+        let reduced = MotionEffectsPolicy.prefersReducedMotion
+        let ringColor = PickupStyle.ability.ring
+
+        let beacon = SKShapeNode(circleOfRadius: 24)
+        beacon.name = "reward.abilityBeacon"
+        beacon.strokeColor = ringColor
+        beacon.fillColor = .clear
+        beacon.lineWidth = 2.0
+        beacon.alpha = 0.70
         beacon.zPosition = -0.6
         root.addChild(beacon)
 
-        let glint = SKShapeNode(path: sparkPath(radius: 7))
+        // Crisp rotating geometric diamond beacon around the icon plate.
+        let diamond = SKShapeNode(path: diamondPath(radius: 21.5))
+        diamond.name = "reward.abilityDiamond"
+        diamond.strokeColor = UIColor(red: 0.94, green: 0.80, blue: 1.0, alpha: 0.88)
+        diamond.fillColor = .clear
+        diamond.lineWidth = 1.5
+        diamond.zPosition = -0.3
+        root.addChild(diamond)
+
+        let glint = SKShapeNode(path: sparkPath(radius: 7.5))
+        glint.name = "reward.abilityGlint"
         glint.fillColor = .white
-        glint.strokeColor = PickupStyle.ability.ring
-        glint.lineWidth = 1
-        glint.position = CGPoint(x: 16, y: 16)
+        glint.strokeColor = ringColor
+        glint.lineWidth = 1.0
+        glint.position = CGPoint(x: 15, y: 15)
         glint.zPosition = 2
         root.addChild(glint)
 
-        guard !MotionEffectsPolicy.prefersReducedMotion else { return }
+        guard !reduced else { return }
+
+        // Subtle floating energy motes gently orbiting / rising around the ability pickup.
+        let moteSpecs: [(CGFloat, CGFloat, TimeInterval, CGFloat)] = [
+            (-16, -6, 1.15, 2.6),
+            (17, -9, 1.38, 2.2),
+            (-12, 14, 1.02, 2.0)
+        ]
+        for (idx, spec) in moteSpecs.enumerated() {
+            let mote = SKShapeNode(path: diamondPath(radius: spec.3))
+            mote.name = "reward.abilityMote"
+            mote.fillColor = idx == 0 ? .white : ringColor
+            mote.strokeColor = UIColor(white: 0.08, alpha: 0.55)
+            mote.lineWidth = 0.6
+            mote.position = CGPoint(x: spec.0, y: spec.1)
+            mote.zPosition = 1.8
+            mote.alpha = 0.85
+            root.addChild(mote)
+
+            let rise = SKAction.moveBy(x: idx == 1 ? -3 : 3, y: 9, duration: spec.2 * 0.5)
+            rise.timingMode = .easeInEaseOut
+            let fall = SKAction.moveBy(x: idx == 1 ? 3 : -3, y: -9, duration: spec.2 * 0.5)
+            fall.timingMode = .easeInEaseOut
+            let pulse = SKAction.sequence([
+                .fadeAlpha(to: 0.35, duration: spec.2 * 0.5),
+                .fadeAlpha(to: 0.95, duration: spec.2 * 0.5)
+            ])
+            mote.run(.repeatForever(.group([.sequence([rise, fall]), pulse])))
+        }
+
         beacon.run(.repeatForever(.sequence([
-            .group([.scale(to: 1.45, duration: 0.92), .fadeOut(withDuration: 0.92)]),
-            .scale(to: 1, duration: 0), .fadeAlpha(to: 0.65, duration: 0.2)
+            .group([.scale(to: 1.52, duration: 0.86), .fadeOut(withDuration: 0.86)]),
+            .scale(to: 0.94, duration: 0), .fadeAlpha(to: 0.72, duration: 0.16)
         ])))
+        diamond.run(.repeatForever(.rotate(byAngle: .pi * 2, duration: 3.4)))
         glint.run(.repeatForever(.sequence([
-            .scale(to: 0.55, duration: 0.55), .scale(to: 1.15, duration: 0.57)
+            .group([.scale(to: 0.55, duration: 0.48), .rotate(byAngle: .pi / 4, duration: 0.48)]),
+            .group([.scale(to: 1.20, duration: 0.50), .rotate(byAngle: .pi / 4, duration: 0.50)])
         ])))
+    }
+
+    private static func diamondPath(radius: CGFloat) -> CGPath {
+        let path = CGMutablePath()
+        path.move(to: CGPoint(x: 0, y: radius))
+        path.addLine(to: CGPoint(x: radius, y: 0))
+        path.addLine(to: CGPoint(x: 0, y: -radius))
+        path.addLine(to: CGPoint(x: -radius, y: 0))
+        path.closeSubpath()
+        return path
     }
 
     private static func sparkPath(radius: CGFloat) -> CGPath {
@@ -246,63 +357,159 @@ public enum RoofCollectibleVisualBuilder {
     /// A single local burst on contact, visible in both the run and its recording.
     static func playAbilityBurst(at point: CGPoint, in layer: SKNode) {
         let effect = SKNode()
+        effect.name = "reward.abilityBurst"
         effect.position = point
         layer.addChild(effect)
         let reduced = MotionEffectsPolicy.prefersReducedMotion
         let tint = PickupStyle.ability.ring
-        let core = SKShapeNode(path: sparkPath(radius: 20))
+
+        // Crisp white flash core star.
+        let core = SKShapeNode(path: sparkPath(radius: 22))
+        core.name = "reward.burstCore"
         core.fillColor = .white
         core.strokeColor = tint
-        core.lineWidth = 2.5
-        core.zPosition = 1
+        core.lineWidth = 2.4
+        core.zPosition = 2
         effect.addChild(core)
-        core.run(.sequence([.wait(forDuration: 0.10), .fadeOut(withDuration: 0.26)]))
 
-        if !reduced {
-            for index in 0..<8 {
-                let angle = CGFloat(index) * .pi / 4
-                let spark = SKShapeNode(path: sparkPath(radius: index.isMultiple(of: 2) ? 5 : 3))
-                spark.fillColor = index.isMultiple(of: 2) ? .white : tint
-                spark.strokeColor = .clear
-                spark.position = CGPoint(x: cos(angle) * 13, y: sin(angle) * 13)
-                effect.addChild(spark)
-                let move = SKAction.moveBy(x: cos(angle) * 44, y: sin(angle) * 36, duration: 0.42)
-                move.timingMode = .easeOut
-                spark.run(.group([move, .scale(to: 0.5, duration: 0.42), .fadeOut(withDuration: 0.42)]))
-            }
+        // Luminous shockwave ring.
+        let shockRing = SKShapeNode(circleOfRadius: reduced ? 24 : 12)
+        shockRing.name = "reward.burstRing"
+        shockRing.strokeColor = tint
+        shockRing.fillColor = .clear
+        shockRing.lineWidth = 3.0
+        shockRing.glowWidth = 1.5
+        shockRing.zPosition = 1
+        effect.addChild(shockRing)
+
+        if reduced {
+            core.run(.sequence([.wait(forDuration: 0.10), .fadeOut(withDuration: 0.22)]))
+            shockRing.run(.fadeOut(withDuration: 0.28))
+            effect.run(.sequence([.wait(forDuration: 0.34), .removeFromParent()]))
+            return
         }
-        effect.run(.sequence([.wait(forDuration: 0.5), .removeFromParent()]))
+
+        // Crisp inner white ring echoing the outer violet shockwave.
+        let innerRing = SKShapeNode(circleOfRadius: 9)
+        innerRing.strokeColor = .white
+        innerRing.fillColor = .clear
+        innerRing.lineWidth = 1.8
+        innerRing.zPosition = 1.5
+        effect.addChild(innerRing)
+
+        core.setScale(0.65)
+        let corePop = SKAction.scale(to: 1.25, duration: 0.10)
+        corePop.timingMode = .easeOut
+        core.run(.sequence([corePop, .group([.scale(to: 0.35, duration: 0.24), .fadeOut(withDuration: 0.24)])]))
+
+        let ringExpand = SKAction.scale(to: 3.4, duration: 0.34)
+        ringExpand.timingMode = .easeOut
+        shockRing.run(.group([ringExpand, .fadeOut(withDuration: 0.34)]))
+
+        let innerExpand = SKAction.scale(to: 2.9, duration: 0.24)
+        innerExpand.timingMode = .easeOut
+        innerRing.run(.group([innerExpand, .fadeOut(withDuration: 0.24)]))
+
+        // Sharp directional star streaks + alternating sparks shooting outward.
+        for index in 0..<8 {
+            let angle = CGFloat(index) * .pi / 4
+            let isMajor = index.isMultiple(of: 2)
+
+            let rayPath = CGMutablePath()
+            let rayLength: CGFloat = isMajor ? 16 : 11
+            rayPath.move(to: CGPoint(x: -rayLength * 0.4, y: 0))
+            rayPath.addLine(to: CGPoint(x: rayLength * 0.6, y: 0))
+            let streak = SKShapeNode(path: rayPath)
+            streak.strokeColor = isMajor ? .white : tint
+            streak.lineWidth = isMajor ? 2.4 : 1.6
+            streak.lineCap = .round
+            streak.zRotation = angle
+            streak.position = CGPoint(x: cos(angle) * 10, y: sin(angle) * 10)
+            streak.zPosition = 1.2
+            effect.addChild(streak)
+
+            let rayMove = SKAction.moveBy(x: cos(angle) * (isMajor ? 46 : 36), y: sin(angle) * (isMajor ? 40 : 32), duration: 0.32)
+            rayMove.timingMode = .easeOut
+            streak.run(.group([rayMove, .scaleX(to: 0.3, duration: 0.32), .fadeOut(withDuration: 0.32)]))
+
+            let spark = SKShapeNode(path: sparkPath(radius: isMajor ? 5.2 : 3.4))
+            spark.fillColor = isMajor ? .white : tint
+            spark.strokeColor = .clear
+            spark.position = CGPoint(x: cos(angle) * 14, y: sin(angle) * 14)
+            spark.zPosition = 1.4
+            effect.addChild(spark)
+
+            let move = SKAction.moveBy(x: cos(angle) * 48, y: sin(angle) * 40, duration: 0.40)
+            move.timingMode = .easeOut
+            spark.run(.group([move, .scale(to: 0.35, duration: 0.40), .fadeOut(withDuration: 0.40)]))
+        }
+        effect.run(.sequence([.wait(forDuration: 0.48), .removeFromParent()]))
     }
 
     /// Short marks at the feet read as a push off, not an aura around the runner.
     static func playAbilityTakeoff(at point: CGPoint, spring: Bool, in layer: SKNode) {
-        let tint = spring ? UIColor(red: 1, green: 0.76, blue: 0.35, alpha: 1) : PickupStyle.ability.ring
+        let tint = spring ? UIColor(red: 1, green: 0.78, blue: 0.32, alpha: 1) : PickupStyle.ability.ring
         let reduced = MotionEffectsPolicy.prefersReducedMotion
+
+        let effect = SKNode()
+        effect.name = "reward.abilityTakeoff"
+        effect.position = point
+        layer.addChild(effect)
+
         let path = CGMutablePath()
+        let accentPath = CGMutablePath()
         if spring {
+            // Crisp coiled spring zig-zag shock lines + horizontal launch pop bar.
             for direction: CGFloat in [-1, 1] {
-                path.move(to: CGPoint(x: 4 * direction, y: 1))
-                path.addLine(to: CGPoint(x: 11 * direction, y: 8))
-                path.addLine(to: CGPoint(x: 14 * direction, y: 5))
-                path.addLine(to: CGPoint(x: 20 * direction, y: 12))
+                path.move(to: CGPoint(x: 4 * direction, y: 0))
+                path.addLine(to: CGPoint(x: 11 * direction, y: 7))
+                path.addLine(to: CGPoint(x: 15 * direction, y: 4))
+                path.addLine(to: CGPoint(x: 22 * direction, y: 12))
             }
+            accentPath.move(to: CGPoint(x: -10, y: 2))
+            accentPath.addLine(to: CGPoint(x: 0, y: 9))
+            accentPath.addLine(to: CGPoint(x: 10, y: 2))
         } else {
-            for y: CGFloat in [2, -5] {
-                path.move(to: CGPoint(x: -6, y: y))
-                path.addLine(to: CGPoint(x: 0, y: y + 5))
-                path.addLine(to: CGPoint(x: 6, y: y))
+            // Snappy stacked upward air chevrons + twin wind-flick accents.
+            for y: CGFloat in [3, -4] {
+                path.move(to: CGPoint(x: -8, y: y))
+                path.addLine(to: CGPoint(x: 0, y: y + 6))
+                path.addLine(to: CGPoint(x: 8, y: y))
             }
+            accentPath.move(to: CGPoint(x: -13, y: -1))
+            accentPath.addLine(to: CGPoint(x: -10, y: 4))
+            accentPath.move(to: CGPoint(x: 13, y: -1))
+            accentPath.addLine(to: CGPoint(x: 10, y: 4))
         }
+
         let streak = SKShapeNode(path: path)
-        streak.position = point
         streak.strokeColor = tint
-        streak.lineWidth = 2.5
+        streak.lineWidth = 2.6
         streak.lineCap = .round
         streak.lineJoin = .round
-        layer.addChild(streak)
-        let fade = SKAction.fadeOut(withDuration: 0.25)
-        let leave: SKAction = reduced || spring ? fade : .group([fade, .moveBy(x: -10, y: -9, duration: 0.25)])
-        streak.run(.sequence([leave, .removeFromParent()]))
+        effect.addChild(streak)
+
+        let accent = SKShapeNode(path: accentPath)
+        accent.strokeColor = .white
+        accent.lineWidth = 1.6
+        accent.lineCap = .round
+        accent.lineJoin = .round
+        accent.zPosition = 0.5
+        effect.addChild(accent)
+
+        if reduced {
+            effect.run(.sequence([.fadeOut(withDuration: 0.24), .removeFromParent()]))
+            return
+        }
+
+        effect.setScale(0.72)
+        let pop = SKAction.scale(to: 1.18, duration: 0.09)
+        pop.timingMode = .easeOut
+        let drift: SKAction = spring
+            ? .moveBy(x: 0, y: 6, duration: 0.20)
+            : .moveBy(x: -10, y: -8, duration: 0.20)
+        let fade = SKAction.fadeOut(withDuration: 0.20)
+        effect.run(.sequence([pop, .group([drift, fade]), .removeFromParent()]))
     }
 
     /// The trail belongs to the moving dollar, not to the runner.
@@ -313,22 +520,47 @@ public enum RoofCollectibleVisualBuilder {
         if let existing = node.childNode(withName: name) {
             trail = existing
         } else {
-            let path = CGMutablePath()
-            path.move(to: CGPoint(x: -17, y: 4))
-            path.addLine(to: CGPoint(x: -40, y: 4))
-            path.move(to: CGPoint(x: -15, y: -4))
-            path.addLine(to: CGPoint(x: -30, y: -4))
-            let streaks = SKShapeNode(path: path)
-            streaks.name = name
-            streaks.strokeColor = PickupStyle.dollars.ring
-            streaks.lineWidth = 2.5
-            streaks.lineCap = .round
-            streaks.zPosition = -0.7
-            node.addChild(streaks)
-            trail = streaks
+            let container = SKNode()
+            container.name = name
+            container.zPosition = -0.7
+
+            // Sleek tapered golden energy wedge trailing behind the pulled dollar.
+            let wedgePath = CGMutablePath()
+            wedgePath.move(to: CGPoint(x: -8, y: 4.5))
+            wedgePath.addLine(to: CGPoint(x: -44, y: 0))
+            wedgePath.addLine(to: CGPoint(x: -8, y: -4.5))
+            wedgePath.closeSubpath()
+            let wedge = SKShapeNode(path: wedgePath)
+            wedge.fillColor = PickupStyle.dollars.ring.withAlphaComponent(0.42)
+            wedge.strokeColor = .clear
+            container.addChild(wedge)
+
+            // Crisp bright white-gold inner core streak + fine flanking speed wisps.
+            let corePath = CGMutablePath()
+            corePath.move(to: CGPoint(x: -9, y: 0))
+            corePath.addLine(to: CGPoint(x: -38, y: 0))
+            let core = SKShapeNode(path: corePath)
+            core.strokeColor = UIColor(red: 1.0, green: 0.97, blue: 0.76, alpha: 0.96)
+            core.lineWidth = 2.0
+            core.lineCap = .round
+            container.addChild(core)
+
+            let wispsPath = CGMutablePath()
+            wispsPath.move(to: CGPoint(x: -14, y: 4.5))
+            wispsPath.addLine(to: CGPoint(x: -32, y: 2.2))
+            wispsPath.move(to: CGPoint(x: -13, y: -4.5))
+            wispsPath.addLine(to: CGPoint(x: -28, y: -2.2))
+            let wisps = SKShapeNode(path: wispsPath)
+            wisps.strokeColor = PickupStyle.dollars.ring
+            wisps.lineWidth = 1.4
+            wisps.lineCap = .round
+            container.addChild(wisps)
+
+            node.addChild(container)
+            trail = container
         }
         trail.zRotation = atan2(dy, dx)
-        trail.alpha = 0.85
+        trail.alpha = 0.92
         trail.run(.sequence([.fadeOut(withDuration: 0.18), .removeFromParent()]), withKey: name)
     }
 

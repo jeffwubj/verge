@@ -8,8 +8,12 @@ public struct GameContainerView: View {
     @Environment(\.scenePhase) private var scenePhase
     @State private var holder: SceneHolder?
     @State private var launchTheme = GameTheme.loadSaved()
+    /// Owned by the app; read here so the menu redraws when the pack is bought or refunded.
+    private let cityPack: CityPackStore
 
-    public init() {}
+    public init(cityPack: CityPackStore = .shared) {
+        self.cityPack = cityPack
+    }
 
     public var body: some View {
         ZStack {
@@ -31,7 +35,8 @@ public struct GameContainerView: View {
                         onSelectTheme: { holder.scene.applyTheme($0) },
                         onSelectCity: { holder.scene.applyCity($0) },
                         onSelectTrack: { holder.scene.selectTrack($0) },
-                        onToggleMute: { holder.scene.toggleMute() }
+                        onToggleMute: { holder.scene.toggleMute() },
+                        cityPack: cityPack
                     )
                     .transition(.opacity)
 
@@ -71,6 +76,16 @@ public struct GameContainerView: View {
             if newPhase == .background || newPhase == .inactive {
                 holder?.scene.pauseIfPlaying()
             }
+            if newPhase == .active {
+                // Catches a refund or an approved Ask to Buy that arrived while away.
+                Task { await cityPack.refreshEntitlements() }
+            }
+        }
+        .onChange(of: cityPack.ownsCityPack) { _, owns in
+            // A refund while a paid city is selected sends the player back to New York.
+            if !owns, let holder, !holder.hud.selectedCity.isPlayable(ownsCityPack: false) {
+                holder.scene.applyCity(.newYork)
+            }
         }
     }
 
@@ -90,6 +105,8 @@ public struct GameContainerView: View {
         // Before the scene exists: creating it can start a run (--autostart), and a cleanup
         // queued after that would delete the new recording.
         HighlightDirector.cleanUpAtLaunch()
+        // The saved city may be paid, so ownership must be known before the scene reads it.
+        await cityPack.refreshEntitlements()
         let hud = HUDState()
         launchTheme = hud.selectedTheme
         let scene = GameScene(hud: hud)

@@ -946,6 +946,91 @@ public enum L10n {
         }
     }
 
+    // MARK: - City Pack
+
+    public static var cityLocked: String {
+        pick(zh: "未解锁", ja: "ロック中", ko: "잠김", en: "Locked", fr: "Verrouillée", es: "Bloqueada")
+    }
+
+    public static var cityPackTitle: String {
+        pick(zh: "解锁全部 8 座城市", ja: "残り8都市をアンロック", ko: "나머지 8개 도시 잠금 해제", en: "Unlock all 8 cities", fr: "Débloquer les 8 villes", es: "Desbloquear las 8 ciudades")
+    }
+
+    public static var cityPackBody: String {
+        pick(
+            zh: "一次购买，永久解锁。纽约免费。",
+            ja: "一度の購入でずっと使えます。ニューヨークは無料です。",
+            ko: "한 번 구매로 영구 이용. 뉴욕은 무료입니다.",
+            en: "One purchase, yours forever. New York stays free.",
+            fr: "Un seul achat, à vous pour toujours. New York reste gratuite.",
+            es: "Una sola compra, para siempre. Nueva York sigue siendo gratis."
+        )
+    }
+
+    public static func cityPackBuy(price: String) -> String {
+        pick(zh: "购买 · \(price)", ja: "購入 · \(price)", ko: "구매 · \(price)", en: "Buy · \(price)", fr: "Acheter · \(price)", es: "Comprar · \(price)")
+    }
+
+    public static var cityPackLoading: String {
+        pick(zh: "正在加载价格…", ja: "価格を読み込み中…", ko: "가격 불러오는 중…", en: "Loading price…", fr: "Chargement du prix…", es: "Cargando precio…")
+    }
+
+    public static var cityPackRetry: String {
+        pick(zh: "重新加载价格", ja: "価格を再読み込み", ko: "가격 다시 불러오기", en: "Reload price", fr: "Recharger le prix", es: "Volver a cargar el precio")
+    }
+
+    public static var cityPackRestore: String {
+        pick(zh: "恢复购买", ja: "購入を復元", ko: "구매 복원", en: "Restore Purchase", fr: "Restaurer l'achat", es: "Restaurar compra")
+    }
+
+    public static var cityPackClose: String {
+        pick(zh: "关闭", ja: "閉じる", ko: "닫기", en: "Close", fr: "Fermer", es: "Cerrar")
+    }
+
+    public static var cityPackPending: String {
+        pick(
+            zh: "等待家长批准，批准后自动解锁。",
+            ja: "保護者の承認待ちです。承認されると自動でアンロックされます。",
+            ko: "보호자 승인을 기다리는 중입니다. 승인되면 자동으로 잠금 해제됩니다.",
+            en: "Waiting for approval. The cities unlock once it is approved.",
+            fr: "En attente d'approbation. Les villes se débloquent dès qu'elle est accordée.",
+            es: "Esperando aprobación. Las ciudades se desbloquean cuando se apruebe."
+        )
+    }
+
+    public static var cityPackUnverified: String {
+        pick(
+            zh: "无法验证这次购买，城市没有解锁。",
+            ja: "購入を確認できなかったため、都市はアンロックされていません。",
+            ko: "구매를 확인할 수 없어 도시가 잠금 해제되지 않았습니다.",
+            en: "This purchase could not be verified, so the cities stay locked.",
+            fr: "Cet achat n'a pas pu être vérifié, les villes restent verrouillées.",
+            es: "No se pudo verificar la compra, así que las ciudades siguen bloqueadas."
+        )
+    }
+
+    public static var cityPackUnavailable: String {
+        pick(
+            zh: "暂时无法购买，请稍后再试。",
+            ja: "現在購入できません。しばらくしてからもう一度お試しください。",
+            ko: "지금은 구매할 수 없습니다. 잠시 후 다시 시도해 주세요.",
+            en: "Purchases are unavailable right now. Try again later.",
+            fr: "Achat indisponible pour le moment. Réessayez plus tard.",
+            es: "La compra no está disponible ahora. Inténtalo más tarde."
+        )
+    }
+
+    public static var cityPackNothingToRestore: String {
+        pick(
+            zh: "没有找到可恢复的购买。",
+            ja: "復元できる購入が見つかりませんでした。",
+            ko: "복원할 구매 내역이 없습니다.",
+            en: "No purchase was found to restore.",
+            fr: "Aucun achat à restaurer.",
+            es: "No se encontró ninguna compra que restaurar."
+        )
+    }
+
     public static func cityTagline(for city: GameCity) -> String {
         switch city {
         case .newYork: return pick(zh: "高空广告牌", ja: "高層ビルの看板", ko: "고층 빌보드", en: "High billboards", fr: "Hauts panneaux", es: "Altas vallas")

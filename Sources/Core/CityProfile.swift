@@ -110,27 +110,33 @@ public enum GameCity: String, CaseIterable, Identifiable, Sendable {
         }
     }
 
-    /// Future IAP identifier metadata (not enforced yet during TestFlight preview).
-    public var iapProductID: String? {
-        switch self {
-        case .newYork, .tokyo, .beijing, .bangkok:
-            return nil
-        case .losAngeles, .sanFrancisco, .london, .barcelona, .shanghai:
-            return "net.hyperpurity.offtheclock.city.\(rawValue)"
-        }
+    /// The first city in the menu is free. Every other city needs the city pack.
+    public var isFreeCity: Bool { self == .newYork }
+
+    /// Cities sold together in the one city pack, in menu order.
+    public static var paidCities: [GameCity] { allCases.filter { !$0.isFreeCity } }
+
+    /// Only the free city and a purchased pack open a city. Level never gates a city:
+    /// a bought city must be playable the moment the purchase lands.
+    public func isPlayable(ownsCityPack: Bool) -> Bool {
+        isFreeCity || ownsCityPack
     }
 
-    /// All 9 cities are unlocked for TestFlight preview.
-    public var isUnlockedForPlay: Bool { true }
+    /// The city to fall back to when `city` cannot be played right now.
+    public static func playableCity(_ city: GameCity, ownsCityPack: Bool) -> GameCity {
+        city.isPlayable(ownsCityPack: ownsCityPack) ? city : .newYork
+    }
 
     public var assetSubdirectory: String { "city/\(rawValue.lowercased())" }
 
-    public static func loadSaved(defaults: UserDefaults = .standard) -> GameCity {
+    /// The saved city, or New York when nothing is saved, the value is unknown, or the saved
+    /// city is paid and the pack is not owned (refunded, or saved by an older build).
+    public static func loadSaved(defaults: UserDefaults = .standard, ownsCityPack: Bool = CityAccess.ownsCityPack) -> GameCity {
         guard let raw = defaults.string(forKey: storageKey),
               let city = GameCity(rawValue: raw) else {
             return .newYork
         }
-        return city
+        return playableCity(city, ownsCityPack: ownsCityPack)
     }
 
     public func save(defaults: UserDefaults = .standard) {

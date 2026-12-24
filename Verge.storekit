@@ -1,0 +1,66 @@
+{
+  "identifier" : "7C1D9A42",
+  "nonRenewingSubscriptions" : [
+
+  ],
+  "products" : [
+    {
+      "displayPrice" : "2.99",
+      "familyShareable" : false,
+      "internalID" : "5B3E8F10",
+      "localizations" : [
+        {
+          "description" : "Unlock Los Angeles, San Francisco, Tokyo, London, Barcelona, Beijing, Shanghai, and Bangkok. New York stays free.",
+          "displayName" : "City Pack",
+          "locale" : "en_US"
+        },
+        {
+          "description" : "解锁洛杉矶、旧金山、东京、伦敦、巴塞罗那、北京、上海和曼谷。纽约免费。",
+          "displayName" : "城市包",
+          "locale" : "zh_CN"
+        },
+        {
+          "description" : "ロサンゼルス、サンフランシスコ、東京、ロンドン、バルセロナ、北京、上海、バンコクをアンロック。ニューヨークは無料です。",
+          "displayName" : "都市パック",
+          "locale" : "ja"
+        },
+        {
+          "description" : "로스앤젤레스, 샌프란시스코, 도쿄, 런던, 바르셀로나, 베이징, 상하이, 방콕을 잠금 해제합니다. 뉴욕은 무료입니다.",
+          "displayName" : "도시 팩",
+          "locale" : "ko"
+        },
+        {
+          "description" : "Débloquez Los Angeles, San Francisco, Tokyo, Londres, Barcelone, Pékin, Shanghai et Bangkok. New York reste gratuite.",
+          "displayName" : "Pack de villes",
+          "locale" : "fr_FR"
+        },
+        {
+          "description" : "Desbloquea Los Ángeles, San Francisco, Tokio, Londres, Barcelona, Pekín, Shanghái y Bangkok. Nueva York sigue siendo gratis.",
+          "displayName" : "Pack de ciudades",
+          "locale" : "es_ES"
+        }
+      ],
+      "productID" : "net.hyperpurity.offtheclock.cities.pack",
+      "referenceName" : "City Pack",
+      "type" : "NonConsumable"
+    }
+  ],
+  "settings" : {
+    "_applicationInternalID" : "0",
+    "_developerTeamID" : "VXR6S6V9Q8",
+    "_failTransactionsEnabled" : false,
+    "_lastSynchronizedDate" : 0,
+    "_locale" : "en_US",
+    "_storefront" : "USA",
+    "_storeKitErrors" : [
+
+    ]
+  },
+  "subscriptionGroups" : [
+
+  ],
+  "version" : {
+    "major" : 3,
+    "minor" : 0
+  }
+}

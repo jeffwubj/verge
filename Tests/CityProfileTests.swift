@@ -34,7 +34,7 @@ final class CityProfileTests: XCTestCase {
 
         var shortCodes = Set<String>()
         for city in GameCity.allCases {
-            XCTAssertTrue(city.isUnlockedForPlay, "\(city) should be unlocked for preview")
+            XCTAssertTrue(city.isPlayable(ownsCityPack: true), "\(city) should be playable with the pack")
             XCTAssertTrue(GameTheme.allCases.contains(city.recommendedTheme))
             XCTAssertEqual(city.assetSubdirectory, "city/\(city.rawValue.lowercased())")
             XCTAssertEqual(city.id, city.rawValue)
@@ -45,7 +45,6 @@ final class CityProfileTests: XCTestCase {
     }
 
     func testCityMetadataAndRecommendedThemes() {
-        let expectedFreeSamples: Set<GameCity> = [.newYork, .tokyo, .beijing, .bangkok]
         let expectedLevels: [GameCity: Int] = [
             .newYork: 1, .tokyo: 1, .beijing: 1, .bangkok: 1,
             .london: 2, .shanghai: 2,
@@ -74,11 +73,6 @@ final class CityProfileTests: XCTestCase {
             XCTAssertEqual(city.requiredLevel, expectedLevels[city], "\(city)")
             XCTAssertEqual(city.recommendedTheme, expectedThemes[city], "\(city)")
             XCTAssertEqual(city.profile.shortCode, expectedCodes[city], "\(city)")
-            if expectedFreeSamples.contains(city) {
-                XCTAssertNil(city.iapProductID, "\(city) should be free sample")
-            } else {
-                XCTAssertEqual(city.iapProductID, "net.hyperpurity.offtheclock.city.\(city.rawValue)")
-            }
         }
 
         let tokyo = GameCity.tokyo.profile
@@ -100,8 +94,28 @@ final class CityProfileTests: XCTestCase {
 
         for city in GameCity.allCases {
             city.save(defaults: testDefaults)
-            XCTAssertEqual(GameCity.loadSaved(defaults: testDefaults), city)
+            // Owning the pack, every saved city comes back as saved.
+            XCTAssertEqual(GameCity.loadSaved(defaults: testDefaults, ownsCityPack: true), city)
+            // Without it, a paid city saved by an earlier build falls back to New York.
+            XCTAssertEqual(GameCity.loadSaved(defaults: testDefaults, ownsCityPack: false), city.isFreeCity ? city : .newYork)
         }
+    }
+
+    func testOnlyNewYorkIsFreeAndThePackOpensEveryCity() {
+        XCTAssertEqual(GameCity.allCases.filter(\.isFreeCity), [.newYork])
+        XCTAssertEqual(GameCity.paidCities.count, 8)
+        XCTAssertFalse(GameCity.paidCities.contains(.newYork))
+        for city in GameCity.allCases {
+            XCTAssertEqual(city.isPlayable(ownsCityPack: false), city == .newYork, "\(city)")
+            XCTAssertTrue(city.isPlayable(ownsCityPack: true), "\(city)")
+        }
+        XCTAssertEqual(CityPack.productID, "net.hyperpurity.offtheclock.cities.pack")
+    }
+
+    func testUnplayableCityFallsBackToNewYork() {
+        XCTAssertEqual(GameCity.playableCity(.tokyo, ownsCityPack: false), .newYork)
+        XCTAssertEqual(GameCity.playableCity(.tokyo, ownsCityPack: true), .tokyo)
+        XCTAssertEqual(GameCity.playableCity(.newYork, ownsCityPack: false), .newYork)
     }
 
     @MainActor

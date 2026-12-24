@@ -111,6 +111,9 @@ schemes:
         VergeTests: [test]
     run:
       config: Debug
+      # Local StoreKit testing for the city pack. The file is not part of any target, so it
+      # never ships in the app.
+      storeKitConfiguration: Verge.storekit
     test:
       config: Debug
       targets:

@@ -9,8 +9,16 @@ public struct MenuOverlayView: View {
     public let onSelectCity: (GameCity) -> Void
     public let onSelectTrack: (MusicTrack) -> Void
     public let onToggleMute: () -> Void
+    /// Nil in previews and tests that do not exercise purchases; locked cities then stay locked.
+    public let cityPack: CityPackStore?
 
     @State private var showDrawer = false
+    #if DEBUG
+    // `--show-city-pack` opens the paywall at launch so it can be screenshotted.
+    @State private var showCityPack = ProcessInfo.processInfo.arguments.contains("--show-city-pack")
+    #else
+    @State private var showCityPack = false
+    #endif
     @State private var topBarWidth: CGFloat = 780
 
     public init(
@@ -19,7 +27,8 @@ public struct MenuOverlayView: View {
         onSelectTheme: @escaping (GameTheme) -> Void,
         onSelectCity: @escaping (GameCity) -> Void = { _ in },
         onSelectTrack: @escaping (MusicTrack) -> Void,
-        onToggleMute: @escaping () -> Void
+        onToggleMute: @escaping () -> Void,
+        cityPack: CityPackStore? = nil
     ) {
         self.hud = hud
         self.onStart = onStart
@@ -27,6 +36,7 @@ public struct MenuOverlayView: View {
         self.onSelectCity = onSelectCity
         self.onSelectTrack = onSelectTrack
         self.onToggleMute = onToggleMute
+        self.cityPack = cityPack
     }
 
     private var palette: ThemePalette {
@@ -67,7 +77,18 @@ public struct MenuOverlayView: View {
                 drawerOverlay
                     .transition(.opacity.combined(with: .scale(scale: 0.96)))
             }
+
+            if showCityPack, let cityPack {
+                CityPackPaywallView(
+                    store: cityPack,
+                    palette: palette,
+                    onUnlocked: { showCityPack = false },
+                    onClose: { showCityPack = false }
+                )
+                .transition(.opacity.combined(with: .scale(scale: 0.96)))
+            }
         }
+        .animation(.spring(response: 0.28, dampingFraction: 0.82), value: showCityPack)
         .animation(.spring(response: 0.28, dampingFraction: 0.82), value: showDrawer)
     }
 
@@ -404,12 +425,15 @@ public struct MenuOverlayView: View {
         HStack(spacing: 6) {
             ForEach(GameCity.allCases) { city in
                 let isSelected = hud.selectedCity == city
-                let unlocked = city.isUnlockedForPlay
+                let unlocked = city.isPlayable(ownsCityPack: cityPack?.ownsCityPack ?? false)
                 let accent = Color(hex: city.profile.skyAccentHex)
                 let hasArt = city.hasCustomArtPack
                 Button {
-                    if city != .beijing {
-                        guard unlocked else { return }
+                    guard unlocked else {
+                        // A locked city opens the pack instead of doing nothing.
+                        selectionHaptic()
+                        showCityPack = true
+                        return
                     }
                     selectionHaptic()
                     withAnimation(.spring(response: 0.28, dampingFraction: 0.78)) {
@@ -425,9 +449,13 @@ public struct MenuOverlayView: View {
                         Text(L10n.cityLabel(for: city))
                             .lineLimit(1)
                             .font(.system(size: 12, weight: isSelected ? .bold : .semibold, design: .rounded))
-                            .foregroundStyle(isSelected ? .white : .white.opacity(hasArt ? 0.84 : 0.72))
+                            .foregroundStyle(isSelected ? .white : .white.opacity(unlocked ? (hasArt ? 0.84 : 0.72) : 0.45))
 
-                        if isSelected && !hasArt {
+                        if !unlocked {
+                            Image(systemName: "lock.fill")
+                                .font(.system(size: 8.5, weight: .bold))
+                                .foregroundStyle(.white.opacity(0.6))
+                        } else if isSelected && !hasArt {
                             Image(systemName: "sparkles")
                                 .font(.system(size: 8.5, weight: .bold))
                                 .foregroundStyle(accent.opacity(0.9))
@@ -455,6 +483,7 @@ public struct MenuOverlayView: View {
                     .contentShape(Capsule())
                 }
                 .buttonStyle(MenuSpringButtonStyle())
+                .accessibilityLabel(unlocked ? L10n.cityLabel(for: city) : "\(L10n.cityLabel(for: city)), \(L10n.cityLocked)")
                 .id(city)
             }
         }

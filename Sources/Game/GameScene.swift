@@ -594,6 +594,8 @@ public final class GameScene: SKScene {
     }
 
     public func applyCity(_ city: GameCity, recommendTheme: Bool = true) {
+        // The menu opens the paywall for locked cities; this guard also covers launch flags.
+        guard city.isPlayable(ownsCityPack: CityAccess.ownsCityPack) else { return }
         if hud.selectedCity != city {
             hud.selectedCity = city
         }

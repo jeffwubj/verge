@@ -45,6 +45,8 @@ protocol GameCenterService: AnyObject {
     /// Opens one leaderboard. `present` is only used on iOS 17, where the game still
     /// has to show the leaderboard view controller itself.
     func showLeaderboard(id: String, present: @escaping @MainActor (UIViewController) -> Void)
+    /// True while Game Center is showing the leaderboard the last `showLeaderboard` call asked for.
+    var isShowingLeaderboard: Bool { get }
 }
 
 /// Live GameKit implementation. Failures are reported to the caller, never thrown into the game.
@@ -78,6 +80,13 @@ final class LiveGameCenterService: GameCenterService {
             player: GKLocalPlayer.local,
             leaderboardIDs: [leaderboardID]
         )
+    }
+
+    var isShowingLeaderboard: Bool {
+        if #available(iOS 18.0, *) {
+            return GKAccessPoint.shared.isPresentingGameCenter
+        }
+        return GameCenterManager.topViewController() is GKGameCenterViewController
     }
 
     func showLeaderboard(id: String, present: @escaping @MainActor (UIViewController) -> Void) {
@@ -139,16 +148,23 @@ final class GameCenterManager {
 
     /// Shows a Game Center screen (sign-in or leaderboard) to the player.
     typealias Presenter = @MainActor (UIViewController) -> Void
+    /// Shows a short explanation when a leaderboard tap cannot open Game Center.
+    typealias NoticePresenter = @MainActor (_ title: String, _ message: String) -> Void
 
     private(set) var isAuthenticated = false
 
     @ObservationIgnored private let service: GameCenterService
     @ObservationIgnored private var present: Presenter = GameCenterManager.presentOnTopViewController
+    @ObservationIgnored private let presentNotice: NoticePresenter
     /// False while a run is in progress (playing or paused).
     @ObservationIgnored private var canPresentSignIn = true
     /// Sign-in screen GameKit asked for during a run, shown once the run ends.
     @ObservationIgnored private var deferredSignIn: UIViewController?
     @ObservationIgnored private var isAuthenticating = false
+    /// True after the player taps the leaderboard while signed out, until that tap is explained.
+    @ObservationIgnored private var explainsFailedSignIn = false
+    /// True once this tap has already put a sign-in screen or an explanation on screen.
+    @ObservationIgnored private var signInTapHandled = false
     /// Keeps the leaderboard screen's delegate alive; the view controller holds it weakly.
     @ObservationIgnored private let leaderboardDelegate = LeaderboardDismissDelegate()
     #if DEBUG
@@ -157,8 +173,9 @@ final class GameCenterManager {
 
     /// `nil` uses live GameKit. A default argument cannot build the main-actor service, so the
     /// fallback lives in the body.
-    init(service: GameCenterService? = nil) {
+    init(service: GameCenterService? = nil, presentNotice: NoticePresenter? = nil) {
         self.service = service ?? LiveGameCenterService()
+        self.presentNotice = presentNotice ?? GameCenterManager.presentNoticeOnTopViewController
     }
 
     // MARK: - Authentication
@@ -183,6 +200,8 @@ final class GameCenterManager {
         if let viewController {
             if canPresentSignIn {
                 present(viewController)
+                signInTapHandled = true
+                explainsFailedSignIn = false
             } else {
                 deferredSignIn = viewController
             }
@@ -193,6 +212,14 @@ final class GameCenterManager {
         }
         #endif
         refreshAuthentication()
+        // A signed-out tap used to end here with no screen and no message. GameKit calls back
+        // with no view controller when it will not show sign-in, including after the player has
+        // already dismissed it. Tell the player instead of leaving the tap silent.
+        if explainsFailedSignIn, viewController == nil, !isAuthenticated {
+            explainsFailedSignIn = false
+            signInTapHandled = true
+            presentNotice(L10n.leaderboardSignInTitle, L10n.leaderboardSignInMessage)
+        }
     }
 
     private func refreshAuthentication() {
@@ -238,12 +265,16 @@ final class GameCenterManager {
 
     // MARK: - Leaderboard UI
 
-    /// Opens the leaderboard for `mode`. When signed out, asks Game Center to sign in instead;
-    /// if that is not possible nothing happens.
+    /// Opens the leaderboard for `mode`. When signed out, asks Game Center to sign in instead.
+    /// If Game Center shows neither the sign-in screen nor the leaderboard, the player gets a
+    /// short explanation rather than a tap that appears to do nothing.
     func showLeaderboard(for mode: RunMode) {
         refreshAuthentication()
         guard isAuthenticated else {
+            explainsFailedSignIn = true
+            signInTapHandled = false
             requestSignIn()
+            explainSignInIfStillMissing()
             return
         }
         service.showLeaderboard(id: GameCenterLeaderboard.board(for: mode).rawValue) { [leaderboardDelegate] controller in
@@ -252,18 +283,52 @@ final class GameCenterManager {
             }
             self.present(controller)
         }
+        explainIfLeaderboardDidNotOpen()
     }
 
     /// Re-runs authentication so GameKit can offer the sign-in screen to a signed-out player.
     private func requestSignIn() {
-        guard canPresentSignIn else { return }
+        guard canPresentSignIn else {
+            explainsFailedSignIn = false
+            signInTapHandled = true
+            presentNotice(L10n.leaderboardSignInTitle, L10n.leaderboardSignInMessage)
+            return
+        }
         if let pending = deferredSignIn {
             deferredSignIn = nil
             present(pending)
+            signInTapHandled = true
+            explainsFailedSignIn = false
             return
         }
         isAuthenticating = false
         authenticate()
+    }
+
+    /// GameKit does not always call the authentication handler again. If the tap is still
+    /// unanswered, explain that Game Center is signed out.
+    private func explainSignInIfStillMissing() {
+        Task { @MainActor in
+            try? await Task.sleep(nanoseconds: 1_500_000_000)
+            refreshAuthentication()
+            guard explainsFailedSignIn, !signInTapHandled, !isAuthenticated else { return }
+            explainsFailedSignIn = false
+            signInTapHandled = true
+            presentNotice(L10n.leaderboardSignInTitle, L10n.leaderboardSignInMessage)
+        }
+    }
+
+    /// The access-point dashboard can fail without an error. If it never appears, say so.
+    private func explainIfLeaderboardDidNotOpen() {
+        let service = self.service
+        Task { @MainActor in
+            for _ in 0..<8 {
+                try? await Task.sleep(nanoseconds: 250_000_000)
+                if service.isShowingLeaderboard { return }
+            }
+            guard !service.isShowingLeaderboard else { return }
+            presentNotice(L10n.leaderboardUnavailableTitle, L10n.leaderboardUnavailableMessage)
+        }
     }
 
     // MARK: - Presentation host
@@ -271,8 +336,26 @@ final class GameCenterManager {
     /// Default presenter: modally on the front-most view controller of the active window scene.
     /// Does nothing when there is no window yet rather than crashing.
     static func presentOnTopViewController(_ viewController: UIViewController) {
-        guard let host = topViewController(), host.presentedViewController == nil else { return }
+        guard let host = presentationHost() else { return }
         host.present(viewController, animated: true)
+    }
+
+    /// Default explanation when a leaderboard tap cannot open Game Center.
+    static func presentNoticeOnTopViewController(title: String, message: String) {
+        guard let host = presentationHost() else { return }
+        let alert = UIAlertController(title: title, message: message, preferredStyle: .alert)
+        alert.addAction(UIAlertAction(title: L10n.cityPackClose, style: .cancel))
+        host.present(alert, animated: true)
+    }
+
+    /// The controller that can present, including when the current top controller is dismissing.
+    private static func presentationHost() -> UIViewController? {
+        guard var host = topViewController() else { return nil }
+        while host.presentedViewController != nil || host.isBeingDismissed {
+            guard let parent = host.presentingViewController else { break }
+            host = parent
+        }
+        return host
     }
 
     /// The front-most view controller of the active window scene, if any.

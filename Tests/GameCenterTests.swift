@@ -174,11 +174,54 @@ final class GameCenterTests: XCTestCase {
 
     func testLeaderboardButtonSignedOutDoesNotOpenABoard() {
         let service = FakeGameCenterService()
-        let manager = GameCenterManager(service: service)
+        let manager = GameCenterManager(service: service) { _, _ in }
         manager.authenticate { _ in }
 
         manager.showLeaderboard(for: .endless)
         XCTAssertTrue(service.shownLeaderboardIDs.isEmpty)
+    }
+
+    func testLeaderboardButtonExplainsWhenGameCenterOffersNoSignIn() {
+        let service = FakeGameCenterService()
+        var notices: [String] = []
+        let manager = GameCenterManager(service: service) { title, _ in notices.append(title) }
+        manager.authenticate { _ in }
+
+        manager.showLeaderboard(for: .endless)
+        service.fire(viewController: nil, error: URLError(.userAuthenticationRequired))
+
+        XCTAssertEqual(notices, [L10n.leaderboardSignInTitle])
+        XCTAssertTrue(service.shownLeaderboardIDs.isEmpty)
+    }
+
+    func testLeaderboardButtonDoesNotExplainWhenSignInScreenAppears() {
+        let service = FakeGameCenterService()
+        var notices: [String] = []
+        var presented: [UIViewController] = []
+        let manager = GameCenterManager(service: service) { title, _ in notices.append(title) }
+        manager.authenticate { presented.append($0) }
+
+        manager.showLeaderboard(for: .endless)
+        let signIn = UIViewController()
+        service.fire(viewController: signIn, error: nil)
+
+        XCTAssertTrue(presented.first === signIn)
+        XCTAssertTrue(notices.isEmpty)
+    }
+
+    func testLeaderboardButtonExplainsWhenTheDashboardNeverAppears() async {
+        let service = FakeGameCenterService()
+        service.authenticated = true
+        service.showsLeaderboard = false
+        var notices: [String] = []
+        let manager = GameCenterManager(service: service) { title, _ in notices.append(title) }
+        manager.authenticate { _ in }
+
+        manager.showLeaderboard(for: .endless)
+        await service.waitForNotice()
+
+        XCTAssertEqual(service.shownLeaderboardIDs, [GameCenterLeaderboard.endlessDistance.rawValue])
+        XCTAssertEqual(notices, [L10n.leaderboardUnavailableTitle])
     }
 
     func testLeaderboardStringsAreLocalizedInAllSixLanguages() {
@@ -188,6 +231,10 @@ final class GameCenterTests: XCTestCase {
         for language in AppLanguage.allCases where language != .system {
             L10n.preferredLanguage = language
             XCTAssertFalse(L10n.leaderboardAction.isEmpty, "\(language)")
+            XCTAssertFalse(L10n.leaderboardSignInTitle.isEmpty, "\(language)")
+            XCTAssertFalse(L10n.leaderboardSignInMessage.isEmpty, "\(language)")
+            XCTAssertFalse(L10n.leaderboardUnavailableTitle.isEmpty, "\(language)")
+            XCTAssertFalse(L10n.leaderboardUnavailableMessage.isEmpty, "\(language)")
             seen.insert(L10n.leaderboardAction)
         }
         XCTAssertEqual(seen.count, 6, "Each language has its own leaderboard label")
@@ -204,12 +251,15 @@ private final class FakeGameCenterService: GameCenterService {
 
     var authenticated = false
     var submitError: Error?
+    /// When false, the manager should notice that the dashboard never appeared.
+    var showsLeaderboard = true
     private(set) var submissions: [Submission] = []
     private(set) var handlerInstallCount = 0
     private(set) var shownLeaderboardIDs: [String] = []
     private var handler: (@MainActor (UIViewController?, Error?) -> Void)?
 
     var isAuthenticated: Bool { authenticated }
+    var isShowingLeaderboard: Bool { showsLeaderboard && !shownLeaderboardIDs.isEmpty }
 
     func setAuthenticateHandler(_ handler: @escaping @MainActor (UIViewController?, Error?) -> Void) {
         handlerInstallCount += 1
@@ -234,5 +284,10 @@ private final class FakeGameCenterService: GameCenterService {
         for _ in 0..<200 where submissions.count < count {
             try? await Task.sleep(nanoseconds: 5_000_000)
         }
+    }
+
+    /// The missing-dashboard explanation waits about two seconds before it is shown.
+    func waitForNotice() async {
+        try? await Task.sleep(nanoseconds: 3_500_000_000)
     }
 }

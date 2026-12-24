@@ -152,6 +152,38 @@ public enum L10n {
         pick(zh: "排行榜", ja: "ランキング", ko: "랭킹", en: "Leaderboard", fr: "Classement", es: "Clasificación")
     }
 
+    /// Shown when the leaderboard button is tapped and Game Center never offers a sign-in screen.
+    public static var leaderboardSignInTitle: String {
+        pick(zh: "需要登录 Game Center", ja: "Game Center へのサインインが必要です", ko: "Game Center 로그인이 필요합니다", en: "Sign in to Game Center", fr: "Connectez-vous à Game Center", es: "Inicia sesión en Game Center")
+    }
+
+    public static var leaderboardSignInMessage: String {
+        pick(
+            zh: "这台设备还没有登录 Game Center，所以排行榜打不开。请到 设置 > Game Center 登录后再点一次。",
+            ja: "このデバイスは Game Center にサインインしていないため、ランキングを開けません。設定 > Game Center でサインインしてから、もう一度タップしてください。",
+            ko: "이 기기가 Game Center에 로그인되어 있지 않아 순위를 열 수 없습니다. 설정 > Game Center에서 로그인한 뒤 다시 눌러 주세요.",
+            en: "This device is not signed in to Game Center, so the leaderboard cannot open. Sign in from Settings > Game Center, then tap again.",
+            fr: "Cet appareil n'est pas connecté à Game Center, le classement ne peut pas s'ouvrir. Connectez-vous dans Réglages > Game Center, puis touchez à nouveau.",
+            es: "Este dispositivo no ha iniciado sesión en Game Center, así que la clasificación no puede abrirse. Inicia sesión en Ajustes > Game Center y vuelve a tocar."
+        )
+    }
+
+    /// Shown when the player is signed in but Game Center never puts the leaderboard on screen.
+    public static var leaderboardUnavailableTitle: String {
+        pick(zh: "排行榜没有打开", ja: "ランキングを開けませんでした", ko: "순위를 열지 못했습니다", en: "Leaderboard did not open", fr: "Le classement ne s'est pas ouvert", es: "La clasificación no se abrió")
+    }
+
+    public static var leaderboardUnavailableMessage: String {
+        pick(
+            zh: "Game Center 没有显示排行榜。请确认已登录 Game Center，并且网络可用，然后再试一次。",
+            ja: "Game Center がランキングを表示しませんでした。サインインと通信を確認して、もう一度お試しください。",
+            ko: "Game Center가 순위를 표시하지 않았습니다. 로그인과 네트워크를 확인한 뒤 다시 시도해 주세요.",
+            en: "Game Center did not show the leaderboard. Check that you are signed in and online, then try again.",
+            fr: "Game Center n'a pas affiché le classement. Vérifiez la connexion et le réseau, puis réessayez.",
+            es: "Game Center no mostró la clasificación. Comprueba la sesión y la conexión, e inténtalo de nuevo."
+        )
+    }
+
     public static var drawerTitle: String {
         pick(zh: "任务与外观", ja: "ミッションとスキン", ko: "미션 & 스킨", en: "Missions & Skins", fr: "Missions et skins", es: "Misiones y aspectos")
     }

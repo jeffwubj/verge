@@ -41,8 +41,8 @@ public final class AudioManager {
     private var missingSFX: Set<String> = []
 
     private let musicNode = AVAudioPlayerNode()
-    /// Speeds the looping bed up with the run. Rate and pitch rise together.
-    private let musicSpeed = AVAudioUnitVarispeed()
+    /// Speeds the looping bed up with the run without raising its pitch.
+    private let musicSpeed = AVAudioUnitTimePitch()
     private var musicRate: Float = 1
     private var musicTargetRate: Float = 1
     /// Beats already played, including earlier rate changes. The live tail is added in `beatPhase`.
@@ -60,7 +60,8 @@ public final class AudioManager {
     private var musicElapsedBeforePause: TimeInterval = 0
     private var musicWasPaused = false
     private var didWarmUp = false
-    private let musicVolume: Float = 0.58
+    /// Bundled beds are mastered near full scale, so the bed sits under the effects.
+    private let musicVolume: Float = 0.32
 
     /// Procedural fallback renderer, used whenever a bundled sound or track is missing.
     public let synth = SynthAudioEngine()
@@ -177,6 +178,8 @@ public final class AudioManager {
             engine.attach(musicSpeed)
             engine.connect(musicNode, to: musicSpeed, format: format)
             engine.connect(musicSpeed, to: engine.mainMixerNode, format: format)
+            musicSpeed.pitch = 0
+            musicSpeed.overlap = 8
             musicSpeed.rate = musicRate
             // The media server can reset (route change, interruption); rebuild on the next play.
             configurationObserver = NotificationCenter.default.addObserver(
@@ -435,6 +438,7 @@ public final class AudioManager {
         musicBeatsPlayed = 0
         musicRate = 1
         musicTargetRate = 1
+        musicSpeed.pitch = 0
         musicSpeed.rate = 1
         musicStartedAt = CACurrentMediaTime()
         guard startEngineIfNeeded() else { return }
@@ -478,6 +482,7 @@ public final class AudioManager {
         musicBeatsPlayed = 0
         musicRate = 1
         musicTargetRate = 1
+        musicSpeed.pitch = 0
         musicSpeed.rate = 1
         musicStartedAt = 0
         stopMusicNode()
@@ -552,6 +557,7 @@ public final class AudioManager {
         let blend = Float(min(1, max(0, dt) * 3.2))
         musicRate += (musicTargetRate - musicRate) * blend
         if abs(musicRate - musicTargetRate) < 0.002 { musicRate = musicTargetRate }
+        musicSpeed.pitch = 0
         musicSpeed.rate = musicRate
         musicStartedAt = CACurrentMediaTime()
     }

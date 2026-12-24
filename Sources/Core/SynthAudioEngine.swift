@@ -372,8 +372,8 @@ public final class SynthAudioEngine {
         let nominal: Double
         switch (track, isTitle) {
         case (.run, _): nominal = 140
-        case (.daringescape, _): nominal = 145
-        case (.machrunner, _): nominal = 160
+        case (.daringescape, _): nominal = 175
+        case (.machrunner, _): nominal = 155
         }
         let samplesPerBeat = (60.0 / nominal * sampleRate).rounded()
         return 60.0 * sampleRate / samplesPerBeat

@@ -181,6 +181,8 @@ public final class AudioManager {
             musicSpeed.pitch = 0
             musicSpeed.overlap = 8
             musicSpeed.rate = musicRate
+            // At normal speed the time-pitch unit smears the drums, so leave it out of the path.
+            musicSpeed.bypass = true
             // The media server can reset (route change, interruption); rebuild on the next play.
             configurationObserver = NotificationCenter.default.addObserver(
                 forName: .AVAudioEngineConfigurationChange, object: engine, queue: .main
@@ -269,7 +271,7 @@ public final class AudioManager {
             warmUp()
             if hasAnyFile(names) {
                 // Bundled effects are pitched up for the second jump.
-                playRandom(names, volume: 0.72, rate: 1.32, fallback: .doubleJump)
+                playRandom(names, volume: 0.72, rate: 1.12, fallback: .doubleJump)
             } else {
                 playSynth(.doubleJump, volume: 0.72)
             }
@@ -280,9 +282,9 @@ public final class AudioManager {
 
     public func playFootstep(onCrane: Bool = false) {
         if onCrane {
-            playRandom(["footc1", "footc2", "footc3", "footc4"], volume: 0.62, rate: Float.random(in: 0.95...1.05), fallback: .footstepCrane)
+            playRandom(["footc1", "footc2", "footc3", "footc4"], volume: 0.78, rate: Float.random(in: 0.95...1.05), fallback: .footstepCrane)
         } else {
-            playRandom(["foot1", "foot2", "foot3", "foot4"], volume: 0.56, rate: Float.random(in: 0.95...1.05), fallback: .footstepRoof)
+            playRandom(["foot1", "foot2", "foot3", "foot4"], volume: 0.74, rate: Float.random(in: 0.95...1.05), fallback: .footstepRoof)
         }
     }
 
@@ -440,6 +442,7 @@ public final class AudioManager {
         musicTargetRate = 1
         musicSpeed.pitch = 0
         musicSpeed.rate = 1
+        musicSpeed.bypass = true
         musicStartedAt = CACurrentMediaTime()
         guard startEngineIfNeeded() else { return }
         scheduleMusic(buffer, volume: isSynth ? SynthAudioEngine.bedVolume : musicVolume)
@@ -484,6 +487,7 @@ public final class AudioManager {
         musicTargetRate = 1
         musicSpeed.pitch = 0
         musicSpeed.rate = 1
+        musicSpeed.bypass = true
         musicStartedAt = 0
         stopMusicNode()
         currentMusicKey = nil
@@ -559,6 +563,7 @@ public final class AudioManager {
         if abs(musicRate - musicTargetRate) < 0.002 { musicRate = musicTargetRate }
         musicSpeed.pitch = 0
         musicSpeed.rate = musicRate
+        musicSpeed.bypass = abs(musicRate - 1) < 0.02
         musicStartedAt = CACurrentMediaTime()
     }
 

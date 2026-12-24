@@ -50,9 +50,9 @@ public enum MusicTrack: String, CaseIterable, Identifiable {
         case .run:
             return "Cool Highway"
         case .daringescape:
-            return "Neon Circuit"
+            return "Roadway Climax"
         case .machrunner:
-            return "Hot Roadway"
+            return "Highway Climax"
         }
     }
 

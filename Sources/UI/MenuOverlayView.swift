@@ -769,16 +769,16 @@ private extension MusicTrack {
     var menuLabel: String {
         switch self {
         case .run: return "Cool Highway"
-        case .daringescape: return "Neon Circuit"
-        case .machrunner: return "Hot Roadway"
+        case .daringescape: return "Roadway Climax"
+        case .machrunner: return "Highway Climax"
         }
     }
 
     var compactMenuLabel: String {
         switch self {
         case .run: return "Highway"
-        case .daringescape: return "Neon"
-        case .machrunner: return "Roadway"
+        case .daringescape: return "Roadway"
+        case .machrunner: return "Climax"
         }
     }
 }

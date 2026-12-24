@@ -7,7 +7,7 @@
 - 仓库：`https://github.com/jeffwubj/verge`，**公开**，`main` 分支。
 - 技术栈：Swift 5 + SpriteKit + SwiftUI，iOS 17+，iPhone / iPad，仅横屏。工程由 XcodeGen 从 `project.yml` 生成，`Verge.xcodeproj/` 不入库。
 - Bundle ID `net.hyperpurity.offtheclock`，公司团队 `VXR6S6V9Q8`。App Store 名称 `Off The Clock: Escape`，主屏幕短名按语言见 `Sources/Localization/*.lproj/InfoPlist.strings`。
-- 版本 0.0.4（build 43），TestFlight 内测中，未提交正式审核。上传新包前先确认 App Store Connect 里最新的 build 号。
+- 版本 0.0.4（build 44），TestFlight 内测中，未提交正式审核。上传新包前先确认 App Store Connect 里最新的 build 号。
 - 单机：无自建账号、无自建服务器、无内购、无广告。游戏离线可玩，进度和设置只存 `UserDefaults`，本机纪录仍以 `UserDefaults` 为准。`PrivacyInfo.xcprivacy` 随包提交。
 - Game Center（可选）：只有两个距离排行榜，没有成就、好友、挑战或云存档。玩家登录 Game Center 后，每局结束时把逃离距离（整数米）以玩家的 Game Center 身份提交给 Apple；不登录、拒绝登录或离线时什么都不提交，游戏照常运行。实现见 `Sources/Core/GameCenterManager.swift`。
 - CI：`.github/workflows/ci.yml` 在推送到 `main` 或提 PR 时，在 macOS runner 上生成工程并跑模拟器测试。
@@ -19,7 +19,7 @@
 - 9 座城市（`CityProfile`）、每城 4 个街区（`CityDistrict`）、5 种天气（`Theme`）。天气修正速度、重力、工资和能量。
 - 无尽专属：`PatternDirector` 节奏排程、分层路线、驳回章湿墨、鸽群引路、遮阳棚、吊车滑轨、冲刺返能、老板反击、追逐老板、办公室会议、末班车、职场小剧情、每城一个能力道具、塌楼。
 - 局外：等级职称与任务（`MissionStore`）、里程碑、5 种尾迹皮肤、工资条结算与分享、高光录像（`HighlightRecorder`，失败不影响游戏）。
-- 音频：`AudioManager` 优先播放 `Assets/sound/*.caf` 与 `Assets/music/*.m4a`，缺失时回退 `SynthAudioEngine`。当前这两处是 CC0 素材，不是 `BundleAssets` 里的旧录音，也不是 `scripts/generate_audio.py` 的合成结果。配乐是 MintoDog 的 Cool Highway（140）、Neon Sign Circuit（145）、Hot Roadway（160）；`SynthAudioEngine.tempo` 已改成这三首的速度。音效用 rubberduck 与 phoenix1291 的 CC0 包。局内配乐用 `AVAudioUnitTimePitch` 跟随跑速加快，音高保持不变。
+- 音频：`AudioManager` 优先播放 `Assets/sound/*.caf` 与 `Assets/music/*.m4a`，缺失时回退 `SynthAudioEngine`。当前这两处是 CC0 素材，不是 `BundleAssets` 里的旧录音，也不是 `scripts/generate_audio.py` 的合成结果。配乐是 MintoDog 的 Cool Highway（140）、Hot Roadway Climax（175）、Cool Highway Climax（155）；`SynthAudioEngine.tempo` 已改成这三首的速度。脚步必须从冲击点切开，之前的切片只留了起音前的静音，听起来像没有脚步。正常速度下 `AVAudioUnitTimePitch` 处于 bypass，跑速起来后才加快，音高保持不变。
 
 ### Game Center 排行榜
 
@@ -31,7 +31,7 @@
 - 两个排行榜必须先在 App Store Connect 里创建，ID 与上表完全一致，否则提交会失败（失败被静默忽略）。每日榜要设成循环榜，**重置时间为 00:00 UTC**，与每日地图的日期键 `RunMode.todayDateKey`（同样按 UTC 换日）对齐。
 - Game Center 权限由 `project.yml` 的 `entitlements` 块生成到 `Verge.entitlements`（`com.apple.developer.game-center`），每次 `xcodegen generate` 都会重写该文件，文件入库。签名描述文件需要开启 Game Center。
 - 只有签名构建才能真正登录和提交。CI 和 `scripts/verify_build.sh` 用 `CODE_SIGNING_ALLOWED=NO` 构建，只能验证未登录路径：游戏正常运行、按钮不崩溃。真机签名包要另外手测登录、提交和两个榜单的显示。
-- 登录界面只在主菜单或结算卡上弹出；跑局中 GameKit 要求登录时先挂起，回到菜单或结算再弹。不用 `GKAccessPoint`，它的浮标会挡住 HUD。
+- 登录界面只在主菜单或结算卡上弹出；跑局中 GameKit 要求登录时先挂起，回到菜单或结算再弹。iOS 18 及以上用 `GKAccessPoint.shared.trigger(leaderboardID:)` 打开当前模式的排行榜，并保持 `isActive = false`，避免浮标挡住 HUD。iOS 17 仍弹出 `GKGameCenterViewController`。不要在 iOS 26 及以上再 present 这个旧界面，它在那些系统上打不开 Game Center。
 - 调试用的 `--game-over-demo` 不提交分数。
 
 ### 商业化预留

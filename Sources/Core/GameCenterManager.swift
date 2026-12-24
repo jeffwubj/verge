@@ -83,16 +83,37 @@ final class LiveGameCenterService: GameCenterService {
     func showLeaderboard(id: String, present: @escaping @MainActor (UIViewController) -> Void) {
         if #available(iOS 18.0, *) {
             // iOS 26 replaced GKGameCenterViewController with the access-point dashboard.
-            // On iOS 26 and 27, presenting the old controller does not open Game Center.
-            // Leave the access point inactive so its banner does not cover the HUD; trigger
-            // still opens this one leaderboard.
-            GKAccessPoint.shared.isActive = false
-            GKAccessPoint.shared.trigger(
+            // trigger opens the dashboard as if the player tapped the access point, and the
+            // access point has to be active for that tap to do anything. The banner is shown
+            // only while the dashboard is up, then hidden again so it does not cover the HUD.
+            let accessPoint = GKAccessPoint.shared
+            if let window = GameCenterManager.topViewController()?.view.window {
+                accessPoint.parentWindow = window
+            }
+            accessPoint.isActive = true
+            accessPoint.trigger(
                 leaderboardID: id,
                 playerScope: .global,
-                timeScope: .allTime,
-                handler: nil
-            )
+                timeScope: .allTime
+            ) {
+                Task { @MainActor in
+                    GKAccessPoint.shared.isActive = false
+                }
+            }
+            // The completion handler has been reported not to fire on some iOS 26 builds.
+            // Hide the banner once the dashboard is gone even if that handler stays silent.
+            Task { @MainActor in
+                var sawDashboard = false
+                for _ in 0..<40 {
+                    try? await Task.sleep(nanoseconds: 250_000_000)
+                    if GKAccessPoint.shared.isPresentingGameCenter {
+                        sawDashboard = true
+                    } else if sawDashboard {
+                        break
+                    }
+                }
+                GKAccessPoint.shared.isActive = false
+            }
         } else {
             present(Self.makeLeaderboardController(id: id))
         }

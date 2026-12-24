@@ -7,7 +7,7 @@
 - 仓库：`https://github.com/jeffwubj/verge`，**公开**，`main` 分支。
 - 技术栈：Swift 5 + SpriteKit + SwiftUI，iOS 17+，iPhone / iPad，仅横屏。工程由 XcodeGen 从 `project.yml` 生成，`Verge.xcodeproj/` 不入库。
 - Bundle ID `net.hyperpurity.offtheclock`，公司团队 `VXR6S6V9Q8`。App Store 名称 `Off The Clock: Escape`，主屏幕短名按语言见 `Sources/Localization/*.lproj/InfoPlist.strings`。
-- 版本 0.0.4（build 45），TestFlight 内测中，未提交正式审核。上传新包前先确认 App Store Connect 里最新的 build 号。
+- 版本 0.0.4（build 46），TestFlight 内测中，未提交正式审核。上传新包前先确认 App Store Connect 里最新的 build 号。
 - 单机：无自建账号、无自建服务器、无内购、无广告。游戏离线可玩，进度和设置只存 `UserDefaults`，本机纪录仍以 `UserDefaults` 为准。`PrivacyInfo.xcprivacy` 随包提交。
 - Game Center（可选）：只有两个距离排行榜，没有成就、好友、挑战或云存档。玩家登录 Game Center 后，每局结束时把逃离距离（整数米）以玩家的 Game Center 身份提交给 Apple；不登录、拒绝登录或离线时什么都不提交，游戏照常运行。实现见 `Sources/Core/GameCenterManager.swift`。
 - CI：`.github/workflows/ci.yml` 在推送到 `main` 或提 PR 时，在 macOS runner 上生成工程并跑模拟器测试。
@@ -31,7 +31,7 @@
 - 两个排行榜必须先在 App Store Connect 里创建，ID 与上表完全一致，否则提交会失败（失败被静默忽略）。每日榜要设成循环榜，**重置时间为 00:00 UTC**，与每日地图的日期键 `RunMode.todayDateKey`（同样按 UTC 换日）对齐。
 - Game Center 权限由 `project.yml` 的 `entitlements` 块生成到 `Verge.entitlements`（`com.apple.developer.game-center`），每次 `xcodegen generate` 都会重写该文件，文件入库。签名描述文件需要开启 Game Center。
 - 只有签名构建才能真正登录和提交。CI 和 `scripts/verify_build.sh` 用 `CODE_SIGNING_ALLOWED=NO` 构建，只能验证未登录路径：游戏正常运行、按钮不崩溃。真机签名包要另外手测登录、提交和两个榜单的显示。
-- 登录界面只在主菜单或结算卡上弹出；跑局中 GameKit 要求登录时先挂起，回到菜单或结算再弹。iOS 18 及以上用 `GKAccessPoint.shared.trigger(leaderboardID:)` 打开当前模式的排行榜，并保持 `isActive = false`，避免浮标挡住 HUD。iOS 17 仍弹出 `GKGameCenterViewController`。不要在 iOS 26 及以上再 present 这个旧界面，它在那些系统上打不开 Game Center。
+- 登录界面只在主菜单或结算卡上弹出；跑局中 GameKit 要求登录时先挂起，回到菜单或结算再弹。iOS 18 及以上用 `GKAccessPoint.shared.trigger(leaderboardID:)` 打开当前模式的排行榜。打开前要把 `isActive` 设为 `true`，否则点击没有反应；面板关掉后再设回 `false`，避免浮标挡住 HUD。iOS 17 仍弹出 `GKGameCenterViewController`。不要在 iOS 26 及以上再 present 这个旧界面，它在那些系统上打不开 Game Center。
 - 调试用的 `--game-over-demo` 不提交分数。
 
 ### 商业化预留

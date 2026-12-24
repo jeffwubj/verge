@@ -4,7 +4,7 @@
 
 > **今天坚决不加班。** 晚上 9:55，推开办公室大门，甩开丢笔记本的暴怒老板，穿过九座城市的屋顶。跑丢公文包、跑掉皮鞋、脱到只剩白背心，也要准点逃离。
 
-一款基于 **Swift + SpriteKit + SwiftUI** 的 iOS 17+ 横屏单手像素风无尽跑酷游戏（仓库名 `Verge`，Bundle ID `net.hyperpurity.offtheclock`）。当前版本 0.0.4（build 40），在 TestFlight 内测，尚未提交 App Store 正式审核。单机运行，无账号、无服务器、不采集玩家数据。
+一款基于 **Swift + SpriteKit + SwiftUI** 的 iOS 17+ 横屏单手像素风无尽跑酷游戏（仓库名 `Verge`，Bundle ID `net.hyperpurity.offtheclock`）。当前版本 0.0.4（build 40），在 TestFlight 内测，尚未提交 App Store 正式审核。单机运行，无自建账号、无自建服务器。游戏本身离线可玩，进度只存在本机；玩家可选择登录 Game Center，登录后每局的逃离距离会以玩家的 Game Center 身份提交到 Apple 的两个排行榜（无尽为历史总榜，每日榜每天 00:00 UTC 重置）。不登录或离线时不提交任何数据。
 
 桌面名称跟随系统语言，并保持短名以免主屏幕截断：简体中文「准点下班」、日本語「定時退社」、한국어「정시 퇴근」、English「Off The Clock」、Français「Fin de service」、Español「Fin de jornada」。游戏内标题带上逃离：准点下班：逃离、定時退社：脱出、정시 퇴근: 탈출、OFF THE CLOCK: ESCAPE、FIN DE SERVICE : ÉVASION、FIN DE JORNADA: ESCAPE。其他语言显示英文名。繁体中文设备使用简体中文文案。App Store 主名称是 Off The Clock: Escape。
 
@@ -83,6 +83,7 @@
 - 等级职称：`实习生` → `专员` → `主管` → `经理` → `摸鱼宗师`。任务系统记录卡点边缘起跳、滑过灯管、冲刺撞飞办公桌、累计距离等目标。
 - 5 种冲刺尾迹：`下班残影`、`PPT 幻彩`、`Excel 荧光线`、`咖啡热气`、`消息电弧`。
 - 死亡后结算是一张「工资条」，显示逃离距离和本局工资，可分享到 X 或其他 App。每局自动录一段高光短片，可回放、保存到相册。录制失败不影响游戏。
+- Game Center 排行榜（可选）：主菜单和工资条上的榜单按钮打开当前模式的排行榜。无尽模式提交到历史总榜，每日模式提交到每日榜（每天 00:00 UTC 重置，与每日地图同步）。只提交逃离距离（整数米）。本机最佳纪录仍以 `UserDefaults` 为准，不登录 Game Center 也能完整游玩。没有成就、好友或云存档。
 
 ---
 
@@ -101,17 +102,18 @@
 ```text
 verge/
 ├── project.yml                  # XcodeGen 工程定义 (iOS 17+, 横屏)
+├── Verge.entitlements           # Game Center 权限，由 project.yml 生成
 ├── Assets/images/               # 原创像素图，含 city/<city>/ 城市素材
 ├── Assets/sound/                # 原创音效（.caf）
 ├── Assets/music/                # 原创循环配乐（.m4a）
 ├── scripts/                     # 美术/图标生成、资源审计、模拟器构建与截屏
 ├── Sources/
-│   ├── Core/                    # 配置、状态、L10n、天气、城市与街区、任务、里程碑、手势、资源、音频、高光录制
+│   ├── Core/                    # 配置、状态、L10n、天气、城市与街区、任务、里程碑、手势、资源、音频、高光录制、Game Center
 │   ├── Gameplay/                # 角色物理、关卡生成、节奏导演、分层路线、城市事件、老板、能力道具
 │   ├── Atmosphere/              # 视差背景与天气粒子
 │   ├── UI/                      # 主菜单、HUD、工资条结算、手势提示
 │   └── Game/                    # App 入口、GameScene、镜头、高光导演
-├── Tests/                       # 单元与回放测试（469 个用例）
+├── Tests/                       # 单元与回放测试（483 个用例）
 └── .github/workflows/ci.yml     # 推送到 main 或提 PR 时跑模拟器测试
 ```
 

@@ -629,6 +629,20 @@ public struct GameOverView: View {
             .buttonStyle(GameOverPressStyle())
             .accessibilityLabel(L10n.shareOther)
 
+            // Opens the leaderboard for the mode just played; signed-out players are offered sign-in.
+            Button {
+                GameCenterManager.shared.showLeaderboard(for: hud.runMode)
+            } label: {
+                Image(systemName: "list.number")
+                    .font(.system(size: 14, weight: .bold))
+                    .foregroundStyle(.white.opacity(0.9))
+                    .frame(width: 42, height: 42)
+                    .background(Circle().fill(.white.opacity(0.12)))
+                    .overlay(Circle().stroke(.white.opacity(0.24), lineWidth: 0.9))
+            }
+            .buttonStyle(GameOverPressStyle())
+            .accessibilityLabel(L10n.leaderboardAction)
+
             Button(action: onReturnToMenu) {
                 Image(systemName: "house.fill")
                     .font(.system(size: 14, weight: .bold))

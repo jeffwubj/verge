@@ -18,6 +18,12 @@ targets:
     type: application
     platform: iOS
     deploymentTarget: "17.0"
+    # Game Center is only used for the two distance leaderboards. XcodeGen writes this file on
+    # every generate, so a clean checkout builds with the capability and the file stays in git.
+    entitlements:
+      path: Verge.entitlements
+      properties:
+        com.apple.developer.game-center: true
     info:
       path: Info.plist
       properties:

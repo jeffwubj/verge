@@ -62,6 +62,11 @@ public struct GameContainerView: View {
         .task {
             await bootAfterFirstFrame()
         }
+        .onChange(of: holder?.hud.phase, initial: true) { _, phase in
+            // Game Center sign-in may only appear on the menu or the result card.
+            let inRun = phase == .playing || phase == .paused
+            GameCenterManager.shared.setGameplayActive(inRun)
+        }
         .onChange(of: scenePhase) { _, newPhase in
             if newPhase == .background || newPhase == .inactive {
                 holder?.scene.pauseIfPlaying()
@@ -89,6 +94,11 @@ public struct GameContainerView: View {
         launchTheme = hud.selectedTheme
         let scene = GameScene(hud: hud)
         holder = SceneHolder(hud: hud, scene: scene)
+        // After the scene exists so `--autostart` runs are known before GameKit can ask for sign-in.
+        GameCenterManager.shared.setGameplayActive(hud.phase == .playing || hud.phase == .paused)
+        GameCenterManager.shared.authenticate { viewController in
+            GameCenterManager.presentOnTopViewController(viewController)
+        }
         await Task.yield()
         scene.warmAudioAfterFirstFrame()
     }

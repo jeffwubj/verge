@@ -8,7 +8,8 @@
 - 技术栈：Swift 5 + SpriteKit + SwiftUI，iOS 17+，iPhone / iPad，仅横屏。工程由 XcodeGen 从 `project.yml` 生成，`Verge.xcodeproj/` 不入库。
 - Bundle ID `net.hyperpurity.offtheclock`，公司团队 `VXR6S6V9Q8`。App Store 名称 `Off The Clock: Escape`，主屏幕短名按语言见 `Sources/Localization/*.lproj/InfoPlist.strings`。
 - 版本 0.0.4（build 40），TestFlight 内测中，未提交正式审核。上传新包前先确认 App Store Connect 里最新的 build 号。
-- 单机：无账号、无服务器、无内购、无广告、无 Game Center。`PrivacyInfo.xcprivacy` 随包提交。进度和设置只存 `UserDefaults`。
+- 单机：无自建账号、无自建服务器、无内购、无广告。游戏离线可玩，进度和设置只存 `UserDefaults`，本机纪录仍以 `UserDefaults` 为准。`PrivacyInfo.xcprivacy` 随包提交。
+- Game Center（可选）：只有两个距离排行榜，没有成就、好友、挑战或云存档。玩家登录 Game Center 后，每局结束时把逃离距离（整数米）以玩家的 Game Center 身份提交给 Apple；不登录、拒绝登录或离线时什么都不提交，游戏照常运行。实现见 `Sources/Core/GameCenterManager.swift`。
 - CI：`.github/workflows/ci.yml` 在推送到 `main` 或提 PR 时，在 macOS runner 上生成工程并跑模拟器测试。
 
 ### 已实现的玩法
@@ -19,6 +20,19 @@
 - 无尽专属：`PatternDirector` 节奏排程、分层路线、驳回章湿墨、鸽群引路、遮阳棚、吊车滑轨、冲刺返能、老板反击、追逐老板、办公室会议、末班车、职场小剧情、每城一个能力道具、塌楼。
 - 局外：等级职称与任务（`MissionStore`）、里程碑、5 种尾迹皮肤、工资条结算与分享、高光录像（`HighlightRecorder`，失败不影响游戏）。
 - 音频：`AudioManager` 优先播放 `Assets/sound/*.caf` 与 `Assets/music/*.m4a`，缺失时回退 `SynthAudioEngine`。这两处音频由 `scripts/generate_audio.py` 生成并随仓库提交。局内配乐的播放速度跟随跑速，音高一起变化；节奏加成按实际播放速度计拍。配乐循环仍按 `SynthAudioEngine.tempo` 的基准速度写成整拍。三首分别是命运、欢乐颂、土耳其进行曲的公共领域主题重奏，不是旧录音。
+
+### Game Center 排行榜
+
+| 排行榜 ID | 类型 | 分数 |
+|---|---|---|
+| `net.hyperpurity.offtheclock.endless.distance` | 经典榜，历史总榜 | 无尽模式逃离距离，整数米，越高越好 |
+| `net.hyperpurity.offtheclock.daily.distance` | 循环榜，每天重置 | 每日模式逃离距离，整数米，越高越好 |
+
+- 两个排行榜必须先在 App Store Connect 里创建，ID 与上表完全一致，否则提交会失败（失败被静默忽略）。每日榜要设成循环榜，**重置时间为 00:00 UTC**，与每日地图的日期键 `RunMode.todayDateKey`（同样按 UTC 换日）对齐。
+- Game Center 权限由 `project.yml` 的 `entitlements` 块生成到 `Verge.entitlements`（`com.apple.developer.game-center`），每次 `xcodegen generate` 都会重写该文件，文件入库。签名描述文件需要开启 Game Center。
+- 只有签名构建才能真正登录和提交。CI 和 `scripts/verify_build.sh` 用 `CODE_SIGNING_ALLOWED=NO` 构建，只能验证未登录路径：游戏正常运行、按钮不崩溃。真机签名包要另外手测登录、提交和两个榜单的显示。
+- 登录界面只在主菜单或结算卡上弹出；跑局中 GameKit 要求登录时先挂起，回到菜单或结算再弹。不用 `GKAccessPoint`，它的浮标会挡住 HUD。
+- 调试用的 `--game-over-demo` 不提交分数。
 
 ### 商业化预留
 
@@ -35,7 +49,7 @@ Sources/
 ├── UI/          MenuOverlayView、GameHUDView、GameOverView（工资条）、GestureCueView、CelebrationViews
 ├── Game/        VergeApp、GameContainerView、GameScene、ViewportCamera、HighlightDirector
 └── Localization/*.lproj/InfoPlist.strings
-Tests/           VergeTests，469 个用例
+Tests/           VergeTests，483 个用例（含 GameCenterTests）
 scripts/         generate_art.py、generate_powerups.py、generate_city_*.py、generate_icon.swift、
                  generate_audio.py、check_assets.sh、sync_assets.sh、verify_build.sh
 ```

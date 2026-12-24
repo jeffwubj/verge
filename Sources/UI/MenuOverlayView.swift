@@ -112,6 +112,9 @@ public struct MenuOverlayView: View {
                     .layoutPriority(2)
                 trackSelector(compact: compactTracks)
                     .fixedSize(horizontal: true, vertical: false)
+                // Same round icon size as the toggles beside it, so the tight landscape bar
+                // only gives up one more icon width.
+                leaderboardButton
                 highlightToggleButton
                 muteButton
             }
@@ -264,6 +267,23 @@ public struct MenuOverlayView: View {
         .padding(3)
         .background(capsuleSurface)
         .overlay(capsuleBorder(highlighted: false))
+    }
+
+    /// Opens the leaderboard for the selected mode, or asks Game Center to sign in when signed out.
+    private var leaderboardButton: some View {
+        Button {
+            GameCenterManager.shared.showLeaderboard(for: hud.runMode)
+        } label: {
+            // Not a trophy: the best-record badge beside it already uses one.
+            Image(systemName: "list.number")
+                .font(.system(size: 14, weight: .semibold))
+                .foregroundStyle(.white)
+                .frame(width: LandscapeLayout.menuIcon, height: LandscapeLayout.menuIcon)
+                .background(circleSurface)
+                .overlay(Circle().stroke(.white.opacity(0.2), lineWidth: 0.8))
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel(L10n.leaderboardAction)
     }
 
     /// Turns optional highlight clip recording on or off; persisted in UserDefaults.

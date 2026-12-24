@@ -1,0 +1,262 @@
+import Foundation
+import GameKit
+import Observation
+#if DEBUG
+import os
+#endif
+import UIKit
+
+/// The two Game Center leaderboards. Both rank run distance in whole meters, higher is better.
+///
+/// The raw values are the leaderboard IDs that must exist in App Store Connect. The daily board
+/// is a recurring leaderboard; its reset time must be 00:00 UTC so it rolls over with
+/// `RunMode.todayDateKey`, which also keys the daily map by the UTC date.
+enum GameCenterLeaderboard: String, CaseIterable, Sendable {
+    /// Classic, all-time.
+    case endlessDistance = "net.hyperpurity.offtheclock.endless.distance"
+    /// Recurring, resets daily at 00:00 UTC.
+    case dailyDistance = "net.hyperpurity.offtheclock.daily.distance"
+
+    /// The board a run in `mode` is ranked on.
+    static func board(for mode: RunMode) -> GameCenterLeaderboard {
+        mode.isDaily ? .dailyDistance : .endlessDistance
+    }
+}
+
+/// Pure rules for whether and where a finished run is submitted. Kept free of GameKit so the
+/// decision is unit tested without a Game Center login.
+enum GameCenterSubmission {
+    /// The board to submit to, or `nil` when the run must not be submitted: signed out, or a
+    /// distance that is not a positive number of meters.
+    static func leaderboard(distance: Int, mode: RunMode, isAuthenticated: Bool) -> GameCenterLeaderboard? {
+        guard isAuthenticated, distance > 0 else { return nil }
+        return GameCenterLeaderboard.board(for: mode)
+    }
+}
+
+/// The GameKit calls the manager makes, behind a seam so tests can stand in a fake.
+@MainActor
+protocol GameCenterService: AnyObject {
+    var isAuthenticated: Bool { get }
+    /// Installs the authentication handler. GameKit calls it with a view controller when the
+    /// player has to sign in, and again with `nil` once authentication settles.
+    func setAuthenticateHandler(_ handler: @escaping @MainActor (UIViewController?, Error?) -> Void)
+    func submitScore(_ score: Int, leaderboardID: String) async throws
+}
+
+/// Live GameKit implementation. Failures are reported to the caller, never thrown into the game.
+@MainActor
+final class LiveGameCenterService: GameCenterService {
+    var isAuthenticated: Bool {
+        GKLocalPlayer.local.isAuthenticated
+    }
+
+    func setAuthenticateHandler(_ handler: @escaping @MainActor (UIViewController?, Error?) -> Void) {
+        GKLocalPlayer.local.authenticateHandler = { viewController, error in
+            // GameKit documents the handler as running on the main thread; hop anyway if not.
+            if Thread.isMainThread {
+                MainActor.assumeIsolated {
+                    handler(viewController, error)
+                }
+            } else {
+                DispatchQueue.main.async {
+                    MainActor.assumeIsolated {
+                        handler(viewController, error)
+                    }
+                }
+            }
+        }
+    }
+
+    func submitScore(_ score: Int, leaderboardID: String) async throws {
+        try await GKLeaderboard.submitScore(
+            score,
+            context: 0,
+            player: GKLocalPlayer.local,
+            leaderboardIDs: [leaderboardID]
+        )
+    }
+}
+
+/// Optional Game Center sign-in and leaderboard submission for the distance boards.
+///
+/// The game is fully playable signed out or offline: every GameKit failure is swallowed, local
+/// `UserDefaults` records stay the source of truth, and nothing here blocks or delays gameplay.
+/// The Game Center sign-in screen is only shown while the game is on the menu or the result
+/// card; a request that arrives mid-run waits until the run ends.
+@MainActor
+@Observable
+final class GameCenterManager {
+    static let shared = GameCenterManager()
+
+    /// Shows a Game Center screen (sign-in or leaderboard) to the player.
+    typealias Presenter = @MainActor (UIViewController) -> Void
+
+    private(set) var isAuthenticated = false
+
+    @ObservationIgnored private let service: GameCenterService
+    @ObservationIgnored private var present: Presenter = GameCenterManager.presentOnTopViewController
+    /// False while a run is in progress (playing or paused).
+    @ObservationIgnored private var canPresentSignIn = true
+    /// Sign-in screen GameKit asked for during a run, shown once the run ends.
+    @ObservationIgnored private var deferredSignIn: UIViewController?
+    @ObservationIgnored private var isAuthenticating = false
+    /// Keeps the leaderboard screen's delegate alive; the view controller holds it weakly.
+    @ObservationIgnored private let leaderboardDelegate = LeaderboardDismissDelegate()
+    #if DEBUG
+    @ObservationIgnored private static let log = Logger(subsystem: "net.hyperpurity.offtheclock", category: "gamecenter")
+    #endif
+
+    /// `nil` uses live GameKit. A default argument cannot build the main-actor service, so the
+    /// fallback lives in the body.
+    init(service: GameCenterService? = nil) {
+        self.service = service ?? LiveGameCenterService()
+    }
+
+    // MARK: - Authentication
+
+    /// Starts Game Center authentication. Safe to call more than once; `present` shows whatever
+    /// sign-in screen GameKit asks for, whenever it asks, as long as no run is in progress.
+    /// Declining, being offline, or an unsigned build simply leaves the game signed out.
+    func authenticate(present: @escaping Presenter) {
+        self.present = present
+        authenticate()
+    }
+
+    private func authenticate() {
+        guard !isAuthenticating else { return }
+        isAuthenticating = true
+        service.setAuthenticateHandler { [weak self] viewController, error in
+            self?.handleAuthentication(viewController: viewController, error: error)
+        }
+    }
+
+    private func handleAuthentication(viewController: UIViewController?, error: Error?) {
+        if let viewController {
+            if canPresentSignIn {
+                present(viewController)
+            } else {
+                deferredSignIn = viewController
+            }
+        }
+        #if DEBUG
+        if let error {
+            Self.log.debug("Game Center authentication: \(error.localizedDescription, privacy: .public)")
+        }
+        #endif
+        refreshAuthentication()
+    }
+
+    private func refreshAuthentication() {
+        let authenticated = service.isAuthenticated
+        if isAuthenticated != authenticated {
+            isAuthenticated = authenticated
+        }
+        if authenticated {
+            deferredSignIn = nil
+        }
+    }
+
+    /// Called by the app whenever the game phase changes. Sign-in is only shown on the menu or
+    /// the result card so it never covers an active run.
+    func setGameplayActive(_ active: Bool) {
+        canPresentSignIn = !active
+        guard canPresentSignIn, let pending = deferredSignIn else { return }
+        deferredSignIn = nil
+        guard !service.isAuthenticated else { return }
+        present(pending)
+    }
+
+    // MARK: - Submission
+
+    /// Submits a finished run's distance to the board for its mode. Does nothing when signed out
+    /// or when the distance is not positive, and ignores submission errors.
+    func submit(distance: Int, mode: RunMode) {
+        refreshAuthentication()
+        guard let board = GameCenterSubmission.leaderboard(
+            distance: distance, mode: mode, isAuthenticated: isAuthenticated
+        ) else { return }
+        let service = self.service
+        Task {
+            do {
+                try await service.submitScore(distance, leaderboardID: board.rawValue)
+            } catch {
+                #if DEBUG
+                Self.log.debug("Game Center submit to \(board.rawValue, privacy: .public) failed: \(error.localizedDescription, privacy: .public)")
+                #endif
+            }
+        }
+    }
+
+    // MARK: - Leaderboard UI
+
+    /// Opens the leaderboard for `mode`. When signed out, asks Game Center to sign in instead;
+    /// if that is not possible nothing happens.
+    func showLeaderboard(for mode: RunMode) {
+        refreshAuthentication()
+        guard isAuthenticated else {
+            requestSignIn()
+            return
+        }
+        // GKGameCenterViewController is deprecated in the iOS 26 SDK in favor of GKAccessPoint,
+        // whose floating banner would cover the HUD. The view controller still works and is
+        // the only way to open one specific board from our own button.
+        let controller = Self.makeLeaderboardController(id: GameCenterLeaderboard.board(for: mode).rawValue)
+        controller.gameCenterDelegate = leaderboardDelegate
+        present(controller)
+    }
+
+    @available(iOS, deprecated: 26.0, message: "GKAccessPoint would cover the HUD; see showLeaderboard(for:).")
+    private static func makeLeaderboardController(id: String) -> GKGameCenterViewController {
+        GKGameCenterViewController(leaderboardID: id, playerScope: .global, timeScope: .allTime)
+    }
+
+    /// Re-runs authentication so GameKit can offer the sign-in screen to a signed-out player.
+    private func requestSignIn() {
+        guard canPresentSignIn else { return }
+        if let pending = deferredSignIn {
+            deferredSignIn = nil
+            present(pending)
+            return
+        }
+        isAuthenticating = false
+        authenticate()
+    }
+
+    // MARK: - Presentation host
+
+    /// Default presenter: modally on the front-most view controller of the active window scene.
+    /// Does nothing when there is no window yet rather than crashing.
+    static func presentOnTopViewController(_ viewController: UIViewController) {
+        guard let host = topViewController(), host.presentedViewController == nil else { return }
+        host.present(viewController, animated: true)
+    }
+
+    /// The front-most view controller of the active window scene, if any.
+    static func topViewController() -> UIViewController? {
+        let scenes = UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }
+        let scene = scenes.first { $0.activationState == .foregroundActive } ?? scenes.first
+        guard let window = scene?.windows.first(where: \.isKeyWindow) ?? scene?.windows.first,
+              var top = window.rootViewController else { return nil }
+        while let presented = top.presentedViewController, !presented.isBeingDismissed {
+            top = presented
+        }
+        return top
+    }
+}
+
+/// Dismisses the leaderboard screen when the player taps Done. The protocol is deprecated in the
+/// iOS 26 SDK together with `GKGameCenterViewController`, which the game still uses (see
+/// `GameCenterManager.showLeaderboard(for:)`).
+@MainActor
+private final class LeaderboardDismissDelegate: NSObject {
+    // The conformance lives in an extension below to keep the declaration itself clean.
+}
+
+extension LeaderboardDismissDelegate: GKGameCenterControllerDelegate {
+    nonisolated func gameCenterViewControllerDidFinish(_ gameCenterViewController: GKGameCenterViewController) {
+        MainActor.assumeIsolated {
+            gameCenterViewController.dismiss(animated: true)
+        }
+    }
+}

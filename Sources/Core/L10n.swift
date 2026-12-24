@@ -147,6 +147,11 @@ public enum L10n {
         pick(zh: "今日", ja: "今日", ko: "오늘", en: "Today", fr: "Aujourd'hui", es: "Hoy")
     }
 
+    /// Accessibility label for the leaderboard buttons on the menu and the result card.
+    public static var leaderboardAction: String {
+        pick(zh: "排行榜", ja: "ランキング", ko: "랭킹", en: "Leaderboard", fr: "Classement", es: "Clasificación")
+    }
+
     public static var drawerTitle: String {
         pick(zh: "任务与外观", ja: "ミッションとスキン", ko: "미션 & 스킨", en: "Missions & Skins", fr: "Missions et skins", es: "Misiones y aspectos")
     }

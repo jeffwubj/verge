@@ -2968,6 +2968,9 @@ public final class GameScene: SKScene {
         if isNew {
             hud.triggerCallout(L10n.milestoneNewRecord, kind: .newRecord)
         }
+        // Local records above stay the source of truth. Game Center is best effort: it skips
+        // signed-out or offline players and never throws back into the game.
+        GameCenterManager.shared.submit(distance: controller.distanceMeters, mode: hud.runMode)
         // Stop the recording on the death itself. The result card is not part of the clip.
         highlights.resultCardWillAppear()
         hud.phase = .gameOver

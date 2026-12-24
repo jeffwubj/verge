@@ -109,7 +109,8 @@ public final class AudioManager {
     private var musicWasPaused = false
     private var didWarmUp = false
     /// Balanced music headroom so SFX sit cleanly on top.
-    private let musicVolume: Float = 0.42
+    /// Balanced to sit warmly under footsteps and action SFX on -15 LUFS normalized tracks.
+    private let musicVolume: Float = 0.38
 
     // Coin/collectible musical streak state.
     private var collectibleStreak = 0
@@ -348,17 +349,17 @@ public final class AudioManager {
     public func playJump(isDouble: Bool = false) {
         if isDouble {
             // Dedicated buoyant harmonic double-jump cue (never harsh pitch-shifted jump).
-            playSynth(.doubleJump, volume: 0.72)
+            playSynth(.doubleJump, volume: 0.62)
         } else {
-            playRandom(["jump1", "jump2", "jump3"], volume: 0.74, rate: Float.random(in: 0.97...1.03), fallback: .jump)
+            playRandom(["jump1", "jump2", "jump3"], volume: 0.64, rate: Float.random(in: 0.97...1.03), fallback: .jump)
         }
     }
 
     public func playFootstep(onCrane: Bool = false) {
         if onCrane {
-            playRandom(["footc1", "footc2", "footc3", "footc4"], volume: 0.68, rate: Float.random(in: 0.96...1.04), fallback: .footstepCrane)
+            playRandom(["footc1", "footc2", "footc3", "footc4"], volume: 0.50, rate: Float.random(in: 0.96...1.04), fallback: .footstepCrane)
         } else {
-            playRandom(["foot1", "foot2", "foot3", "foot4"], volume: 0.64, rate: Float.random(in: 0.96...1.04), fallback: .footstepRoof)
+            playRandom(["foot1", "foot2", "foot3", "foot4"], volume: 0.46, rate: Float.random(in: 0.96...1.04), fallback: .footstepRoof)
         }
     }
 
@@ -379,7 +380,7 @@ public final class AudioManager {
     }
 
     public func playFlap() {
-        playRandom(["flap1", "flap2", "flap3"], volume: 0.52, rate: Float.random(in: 0.95...1.05), fallback: .flap)
+        playRandom(["flap1", "flap2", "flap3"], volume: 0.42, rate: Float.random(in: 0.95...1.05), fallback: .flap)
     }
 
     public func playBombPre() {
@@ -433,22 +434,22 @@ public final class AudioManager {
         // Pentatonic upward steps: 0, +2, +4, +7, +9, +12 semitones (capped gentle).
         let semitones: [Float] = [0, 2, 4, 7, 9, 12]
         let ratio = pow(2.0, semitones[collectibleStreak] / 12.0)
-        playSynth(.collectible, volume: 0.64, rate: min(ratio, 1.35))
+        playSynth(.collectible, volume: 0.56, rate: min(ratio, 1.35))
     }
 
     /// Smooth silky parkour swoosh (replaces old slow-crumble pitch hack).
     public func playSlide() {
-        playSynth(.slide, volume: 0.68)
+        playSynth(.slide, volume: 0.58)
     }
 
     /// Punchy sub-thump + silky futuristic energy whoosh (replaces old pitched-flyby hack).
     public func playDash() {
-        playSynth(.dash, volume: 0.80)
+        playSynth(.dash, volume: 0.76)
     }
 
     /// Crisp metallic deflection ring + triumphant ascending fifth chime for Boss Parry.
     public func playBossParry() {
-        playSynth(.bossParry, volume: 0.84)
+        playSynth(.bossParry, volume: 0.80)
     }
 
     // MARK: - Ability-Active Audio State

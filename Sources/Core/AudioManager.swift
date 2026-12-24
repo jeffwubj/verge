@@ -666,13 +666,32 @@ public final class AudioManager {
             return
         }
 
-        // Decode bundled stems off the main thread so scene transitions stay 120fps.
+        // Reset any lingering transition/death state whenever a track is explicitly started or switched.
+        transitionFadeTask?.cancel()
+        transitionFadeTask = nil
+        isInDeathTransition = false
+        isInGameOver = false
+        activeAudioAbility = nil
+        abilityWarningFired = false
+
+        // Decode bundled stems off the main thread so scene transitions stay smooth.
         warmUp()
         musicLoadToken &+= 1
         let token = musicLoadToken
         loadingMusicKey = key
         isPlayingSynthMusic = false
         updateBeatMonitor()
+
+        // Reuse the already-decoded buffer for the opposite mode (title <-> gameplay) when both
+        // use the single master file, avoiding a huge redundant decode spike when tapping Play.
+        let oppositeKey = Self.bedKey(track: track, isTitle: !isTitle)
+        if urls.count == 1, let shared = musicLayerBuffers[oppositeKey], shared.count == 1 {
+            loadingMusicKey = nil
+            musicLayerBuffers[key] = shared
+            beginMusicLayers(key: key, buffers: shared, synth: false)
+            return
+        }
+
         Task.detached(priority: .userInitiated) { [weak self] in
             let decoded = urls.compactMap { AudioManager.decode(url: $0) }
             let aligned = AudioManager.alignLoopBuffers(decoded)
@@ -744,21 +763,15 @@ public final class AudioManager {
         let activeCount = min(buffers.count, musicLayerNodes.count)
         guard activeCount > 0 else { return }
 
-        // Synchronize all layer starts on the exact same future render sample time so stems stay phase-locked.
-        let startTime: AVAudioTime?
-        if let renderTime = engine.outputNode.lastRenderTime, renderTime.isSampleTimeValid {
-            let leadSamples = AVAudioFramePosition(Self.highlightAudioFormat.sampleRate * 0.03)
-            startTime = AVAudioTime(sampleTime: renderTime.sampleTime + leadSamples, atRate: renderTime.sampleRate)
-        } else {
-            startTime = nil
-        }
-
+        // Always reset buffers and start cleanly without passing a stale `outputNode.lastRenderTime`
+        // (on real iOS hardware, passing a stale/48kHz renderTime after `stop()` causes silent or
+        // garbled delayed playback on AVAudioPlayerNode).
         for idx in 0..<activeCount {
             musicLayerNodes[idx].scheduleBuffer(buffers[idx], at: nil, options: [.loops], completionHandler: nil)
         }
         if !musicWasPaused, !isMuted {
             for idx in 0..<activeCount {
-                musicLayerNodes[idx].play(at: startTime)
+                musicLayerNodes[idx].play()
             }
         }
     }
@@ -785,6 +798,12 @@ public final class AudioManager {
         musicWasPaused = false
         musicStartedAt = CACurrentMediaTime()
         updateMusicVolume()
+        if !isMuted, isEngineRunning, let key = currentMusicKey, let buffers = musicLayerBuffers[key] {
+            let activeCount = min(buffers.count, musicLayerNodes.count)
+            for idx in 0..<activeCount where !musicLayerNodes[idx].isPlaying {
+                musicLayerNodes[idx].play()
+            }
+        }
         updateBeatMonitor()
     }
 

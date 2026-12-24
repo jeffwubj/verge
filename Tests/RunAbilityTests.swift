@@ -143,6 +143,27 @@ final class RunAbilityTests: XCTestCase {
     }
     #endif
 
+    func testRushScalesSpeedImmediatelyAndRestoresOnEnd() {
+        let runner = PlayerController(startPosition: CGPoint(x: 0, y: 109))
+        runner.reset(at: CGPoint(x: 0, y: 109))
+        let floor = CGRect(x: -100, y: -300, width: 30000, height: 400)
+        for _ in 0..<180 {
+            _ = runner.advance(dt: 1.0 / 60, input: PlayerInput(), solidRects: [floor], isNearTakeoffEdge: false)
+        }
+        let baseSpeed = runner.velocity.x
+        XCTAssertGreaterThan(baseSpeed, 0)
+
+        runner.setAbility(.rush)
+        XCTAssertEqual(runner.velocity.x, baseSpeed * RunAbility.rush.rushScale, accuracy: 0.01)
+
+        // Re-applying rush while active must not stack the speed multiplier.
+        runner.setAbility(.rush)
+        XCTAssertEqual(runner.velocity.x, baseSpeed * RunAbility.rush.rushScale, accuracy: 0.01)
+
+        runner.setAbility(nil)
+        XCTAssertEqual(runner.velocity.x, baseSpeed, accuracy: 0.01)
+    }
+
     func testRushSpeedsUpAndSlowMotionOnlyScalesTime() {
         let plain = PlayerController(startPosition: CGPoint(x: 0, y: 109))
         let fast = PlayerController(startPosition: CGPoint(x: 0, y: 109))

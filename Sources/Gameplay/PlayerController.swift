@@ -218,8 +218,20 @@ public final class PlayerController {
     public func setAbility(_ ability: RunAbility?) {
         let feet = hitbox.minY
         let wasShrunk = isShrunk
+        let previousRushScale = rushScale
         let hadExtraJumps = activeAbility == .tripleJump || activeAbility == .springShoes
         activeAbility = ability
+        let nextRushScale = rushScale
+        if nextRushScale != previousRushScale {
+            let ratio = nextRushScale / previousRushScale
+            velocity.x = min(effectiveMaxVelocityX, max(0, velocity.x * ratio))
+            if isDashing {
+                dashBaseVelocityX = min(effectiveMaxVelocityX, max(0, dashBaseVelocityX * ratio))
+            }
+            if !isOnFloor && !isFlying && !isDashing {
+                velocity.y *= ratio
+            }
+        }
         abilityGuardCharges = ability?.blocksOneHit == true ? 1 : 0
         if ability == .tripleJump {
             airJumpsRemaining = RunAbility.tripleJump.airJumps

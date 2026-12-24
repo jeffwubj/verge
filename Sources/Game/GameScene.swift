@@ -172,6 +172,8 @@ public final class GameScene: SKScene {
     private let workdayStory = WorkdayStory()
     /// Optional rooftop pigeon reward arcs; endless runs only.
     private let rooftopPigeonGuide = RooftopPigeonGuide()
+    /// City-specific rooftop pigeon word formations that scatter as the runner passes.
+    private let pigeonWordFormation = PigeonWordFormationSystem()
     private let cityEncounter = CityEncounter()
     private let citySignature = CitySignatureTraversal()
     private var lastDistanceMeters = 0
@@ -541,6 +543,7 @@ public final class GameScene: SKScene {
         officeMeeting.reset()
         workdayStory.reset()
         rooftopPigeonGuide.clear()
+        pigeonWordFormation.clear()
         cityEncounter.clear()
         citySignature.clear()
         chaseBoss.reset()
@@ -792,6 +795,7 @@ public final class GameScene: SKScene {
         officeMeeting.reset()
         workdayStory.reset()
         rooftopPigeonGuide.clear()
+        pigeonWordFormation.clear()
         // The previous level's canopy nodes leave with the level reset below;
         // drop the bookkeeping now so nothing stale stays armed.
         canopyBounce.removeAll()
@@ -835,6 +839,7 @@ public final class GameScene: SKScene {
         levelBuilder.stampInkEnabled = !hud.runMode.isDaily
         levelBuilder.reset(theme: palette, seed: telemetryRunSeed, modifiers: activeModifiers, mode: hud.runMode.isDaily ? .legacy : .endless)
         rooftopPigeonGuide.reset(seed: telemetryRunSeed, endless: !hud.runMode.isDaily, worldLayer: worldLayer)
+        pigeonWordFormation.reset(seed: telemetryRunSeed, city: hud.selectedCity, endless: !hud.runMode.isDaily, worldLayer: worldLayer)
         hud.missions.startNewRun()
         missionToastTimer = 0
         lastMissionUpdateDistance = 0
@@ -1472,6 +1477,11 @@ public final class GameScene: SKScene {
 
             case .smashedObstacle:
                 highlights.log(.smashedObstacle)
+                playerNode.spawnSmashBurst(
+                    at: CGPoint(x: controller.hitbox.maxX + 4, y: controller.position.y),
+                    in: foregroundLayer,
+                    color: palette.accent
+                )
                 hitstopTimer = 0.016
                 quake(0.024)
                 incrementCombo()
@@ -1575,6 +1585,7 @@ public final class GameScene: SKScene {
                 clearCraneRails()
                 officeMeeting.finish()
                 rooftopPigeonGuide.dismiss()
+                pigeonWordFormation.dismiss()
                 cityEncounter.clear()
                 citySignature.clear()
                 canopyBounce.removeAll()
@@ -2211,7 +2222,7 @@ public final class GameScene: SKScene {
         flightPickupNodes = remaining
     }
 
-    private enum RoofUse { case tickets, canopy, meeting, flock, encounter, rail, signature, story }
+    private enum RoofUse { case tickets, canopy, meeting, flock, pigeonWord, encounter, rail, signature, story }
 
     // Re-read live owners after each planner. Existing offers keep priority across frames.
     private func reservedRoofs(for use: RoofUse) -> Set<Int> {
@@ -2221,6 +2232,7 @@ public final class GameScene: SKScene {
         if use != .canopy { ids.formUnion(canopyBounce.active.keys) }
         if use != .meeting { ids.formUnion(officeMeeting.reservedRoofs) }
         if use != .flock, let flock = rooftopPigeonGuide.activeChunkIndex { ids.insert(flock) }
+        if use != .pigeonWord, let wordRoof = pigeonWordFormation.activeChunkIndex { ids.insert(wordRoof) }
         if use != .encounter {
             if let index = cityEncounter.index { ids.insert(index) }
             if let crane = cityEncounter.reservedCrane { ids.insert(crane) }
@@ -2248,8 +2260,10 @@ public final class GameScene: SKScene {
                            previousGrounded: previousGrounded)
         if busy {
             rooftopPigeonGuide.dismiss()
+            pigeonWordFormation.dismiss()
         } else {
             updateRooftopPigeonGuide(dt: dt, cameraLeftX: cameraLeft, previous: previous)
+            updatePigeonWordFormation(dt: dt, cameraLeftX: cameraLeft)
         }
         let reserved = reservedRoofs(for: .encounter)
         if let bonus = cityEncounter.update(
@@ -2345,6 +2359,40 @@ public final class GameScene: SKScene {
                 audio.playCollectible()
                 lightHaptic.impactOccurred()
                 playerNode.spawnDustPuff(at: at, count: 5, in: foregroundLayer, color: UIColor(red: 1.0, green: 0.88, blue: 0.34, alpha: 1.0))
+            }
+        }
+    }
+
+    // MARK: - City rooftop pigeon word formations (endless only)
+
+    private func updatePigeonWordFormation(dt: TimeInterval, cameraLeftX: CGFloat) {
+        guard pigeonWordFormation.isEnabled else { return }
+        var frame = RooftopPigeonFrame(
+            dt: dt,
+            playerRect: controller.hitbox,
+            playerX: controller.position.x,
+            playerSpeed: controller.velocity.x,
+            isPlayerOnFloor: controller.isOnFloor,
+            distanceMeters: controller.distanceMeters,
+            chunks: levelBuilder.chunks.map { PigeonChunkSnapshot(chunk: $0) },
+            nextBossWorldX: levelBuilder.nextBossWorldX,
+            attentionBusy: hud.coachCue != nil || hud.districtBanner != nil || controller.isFlying,
+            cameraLeftX: cameraLeftX
+        )
+        frame.cameraRightX = rewardRightEdge
+        let reserved = reservedRoofs(for: .pigeonWord)
+        for event in pigeonWordFormation.update(frame, reservedRoofs: reserved) {
+            switch event {
+            case .formationAppeared, .formationCleared:
+                break
+            case .formationScatterStarted(_, let at):
+                audio.playFlap()
+                playerNode.spawnDustPuff(
+                    at: at,
+                    count: MotionEffectsPolicy.scaledParticleCount(5),
+                    in: foregroundLayer,
+                    color: UIColor(white: 0.96, alpha: 0.85)
+                )
             }
         }
     }
@@ -3261,7 +3309,7 @@ extension GameScene {
         var ids = Array(canopyBounce.active.keys)
         ids.append(contentsOf: craneRailNodes.keys)
         ids.append(contentsOf: officeMeeting.reservedRoofs)
-        ids.append(contentsOf: [ticketRoof, rooftopPigeonGuide.activeChunkIndex, cityEncounter.index].compactMap { $0 })
+        ids.append(contentsOf: [ticketRoof, rooftopPigeonGuide.activeChunkIndex, pigeonWordFormation.activeChunkIndex, cityEncounter.index].compactMap { $0 })
         if let crane = cityEncounter.reservedCrane, crane != cityEncounter.index { ids.append(crane) }
         return ids
     }

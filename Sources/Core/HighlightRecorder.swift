@@ -47,17 +47,17 @@ public final class HighlightRecorder: NSObject, @unchecked Sendable {
 #endif
     public static let maxRunDuration: TimeInterval = 600
     public static let minimumFreeBytes: Int64 = 500 * 1024 * 1024
-    public static let targetFrameRate: Double = 15
+    public static let targetFrameRate: Double = 10
     /// Longest edge of the recorded frame in pixels; bigger screens are scaled down.
-    /// 1920 px (full 1080p landscape) keeps pixel art and fast rooftop motion razor sharp
-    /// when played full-screen or shared.
-    public static let maxFrameEdge: CGFloat = 1920
-    static let captureBudgetMs: Double = 12
+    /// 1280 px (720p landscape) keeps pixel art and rooftop motion crisp while cutting
+    /// pixel readback, scaling, and H.264 encode work by >2x versus 1080p so gameplay stays smooth.
+    public static let maxFrameEdge: CGFloat = 1280
+    static let captureBudgetMs: Double = 6
     /// Capture rate used after a few slow draws, so recording continues without stealing the frame.
-    static let reducedFrameRate: Double = 8
+    static let reducedFrameRate: Double = 6
     /// Skip the opening beat: the first window snapshot was landing as a 50ms hitch at run start.
     private static let captureWarmup: TimeInterval = 0.7
-    public static let videoBitRate = 16_000_000
+    public static let videoBitRate = 8_000_000
     public static let audioBitRate = 128_000
     /// Shared RGB space for frame scaling. Created once; `CGColorSpaceCreateDeviceRGB()` per frame is wasted work.
     private static let rgbColorSpace = CGColorSpaceCreateDeviceRGB()
@@ -141,8 +141,8 @@ public final class HighlightRecorder: NSObject, @unchecked Sendable {
     // MARK: State (main thread)
 
     private let writerQueue = DispatchQueue(label: "net.hyperpurity.offtheclock.highlight-writer", qos: .utility)
-    /// Pixel readback happens here so a capture never waits on the main thread.
-    private let captureQueue = DispatchQueue(label: "net.hyperpurity.offtheclock.highlight-capture", qos: .userInitiated)
+    /// Pixel readback happens here at utility priority so capture never preempts gameplay rendering or audio.
+    private let captureQueue = DispatchQueue(label: "net.hyperpurity.offtheclock.highlight-capture", qos: .utility)
     private var isCapturing = false
     private var isPausedCapture = false
     private var outputURL: URL?
@@ -340,22 +340,24 @@ public final class HighlightRecorder: NSObject, @unchecked Sendable {
         busyLock.lock(); encoderBusy = true; busyLock.unlock()
         captureQueue.async { [weak self] in
             // cgImage() waits for the GPU. Doing that here keeps the wait off gameplay.
-            let readStart = CACurrentMediaTime()
-            let image = texture.cgImage()
-            #if DEBUG
-            let readMs = (CACurrentMediaTime() - readStart) * 1000
-            if readMs > 6 {
-                Self.perfLog.notice("[CAPTURE] readback=\(readMs, format: .fixed(precision: 1))ms size=\(image.width)x\(image.height)")
-            }
-            #endif
-            // Scale here so the writer only sees the bounded frame, and the native
-            // snapshot can be released before encode. High-quality filtering keeps
-            // the runner and rooftop edges readable after the downscale.
-            let scaled = Self.scaledImage(image, to: size) ?? image
-            self?.writerQueue.async {
-                self?.writeVideo(image: scaled, seconds: seconds, size: size)
-                guard let self else { return }
-                self.busyLock.lock(); self.encoderBusy = false; self.busyLock.unlock()
+            autoreleasepool {
+                let readStart = CACurrentMediaTime()
+                let image = texture.cgImage()
+                #if DEBUG
+                let readMs = (CACurrentMediaTime() - readStart) * 1000
+                if readMs > 6 {
+                    Self.perfLog.notice("[CAPTURE] readback=\(readMs, format: .fixed(precision: 1))ms size=\(image.width)x\(image.height)")
+                }
+                #endif
+                // Draw directly into the writer's CVPixelBuffer in a single pass instead of
+                // allocating an intermediate full-frame bitmap + CGImage copy.
+                self?.writerQueue.async {
+                    autoreleasepool {
+                        self?.writeVideo(image: image, seconds: seconds, size: size)
+                    }
+                    guard let self else { return }
+                    self.busyLock.lock(); self.encoderBusy = false; self.busyLock.unlock()
+                }
             }
         }
     }
@@ -383,13 +385,12 @@ public final class HighlightRecorder: NSObject, @unchecked Sendable {
         guard let seconds = mapToClock(host) else { return }
 
         busyLock.lock(); encoderBusy = true; busyLock.unlock()
-        captureQueue.async { [weak self] in
-            let scaled = Self.scaledImage(image, to: size) ?? image
-            self?.writerQueue.async {
-                self?.writeVideo(image: scaled, seconds: seconds, size: size)
-                guard let self else { return }
-                self.busyLock.lock(); self.encoderBusy = false; self.busyLock.unlock()
+        writerQueue.async { [weak self] in
+            autoreleasepool {
+                self?.writeVideo(image: image, seconds: seconds, size: size)
             }
+            guard let self else { return }
+            self.busyLock.lock(); self.encoderBusy = false; self.busyLock.unlock()
         }
     }
 
@@ -487,7 +488,7 @@ public final class HighlightRecorder: NSObject, @unchecked Sendable {
             space: rgbColorSpace,
             bitmapInfo: CGImageAlphaInfo.premultipliedFirst.rawValue | CGBitmapInfo.byteOrder32Little.rawValue
         ) else { return nil }
-        context.interpolationQuality = .high
+        context.interpolationQuality = .medium
         context.draw(image, in: CGRect(x: 0, y: 0, width: width, height: height))
         return context.makeImage()
     }
@@ -575,7 +576,9 @@ public final class HighlightRecorder: NSObject, @unchecked Sendable {
             space: Self.rgbColorSpace,
             bitmapInfo: CGImageAlphaInfo.premultipliedFirst.rawValue | CGBitmapInfo.byteOrder32Little.rawValue
         )
-        context?.interpolationQuality = .high
+        let targetWidth = Int(size.width)
+        let targetHeight = Int(size.height)
+        context?.interpolationQuality = (image.width == targetWidth && image.height == targetHeight) ? .none : .medium
         context?.draw(image, in: CGRect(x: 0, y: 0, width: size.width, height: size.height))
         CVPixelBufferUnlockBaseAddress(pixelBuffer, [])
         guard context != nil else { return }

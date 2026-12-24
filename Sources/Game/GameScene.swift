@@ -1328,7 +1328,7 @@ public final class GameScene: SKScene {
         isFirstPhysicsTickAfterReset = false
 
         hudSyncTimer += dt
-        if hudSyncTimer >= 0.05 {
+        if hudSyncTimer >= 1.0 / 15.0 {
             hudSyncTimer = 0
             pushHUDStats(force: false)
         }

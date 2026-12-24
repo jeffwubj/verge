@@ -277,7 +277,11 @@ public struct MenuOverlayView: View {
     }
 
     private func drawerButton(showsJobTitle: Bool) -> some View {
-        Button {
+        let claimable = hud.missions.claimableAchievementCount
+        return Button {
+            if claimable > 0 {
+                drawerTab = .missions
+            }
             showDrawer = true
         } label: {
             HStack(spacing: 5) {
@@ -309,7 +313,19 @@ public struct MenuOverlayView: View {
             .padding(.horizontal, 10)
             .padding(.vertical, 8)
             .background(capsuleSurface)
-            .overlay(capsuleBorder(highlighted: false))
+            .overlay(capsuleBorder(highlighted: claimable > 0))
+            .overlay(alignment: .topTrailing) {
+                if claimable > 0 {
+                    Text("\(claimable)")
+                        .font(.system(size: 9, weight: .black, design: .rounded))
+                        .monospacedDigit()
+                        .foregroundStyle(Color(red: 0.08, green: 0.09, blue: 0.12))
+                        .frame(minWidth: 16, minHeight: 16)
+                        .background(Circle().fill(Color(hex: 0xFFE066)))
+                        .overlay(Circle().stroke(palette.hudBgColor, lineWidth: 1.5))
+                        .offset(x: 4, y: -4)
+                }
+            }
         }
         .buttonStyle(MenuSpringButtonStyle())
     }
@@ -454,13 +470,16 @@ public struct MenuOverlayView: View {
                 MenuTitleView(accent: palette.accentColor)
 
                 Text(L10n.subtitle)
-                    .font(.system(size: 14, weight: .bold, design: .rounded))
-                    .tracking(L10n.usesIdeographicTitle ? 3.6 : 1.2)
-                    .foregroundStyle(.white.opacity(0.92))
+                    .font(.system(size: 13.5, weight: .bold, design: .rounded))
+                    .tracking(L10n.usesIdeographicTitle ? 3.2 : 1.1)
+                    .foregroundStyle(.white.opacity(0.96))
                     .minimumScaleFactor(0.7)
                     .lineLimit(1)
-                    .padding(.horizontal, 8)
-                    .shadow(color: .black.opacity(0.5), radius: 4, x: 0, y: 1)
+                    .padding(.horizontal, 14)
+                    .padding(.vertical, 4)
+                    .background(Capsule().fill(Color.black.opacity(0.32)))
+                    .overlay(Capsule().stroke(.white.opacity(0.14), lineWidth: 0.6))
+                    .shadow(color: .black.opacity(0.38), radius: 6, x: 0, y: 2)
             }
 
             Button(action: onStart) {
@@ -512,7 +531,7 @@ public struct MenuOverlayView: View {
         ScrollViewReader { proxy in
             ScrollView(.horizontal, showsIndicators: false) {
                 cityPickerRow
-                    .padding(.horizontal, 12)
+                    .padding(.horizontal, 16)
             }
             .scrollBounceBehavior(.basedOnSize, axes: .horizontal)
             .mask(scrollEdgeFade)
@@ -550,17 +569,17 @@ public struct MenuOverlayView: View {
                         Circle()
                             .fill(accent)
                             .frame(width: 7, height: 7)
-                            .overlay(Circle().stroke(.white.opacity(isSelected ? 0.72 : 0.36), lineWidth: 0.6))
+                            .overlay(Circle().stroke(.white.opacity(isSelected ? 0.78 : 0.42), lineWidth: 0.6))
 
                         Text(L10n.cityLabel(for: city))
                             .lineLimit(1)
                             .font(.system(size: 12, weight: isSelected ? .bold : .semibold, design: .rounded))
-                            .foregroundStyle(isSelected ? .white : .white.opacity(unlocked ? (hasArt ? 0.84 : 0.72) : 0.45))
+                            .foregroundStyle(isSelected ? .white : .white.opacity(unlocked ? 0.92 : 0.76))
 
                         if !unlocked {
                             Image(systemName: "lock.fill")
                                 .font(.system(size: 8.5, weight: .bold))
-                                .foregroundStyle(.white.opacity(0.6))
+                                .foregroundStyle(.white.opacity(0.78))
                         } else if isSelected && !hasArt {
                             Image(systemName: "sparkles")
                                 .font(.system(size: 8.5, weight: .bold))
@@ -568,20 +587,20 @@ public struct MenuOverlayView: View {
                         }
                     }
                     .padding(.horizontal, 10)
-                    .padding(.vertical, 7)
+                    .padding(.vertical, 6.5)
                     .background(
                         Capsule()
-                            .fill(isSelected ? palette.hudBgColor.opacity(0.94) : Color.black.opacity(0.30))
+                            .fill(isSelected ? palette.hudBgColor.opacity(0.95) : Color.black.opacity(0.56))
                     )
                     .overlay(
                         Capsule()
                             .stroke(
-                                isSelected ? accent : Color.white.opacity(hasArt ? 0.18 : 0.11),
-                                lineWidth: isSelected ? 1.3 : 0.75
+                                isSelected ? accent : Color.white.opacity(unlocked ? 0.26 : 0.20),
+                                lineWidth: isSelected ? 1.4 : 0.8
                             )
                     )
                     .shadow(
-                        color: isSelected ? accent.opacity(0.32) : .clear,
+                        color: isSelected ? accent.opacity(0.36) : .clear,
                         radius: 5,
                         x: 0,
                         y: 2
@@ -652,16 +671,16 @@ public struct MenuOverlayView: View {
                         }
                     }
                     .padding(.horizontal, 10)
-                    .padding(.vertical, 7)
+                    .padding(.vertical, 6.5)
                     .background(
                         Capsule()
-                            .fill(isSelected ? themePalette.hudBgColor.opacity(0.92) : Color.black.opacity(0.32))
+                            .fill(isSelected ? themePalette.hudBgColor.opacity(0.95) : Color.black.opacity(0.56))
                     )
                     .overlay(
                         Capsule()
                             .stroke(
-                                isSelected ? themePalette.accentColor : Color.white.opacity(unlocked ? 0.18 : 0.10),
-                                lineWidth: isSelected ? 1.35 : 0.75
+                                isSelected ? themePalette.accentColor : Color.white.opacity(unlocked ? 0.24 : 0.12),
+                                lineWidth: isSelected ? 1.4 : 0.8
                             )
                     )
                     .shadow(
@@ -688,8 +707,8 @@ public struct MenuOverlayView: View {
         LinearGradient(
             stops: [
                 .init(color: .clear, location: 0),
-                .init(color: .black, location: 0.02),
-                .init(color: .black, location: 0.98),
+                .init(color: .black, location: 0.015),
+                .init(color: .black, location: 0.985),
                 .init(color: .clear, location: 1)
             ],
             startPoint: .leading,
@@ -704,13 +723,13 @@ public struct MenuOverlayView: View {
             : "\(base) · \(L10n.artComingSoonTag)"
         return Text(text)
             .font(.system(size: 11, weight: .semibold, design: .rounded))
-            .foregroundStyle(.white.opacity(0.88))
+            .foregroundStyle(.white.opacity(0.94))
             .lineLimit(1)
             .minimumScaleFactor(0.78)
-            .padding(.horizontal, 10)
+            .padding(.horizontal, 11)
             .padding(.vertical, 4)
-            .background(Capsule().fill(Color.black.opacity(0.28)))
-            .overlay(Capsule().stroke(.white.opacity(0.10), lineWidth: 0.6))
+            .background(Capsule().fill(Color.black.opacity(0.50)))
+            .overlay(Capsule().stroke(.white.opacity(0.16), lineWidth: 0.6))
             .allowsHitTesting(false)
     }
 
@@ -744,7 +763,12 @@ public struct MenuOverlayView: View {
 
                     // Segmented tab picker
                     HStack(spacing: 3) {
-                        drawerTabPill(title: L10n.drawerTabMissions, icon: "checklist", tab: .missions)
+                        drawerTabPill(
+                            title: L10n.drawerTabMissions,
+                            icon: "checklist",
+                            tab: .missions,
+                            badgeCount: store.claimableAchievementCount
+                        )
                         drawerTabPill(title: L10n.drawerTabShop, icon: "bag.fill", tab: .shop)
                     }
                     .padding(3)
@@ -778,15 +802,18 @@ public struct MenuOverlayView: View {
                     }
                 }
 
-                // Content area — tight, balanced, zero dead space
-                if drawerTab == .missions {
-                    missionsTabContent(store: store, level: level)
-                } else {
-                    shopTabContent(store: store)
+                // Content area — scrolls safely on shorter landscape devices
+                ScrollView(.vertical, showsIndicators: false) {
+                    if drawerTab == .missions {
+                        missionsTabContent(store: store, level: level)
+                    } else {
+                        shopTabContent(store: store)
+                    }
                 }
+                .scrollBounceBehavior(.basedOnSize)
             }
             .padding(14)
-            .frame(maxWidth: 660)
+            .frame(maxWidth: 660, maxHeight: 358)
             .background(
                 RoundedRectangle(cornerRadius: 20, style: .continuous)
                     .fill(.ultraThinMaterial)
@@ -801,7 +828,7 @@ public struct MenuOverlayView: View {
         }
     }
 
-    private func drawerTabPill(title: String, icon: String, tab: DrawerTab) -> some View {
+    private func drawerTabPill(title: String, icon: String, tab: DrawerTab, badgeCount: Int = 0) -> some View {
         let active = drawerTab == tab
         return Button {
             selectionHaptic()
@@ -815,6 +842,15 @@ public struct MenuOverlayView: View {
                 Text(title)
                     .font(.system(size: 11.5, weight: active ? .black : .semibold, design: .rounded))
                     .lineLimit(1)
+                if badgeCount > 0 {
+                    Text("\(badgeCount)")
+                        .font(.system(size: 9, weight: .black, design: .rounded))
+                        .monospacedDigit()
+                        .foregroundStyle(Color(red: 0.08, green: 0.09, blue: 0.12))
+                        .padding(.horizontal, 4.5)
+                        .padding(.vertical, 1)
+                        .background(Capsule().fill(Color(hex: 0xFFE066)))
+                }
             }
             .foregroundStyle(active ? accentForeground : .white.opacity(0.76))
             .padding(.horizontal, 10)
@@ -926,8 +962,8 @@ public struct MenuOverlayView: View {
                                 .background(Capsule().fill(Color(hex: 0xFFE066).opacity(0.16)))
                         }
                     }
-                    .padding(11)
-                    .frame(maxWidth: .infinity, minHeight: 96, alignment: .topLeading)
+                    .padding(10)
+                    .frame(maxWidth: .infinity, minHeight: 82, alignment: .topLeading)
                     .background(RoundedRectangle(cornerRadius: 13, style: .continuous).fill(.white.opacity(0.08)))
                     .overlay(RoundedRectangle(cornerRadius: 13, style: .continuous).stroke(mission.isCompleted ? Color.green.opacity(0.45) : .white.opacity(0.14), lineWidth: 0.9))
                 }
@@ -937,7 +973,7 @@ public struct MenuOverlayView: View {
             VStack(alignment: .leading, spacing: 6) {
                 Text(L10n.achievementsTitle)
                     .font(.system(size: 10.5, weight: .bold, design: .rounded))
-                    .foregroundStyle(.white.opacity(0.72))
+                    .foregroundStyle(.white.opacity(0.76))
 
                 ScrollView(.horizontal, showsIndicators: false) {
                     HStack(spacing: 7) {
@@ -998,7 +1034,19 @@ public struct MenuOverlayView: View {
                             .disabled(!canClaim)
                         }
                     }
+                    .padding(.trailing, 10)
                 }
+                .mask(
+                    LinearGradient(
+                        stops: [
+                            .init(color: .black, location: 0),
+                            .init(color: .black, location: 0.94),
+                            .init(color: .clear, location: 1)
+                        ],
+                        startPoint: .leading,
+                        endPoint: .trailing
+                    )
+                )
             }
         }
     }
@@ -1052,6 +1100,8 @@ public struct MenuOverlayView: View {
                         shopCard(
                             name: L10n.skinDisplayName(for: skin),
                             hexes: skin.previewHexes,
+                            category: .trails,
+                            tintBlend: 0,
                             price: skin.price,
                             owned: owned,
                             equipped: equipped,
@@ -1078,6 +1128,8 @@ public struct MenuOverlayView: View {
                         shopCard(
                             name: L10n.auraDisplayName(for: aura),
                             hexes: aura.previewHexes,
+                            category: .auras,
+                            tintBlend: aura == .none ? 0 : 1,
                             price: aura.price,
                             owned: owned,
                             equipped: equipped,
@@ -1104,6 +1156,8 @@ public struct MenuOverlayView: View {
                         shopCard(
                             name: L10n.tintDisplayName(for: tint),
                             hexes: [tint.tintHex, 0xC9B28A],
+                            category: .tints,
+                            tintBlend: tint.blendFactor,
                             price: tint.price,
                             owned: owned,
                             equipped: equipped,
@@ -1161,6 +1215,8 @@ public struct MenuOverlayView: View {
     private func shopCard(
         name: String,
         hexes: [UInt32],
+        category: ShopCategory,
+        tintBlend: Double,
         price: Int,
         owned: Bool,
         equipped: Bool,
@@ -1169,20 +1225,7 @@ public struct MenuOverlayView: View {
     ) -> some View {
         Button(action: action) {
             VStack(spacing: 6) {
-                // Live gradient swatch strip
-                RoundedRectangle(cornerRadius: 6, style: .continuous)
-                    .fill(
-                        LinearGradient(
-                            colors: hexes.map { Color(hex: $0) },
-                            startPoint: .leading,
-                            endPoint: .trailing
-                        )
-                    )
-                    .frame(height: 16)
-                    .overlay(
-                        RoundedRectangle(cornerRadius: 6, style: .continuous)
-                            .stroke(.white.opacity(equipped ? 0.8 : 0.25), lineWidth: 0.8)
-                    )
+                shopItemPreview(category: category, hexes: hexes, tintBlend: tintBlend, equipped: equipped)
 
                 Text(name)
                     .font(.system(size: 11.5, weight: equipped ? .black : .bold, design: .rounded))
@@ -1215,10 +1258,10 @@ public struct MenuOverlayView: View {
                             .font(.system(size: 10, weight: .heavy, design: .rounded))
                             .monospacedDigit()
                     }
-                    .foregroundStyle(canAfford ? Color(hex: 0xFFE066) : .white.opacity(0.45))
+                    .foregroundStyle(canAfford ? Color(hex: 0xFFE066) : .white.opacity(0.55))
                     .padding(.horizontal, 8)
                     .padding(.vertical, 2.5)
-                    .background(Capsule().fill(canAfford ? Color(hex: 0xFFE066).opacity(0.18) : .white.opacity(0.06)))
+                    .background(Capsule().fill(canAfford ? Color(hex: 0xFFE066).opacity(0.18) : .white.opacity(0.08)))
                 }
             }
             .padding(9)
@@ -1229,10 +1272,91 @@ public struct MenuOverlayView: View {
             )
             .overlay(
                 RoundedRectangle(cornerRadius: 12, style: .continuous)
-                    .stroke(equipped ? palette.accentColor : (canAfford && !owned ? Color(hex: 0xFFE066).opacity(0.42) : .white.opacity(0.13)), lineWidth: equipped ? 1.4 : 0.85)
+                    .stroke(equipped ? palette.accentColor : (canAfford && !owned ? Color(hex: 0xFFE066).opacity(0.45) : .white.opacity(0.14)), lineWidth: equipped ? 1.4 : 0.85)
             )
         }
         .buttonStyle(MenuSpringButtonStyle())
+    }
+
+    @ViewBuilder
+    private func shopItemPreview(category: ShopCategory, hexes: [UInt32], tintBlend: Double, equipped: Bool) -> some View {
+        let colors = hexes.map { Color(hex: $0) }
+        let leadColor = colors.first ?? .white
+        let tailColor = colors.last ?? leadColor
+        ZStack {
+            RoundedRectangle(cornerRadius: 9, style: .continuous)
+                .fill(Color.black.opacity(0.32))
+                .overlay(
+                    RoundedRectangle(cornerRadius: 9, style: .continuous)
+                        .stroke(.white.opacity(equipped ? 0.35 : 0.12), lineWidth: 0.7)
+                )
+
+            switch category {
+            case .trails:
+                HStack(spacing: 4) {
+                    Circle().fill(tailColor.opacity(0.35)).frame(width: 4, height: 4)
+                    Circle().fill(tailColor.opacity(0.65)).frame(width: 6, height: 6)
+                    Capsule()
+                        .fill(LinearGradient(colors: colors.reversed(), startPoint: .leading, endPoint: .trailing))
+                        .frame(height: 8)
+                        .shadow(color: leadColor.opacity(0.65), radius: 5)
+                    RoundedRectangle(cornerRadius: 2)
+                        .fill(.white)
+                        .frame(width: 8, height: 8)
+                        .rotationEffect(.degrees(45))
+                        .shadow(color: leadColor.opacity(0.8), radius: 4)
+                }
+                .padding(.horizontal, 12)
+
+            case .auras:
+                ZStack {
+                    if tintBlend > 0 {
+                        Circle()
+                            .stroke(
+                                AngularGradient(colors: colors + [leadColor], center: .center),
+                                lineWidth: 2.2
+                            )
+                            .frame(width: 30, height: 30)
+                            .shadow(color: leadColor.opacity(0.72), radius: 6)
+                        Circle()
+                            .fill(leadColor.opacity(0.16))
+                            .frame(width: 26, height: 26)
+                    } else {
+                        Circle()
+                            .stroke(.white.opacity(0.20), style: StrokeStyle(lineWidth: 1, dash: [3, 3]))
+                            .frame(width: 26, height: 26)
+                    }
+                    ShopSpritePreview.image
+                        .resizable()
+                        .interpolation(.none)
+                        .scaledToFit()
+                        .frame(width: 22, height: 22)
+                }
+
+            case .tints:
+                ZStack {
+                    Circle()
+                        .fill(leadColor.opacity(tintBlend > 0 ? 0.18 : 0.06))
+                        .frame(width: 30, height: 30)
+                    ShopSpritePreview.image
+                        .resizable()
+                        .interpolation(.none)
+                        .scaledToFit()
+                        .frame(width: 28, height: 28)
+                        .overlay {
+                            if tintBlend > 0 {
+                                ShopSpritePreview.image
+                                    .resizable()
+                                    .interpolation(.none)
+                                    .scaledToFit()
+                                    .colorMultiply(leadColor)
+                                    .opacity(min(0.82, tintBlend * 2.1))
+                            }
+                        }
+                }
+            }
+        }
+        .frame(height: 36)
     }
 
     /// Animated one-thumb gesture legend: tap, swipe down, swipe right, swipe up.
@@ -1244,11 +1368,10 @@ public struct MenuOverlayView: View {
             GestureLegendRow(tint: palette.accentColor, compact: true)
                 .fixedSize(horizontal: true, vertical: false)
         }
-        .frame(maxWidth: .infinity)
-        .padding(.horizontal, 12)
+        .padding(.horizontal, 14)
         .padding(.vertical, 6)
-        .background(Capsule().fill(Color.black.opacity(0.38)))
-        .overlay(Capsule().stroke(.white.opacity(0.14), lineWidth: 0.7))
+        .background(Capsule().fill(Color.black.opacity(0.46)))
+        .overlay(Capsule().stroke(.white.opacity(0.18), lineWidth: 0.7))
         .allowsHitTesting(false)
     }
 
@@ -1372,6 +1495,23 @@ private struct MenuTitleView: View {
         }
         .accessibilityAddTraits(.isHeader)
     }
+}
+
+private enum ShopSpritePreview {
+    /// First 30x30 pixel frame cropped cleanly from `Assets/images/player.png`.
+    static let image: Image = {
+        guard let url = Bundle.main.url(forResource: "player", withExtension: "png", subdirectory: "images"),
+              let sheet = UIImage(contentsOfFile: url.path),
+              let cg = sheet.cgImage else {
+            return Image(systemName: "figure.run")
+        }
+        let frameHeight = cg.height
+        let cropRect = CGRect(x: 0, y: 0, width: frameHeight, height: frameHeight)
+        guard let cropped = cg.cropping(to: cropRect) else {
+            return Image(systemName: "figure.run")
+        }
+        return Image(uiImage: UIImage(cgImage: cropped, scale: 1, orientation: .up))
+    }()
 }
 
 private struct MenuSpringButtonStyle: ButtonStyle {

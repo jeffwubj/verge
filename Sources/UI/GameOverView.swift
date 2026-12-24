@@ -91,10 +91,10 @@ public struct GameOverView: View {
                     statusRow
 
                     ScrollView(.vertical, showsIndicators: false) {
-                        VStack(spacing: 9) {
+                        VStack(spacing: 10) {
                             if let replay {
                                 replayStage(replay)
-                                    .frame(height: 132)
+                                    .frame(height: 124)
                             }
                             railResultBlock
                             if !stats.epitaph.isEmpty {
@@ -103,10 +103,11 @@ public struct GameOverView: View {
                             if hud.showSlideTipOnGameOver {
                                 slideTipLine
                             }
+                            railMissionCard
                         }
                     }
 
-                    Spacer(minLength: 0)
+                    Spacer(minLength: 4)
 
                     railActionBlock
                 }
@@ -116,7 +117,7 @@ public struct GameOverView: View {
                 .frame(maxHeight: .infinity)
                 .background(
                     Rectangle()
-                        .fill(Color.black.opacity(0.56))
+                        .fill(Color.black.opacity(0.68))
                         .background(.ultraThinMaterial.opacity(0.55))
                         .ignoresSafeArea(edges: [.top, .bottom, .trailing])
                 )
@@ -160,31 +161,39 @@ public struct GameOverView: View {
         let sharp = stats.outfitStage <= 1
         return HStack(spacing: 6) {
             if hud.runMode.isDaily {
-                    Text(L10n.dailyBadge)
-                    .font(.system(size: 11, weight: .black, design: .rounded))
-                    .tracking(1.4)
+                Text(L10n.dailyBadge)
+                    .font(.system(size: 10.5, weight: .black, design: .rounded))
+                    .tracking(1.2)
                     .foregroundStyle(.white)
-                    .padding(.horizontal, 9)
-                    .padding(.vertical, 4)
+                    .padding(.horizontal, 8)
+                    .padding(.vertical, 3.5)
                     .background(Capsule().fill(.white.opacity(0.18)))
                     .overlay(Capsule().stroke(.white.opacity(0.28), lineWidth: 0.8))
             }
             if stats.isNewRecord {
-                HStack(spacing: 5) {
+                HStack(spacing: 4) {
                     Image(systemName: "crown.fill")
-                        .font(.system(size: 10, weight: .black))
+                        .font(.system(size: 9.5, weight: .black))
                     Text(hud.runMode.isDaily ? L10n.dailyBest : L10n.newRecord)
-                        .font(.system(size: 11, weight: .black, design: .rounded))
-                        .tracking(1.6)
+                        .font(.system(size: 10.5, weight: .black, design: .rounded))
+                        .tracking(1.2)
                 }
                 .foregroundStyle(accentForeground)
-                .padding(.horizontal, 12)
-                .padding(.vertical, 4)
+                .padding(.horizontal, 10)
+                .padding(.vertical, 3.5)
                 .background(
                     Capsule()
                         .fill(palette.accentColor)
                         .shadow(color: palette.accentColor.opacity(0.55), radius: 8, x: 0, y: 2)
                 )
+            } else {
+                Text("\(hud.selectedCity.profile.shortCode) · \(L10n.themeLabel(for: hud.selectedTheme))")
+                    .font(.system(size: 10.5, weight: .bold, design: .rounded))
+                    .foregroundStyle(.white.opacity(0.76))
+                    .padding(.horizontal, 8)
+                    .padding(.vertical, 3.5)
+                    .background(Capsule().fill(.white.opacity(0.10)))
+                    .overlay(Capsule().stroke(.white.opacity(0.18), lineWidth: 0.7))
             }
 
             Spacer(minLength: 4)
@@ -527,16 +536,87 @@ public struct GameOverView: View {
             }
 
             HStack(spacing: 5) {
-                compactStat(icon: "flame.fill", value: "×\(max(1, stats.maxCombo))")
-                compactStat(icon: "scope", value: "\(stats.perfectJumps)")
-                compactStat(icon: "arrow.down", value: "\(stats.slides)")
-                compactStat(icon: "bolt.fill", value: "\(stats.dashes)")
+                compactStat(icon: "flame.fill", value: "×\(max(1, stats.maxCombo))", label: L10n.maxCombo)
+                compactStat(icon: "scope", value: "\(stats.perfectJumps)", label: L10n.perfectJumps)
+                compactStat(icon: "arrow.down", value: "\(stats.slides)", label: L10n.slides)
+                compactStat(icon: "bolt.fill", value: "\(stats.dashes)", label: L10n.dashes)
                 if stats.flights > 0 {
-                    compactStat(icon: "paperplane.fill", value: "\(stats.flights)", tint: Color(red: 1.0, green: 0.85, blue: 0.25))
+                    compactStat(icon: "paperplane.fill", value: "\(stats.flights)", label: L10n.statFlights, tint: Color(red: 1.0, green: 0.85, blue: 0.25))
                 }
                 Spacer(minLength: 0)
             }
         }
+    }
+
+    private var railMissionCard: some View {
+        let store = hud.missions
+        let claimable = store.claimableAchievementCount
+        return VStack(alignment: .leading, spacing: 6) {
+            HStack(spacing: 6) {
+                Text("LV.\(store.level)")
+                    .font(.system(size: 10.5, weight: .black, design: .rounded))
+                    .foregroundStyle(accentForeground)
+                    .padding(.horizontal, 6)
+                    .padding(.vertical, 1.5)
+                    .background(Capsule().fill(palette.accentColor))
+                Text(L10n.jobTitle(forLevel: store.level))
+                    .font(.system(size: 11, weight: .bold, design: .rounded))
+                    .foregroundStyle(.white.opacity(0.9))
+                Spacer(minLength: 2)
+                if claimable > 0 {
+                    HStack(spacing: 3) {
+                        Image(systemName: "gift.fill")
+                            .font(.system(size: 9))
+                        Text("\(claimable)")
+                            .font(.system(size: 9.5, weight: .black, design: .rounded))
+                            .monospacedDigit()
+                    }
+                    .foregroundStyle(Color(red: 0.08, green: 0.09, blue: 0.12))
+                    .padding(.horizontal, 6)
+                    .padding(.vertical, 1.5)
+                    .background(Capsule().fill(Color(hex: 0xFFE066)))
+                } else {
+                    Text("\(store.totalXP % MissionStore.xpPerLevel)/\(MissionStore.xpPerLevel) XP")
+                        .font(.system(size: 9.5, weight: .bold, design: .rounded))
+                        .monospacedDigit()
+                        .foregroundStyle(.white.opacity(0.62))
+                }
+            }
+
+            GeometryReader { geo in
+                ZStack(alignment: .leading) {
+                    Capsule().fill(.white.opacity(0.14))
+                    Capsule()
+                        .fill(LinearGradient(colors: [palette.accentColor, Color(hex: 0xFFE066)], startPoint: .leading, endPoint: .trailing))
+                        .frame(width: max(3, geo.size.width * store.levelProgressFraction))
+                }
+            }
+            .frame(height: 4)
+
+            VStack(spacing: 4) {
+                ForEach(store.activeMissions.prefix(3)) { mission in
+                    HStack(spacing: 6) {
+                        Image(systemName: mission.isCompleted ? "checkmark.circle.fill" : "circle.dashed")
+                            .font(.system(size: 10, weight: .bold))
+                            .foregroundStyle(mission.isCompleted ? Color.green : .white.opacity(0.48))
+                        Text(mission.shortTitle)
+                            .font(.system(size: 10.5, weight: .semibold, design: .rounded))
+                            .foregroundStyle(.white.opacity(0.84))
+                            .lineLimit(1)
+                            .minimumScaleFactor(0.8)
+                        Spacer(minLength: 4)
+                        Text("\(min(mission.current, mission.target))/\(mission.target)")
+                            .font(.system(size: 10, weight: .bold, design: .rounded))
+                            .monospacedDigit()
+                            .foregroundStyle(mission.isCompleted ? Color.green : .white.opacity(0.65))
+                    }
+                }
+            }
+        }
+        .padding(.horizontal, 10)
+        .padding(.vertical, 8)
+        .background(RoundedRectangle(cornerRadius: 12, style: .continuous).fill(.white.opacity(0.07)))
+        .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous).stroke(.white.opacity(0.14), lineWidth: 0.8))
     }
 
     private var railActionBlock: some View {
@@ -688,18 +768,18 @@ public struct GameOverView: View {
             Spacer(minLength: 4)
 
             HStack(spacing: 5) {
-                compactStat(icon: "flame.fill", value: "×\(max(1, stats.maxCombo))")
-                compactStat(icon: "scope", value: "\(stats.perfectJumps)")
-                compactStat(icon: "arrow.down", value: "\(stats.slides)")
-                compactStat(icon: "bolt.fill", value: "\(stats.dashes)")
+                compactStat(icon: "flame.fill", value: "×\(max(1, stats.maxCombo))", label: L10n.maxCombo)
+                compactStat(icon: "scope", value: "\(stats.perfectJumps)", label: L10n.perfectJumps)
+                compactStat(icon: "arrow.down", value: "\(stats.slides)", label: L10n.slides)
+                compactStat(icon: "bolt.fill", value: "\(stats.dashes)", label: L10n.dashes)
                 if stats.flights > 0 {
-                    compactStat(icon: "paperplane.fill", value: "\(stats.flights)", tint: Color(red: 1.0, green: 0.85, blue: 0.25))
+                    compactStat(icon: "paperplane.fill", value: "\(stats.flights)", label: L10n.statFlights, tint: Color(red: 1.0, green: 0.85, blue: 0.25))
                 }
             }
         }
     }
 
-    private func compactStat(icon: String, value: String, tint: Color = .white) -> some View {
+    private func compactStat(icon: String, value: String, label: String, tint: Color = .white) -> some View {
         HStack(spacing: 3) {
             Image(systemName: icon)
                 .font(.system(size: 8.5, weight: .black))
@@ -711,7 +791,9 @@ public struct GameOverView: View {
         }
         .padding(.horizontal, 7)
         .padding(.vertical, 5)
-        .background(RoundedRectangle(cornerRadius: 8, style: .continuous).fill(.white.opacity(0.06)))
+        .background(RoundedRectangle(cornerRadius: 8, style: .continuous).fill(.white.opacity(0.07)))
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel("\(label) \(value)")
     }
 
     private var highlightSaveMessage: String? {
@@ -1227,6 +1309,17 @@ private struct GameOverPressStyle: ButtonStyle {
             .scaleEffect(configuration.isPressed ? 0.94 : 1.0)
             .brightness(configuration.isPressed ? 0.06 : 0)
             .animation(.spring(response: 0.14, dampingFraction: 0.72), value: configuration.isPressed)
+    }
+}
+
+private extension Color {
+    init(hex: UInt32) {
+        self.init(
+            .sRGB,
+            red: Double((hex >> 16) & 0xFF) / 255,
+            green: Double((hex >> 8) & 0xFF) / 255,
+            blue: Double(hex & 0xFF) / 255
+        )
     }
 }
 

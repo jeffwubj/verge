@@ -149,8 +149,8 @@ for y in 0..<gridSize {
 }
 
 // 2. Low Golden Setting Sun (6:00 PM Freedom!) shining cleanly behind the jumper!
-fillCircle(37.0, 31.0, 14.5, sunMid)
-fillCircle(37.0, 31.0, 10.5, sunCore)
+fillCircle(39.0, 29.0, 15.0, sunMid)
+fillCircle(39.0, 29.0, 11.2, sunCore)
 
 // 3. Distant City Skyline
 let skyBlocks: [(Int, Int, Int)] = [
@@ -196,11 +196,10 @@ fillRect(50, 55, 14, 2, roofRim)
 
 // 6. Fluttering White Memo Papers bursting behind the salaryman!
 let papers: [(Int, Int, Int, Int)] = [
-    (22, 20, 5, 3),
-    (27, 13, 4, 3),
-    (20, 32, 4, 3),
-    (26, 39, 5, 3),
-    (34, 15, 3, 2)
+    (22, 19, 5, 3),
+    (27, 11, 4, 3),
+    (21, 29, 4, 2),
+    (32, 14, 3, 2)
 ]
 for (px, py, pw, ph) in papers {
     fillRect(px, py, pw, ph, paperWhite)
@@ -210,12 +209,12 @@ for (px, py, pw, ph) in papers {
 // 7. Hero: Middle-aged Salaryman leaping boldly right in Camel Trench Coat!
 // Speed streaks
 drawLine(22, 26, 30, 26, thickness: 1, paperWhite)
-drawLine(24, 36, 31, 36, thickness: 1, sunMid)
+drawLine(24, 36, 30, 36, thickness: 1, sunMid)
 
 // Flowing camel trench-coat skirt swept dramatically backward
-drawLine(34, 34, 22, 39, thickness: 4, coatShade)
-drawLine(35, 32, 25, 36, thickness: 4, coatMain)
-drawLine(34, 31, 25, 34, thickness: 1, coatHi)
+drawLine(34, 34, 22, 38, thickness: 4, coatShade)
+drawLine(35, 32, 24, 35, thickness: 4, coatMain)
+drawLine(34, 31, 25, 33, thickness: 1, coatHi)
 
 // Back bent leg (charcoal slacks + shoe)
 drawLine(38, 36, 33, 42, thickness: 3, RGB(0x141720))
@@ -228,15 +227,16 @@ drawLine(46, 39, 49, 45, thickness: 3, suitDark)
 fillRect(48, 44, 6, 3, shoeDark)
 fillRect(51, 44, 3, 1, RGB(0x6D635B))
 
-// Trench coat torso + belt + shirt V + short red tie
+// Trench coat torso + belt + shirt V + flapping short red tie
 fillRect(35, 22, 9, 14, coatMain)
 fillRect(35, 22, 2, 14, coatHi)
 fillRect(42, 22, 2, 14, coatShade)
 fillRect(35, 31, 9, 2, coatDark)
 fillRect(40, 31, 2, 2, goldBuckle)
-// Shirt V & neat short tie
-fillRect(40, 22, 3, 5, shirtWhite)
-fillRect(41, 23, 2, 5, tieRed)
+// Shirt V & flying red tie sweeping slightly back
+fillRect(40, 22, 2, 4, shirtWhite)
+fillRect(40, 23, 2, 3, tieRed)
+fillRect(38, 25, 2, 2, tieRed)
 
 // Back arm swinging back
 drawLine(36, 23, 30, 29, thickness: 3, coatShade)
@@ -247,7 +247,7 @@ drawLine(42, 23, 49, 27, thickness: 3, coatMain)
 drawLine(42, 22, 48, 26, thickness: 1, coatHi)
 fillCircle(49.5, 27.5, 1.8, skinMain)
 
-// Swinging classic brown briefcase
+// Swinging classic brown briefcase (clean bottom silhouette)
 fillRect(48, 29, 4, 2, briefDark) // handle
 fillRect(44, 31, 12, 9, briefDark)
 fillRect(45, 32, 10, 7, briefMain)
@@ -255,16 +255,23 @@ fillRect(45, 32, 10, 1, briefHi)
 fillRect(47, 34, 2, 2, goldBuckle)
 fillRect(51, 34, 2, 2, goldBuckle)
 
-// Middle-aged salaryman head + solid neck bridge: warm skin, receding hairline, crisp spectacles!
+// Middle-aged salaryman head + solid neck bridge: warm skin, receding hairline, crisp spectacles, happy grin!
 fillRect(38, 20, 4, 3, skinMain)       // neck connecting head solidly to coat collar
 fillCircle(41.5, 16.5, 4.2, skinMain)
 fillRect(38, 12, 6, 3, hairDark)      // back/side hair
 fillRect(37, 14, 2, 4, hairDark)
-fillRect(42, 12, 3, 2, skinHi)        // slight receding forehead shine
+fillRect(42, 12, 3, 2, skinHi)        // receding forehead shine
 fillRect(45, 16, 2, 2, skinHi)        // nose
 fillRect(42, 15, 3, 2, glassesGlow)   // glinting glasses
 fillRect(40, 15, 2, 1, shoeDark)      // glasses arm
-fillRect(43, 19, 2, 1, shoeDark)      // determined open mouth
+fillRect(43, 18, 2, 1, paperWhite)    // happy grin teeth
+fillRect(42, 19, 3, 1, shoeDark)      // grin outline
+
+// Crisp 1px silhouette polish separating coat edge & pants cleanly from bright sun
+setPixel(34, 22, coatDark)
+setPixel(34, 23, coatDark)
+setPixel(44, 22, coatDark)
+setPixel(44, 23, coatDark)
 
 // Subtle corner darkening frame (keeps iOS rounded mask clean and vivid)
 for y in 0..<gridSize {

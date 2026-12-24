@@ -11,8 +11,8 @@ public struct GameContainerView: View {
     /// Owned by the app; read here so the menu redraws when the pack is bought or refunded.
     private let cityPack: CityPackStore
 
-    public init(cityPack: CityPackStore = .shared) {
-        self.cityPack = cityPack
+    public init(cityPack: CityPackStore? = nil) {
+        self.cityPack = cityPack ?? .shared
     }
 
     public var body: some View {

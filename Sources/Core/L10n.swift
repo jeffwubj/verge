@@ -568,14 +568,15 @@ public enum L10n {
 
     // MARK: - Missions
 
-    public static func missionCompletedToast(shortTitle: String, xp: Int) -> String {
-        pick(
-            zh: "任务完成：\(shortTitle) +\(xp) XP",
-            ja: "ミッション達成：\(shortTitle) +\(xp) XP",
-            ko: "미션 완료: \(shortTitle) +\(xp) XP",
-            en: "Mission complete: \(shortTitle) +\(xp) XP",
-            fr: "Mission accomplie : \(shortTitle) +\(xp) XP",
-            es: "Misión cumplida: \(shortTitle) +\(xp) XP"
+    public static func missionCompletedToast(shortTitle: String, xp: Int, cash: Int = 0) -> String {
+        let bonus = cash > 0 ? " · +\(salaryText(cash))" : ""
+        return pick(
+            zh: "任务完成：\(shortTitle) +\(xp) XP\(bonus)",
+            ja: "ミッション達成：\(shortTitle) +\(xp) XP\(bonus)",
+            ko: "미션 완료: \(shortTitle) +\(xp) XP\(bonus)",
+            en: "Mission complete: \(shortTitle) +\(xp) XP\(bonus)",
+            fr: "Mission accomplie : \(shortTitle) +\(xp) XP\(bonus)",
+            es: "Misión cumplida: \(shortTitle) +\(xp) XP\(bonus)"
         )
     }
 
@@ -681,7 +682,7 @@ public enum L10n {
     }
 
     public static var shareToX: String {
-        pick(zh: "分享到 X", ja: "Xでシェア", ko: "X에 공유", en: "Share on X", fr: "Partager sur X", es: "Compartir en X")
+        pick(zh: "分享", ja: "投稿", ko: "공유", en: "Post", fr: "Publier", es: "Publicar")
     }
 
     // Short labels for the small stat chips on the payslip card.
@@ -1323,7 +1324,7 @@ public enum L10n {
     }
 
     public static var achievementsTitle: String {
-        pick(zh: "职场成就（点击领奖）", ja: "実績（タップで受取）", ko: "업적 (탭하여 수령)", en: "CAREER ACHIEVEMENTS", fr: "SUCCÈS", es: "LOGROS")
+        pick(zh: "职场成就（点击领奖）", ja: "実績（タップで受取）", ko: "업적 (탭하여 수령)", en: "CAREER ACHIEVEMENTS · TAP TO CLAIM", fr: "SUCCÈS · TOUCHER POUR RÉCUPÉRER", es: "LOGROS · TOCA PARA RECLAMAR")
     }
 
     public static var claimRewardLabel: String {

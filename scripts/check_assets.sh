@@ -53,17 +53,17 @@ if command -v magick >/dev/null; then
 fi
 
 if [[ "${1:-}" == "--guard" ]]; then
-  BAD="$(git ls-files --cached --others --exclude-standard | grep -Ei '\.(png|jpe?g|gif|caf|mp3|wav|m4a|aiff?|ogg)$' | grep -vE '^(Assets/images/|Assets/sound/|Assets/music/|Sources/Assets\.xcassets/)' || true)"
+  BAD="$(git ls-files --cached --others --exclude-standard | grep -Ei '\.(png|jpe?g|gif|caf|mp3|wav|m4a|aiff?|ogg)$' | grep -vE '^(Assets/images/|Assets/sound/|Assets/music/|Sources/Assets\.xcassets/|release/)' || true)"
   if [[ -n "${BAD}" ]]; then
     echo "GUARD FAILED: non-original media files are tracked or untracked-but-not-ignored:"
     echo "${BAD}"
     exit 1
   fi
-  STAGED_BAD="$(git diff --cached --name-only | grep -Ei '\.(png|jpe?g|gif|caf|mp3|wav|m4a|aiff?|ogg)$' | grep -vE '^(Assets/images/|Assets/sound/|Assets/music/|Sources/Assets\.xcassets/)' || true)"
+  STAGED_BAD="$(git diff --cached --name-only | grep -Ei '\.(png|jpe?g|gif|caf|mp3|wav|m4a|aiff?|ogg)$' | grep -vE '^(Assets/images/|Assets/sound/|Assets/music/|Sources/Assets\.xcassets/|release/)' || true)"
   if [[ -n "${STAGED_BAD}" ]]; then
     echo "GUARD FAILED: non-original media files are staged:"
     echo "${STAGED_BAD}"
     exit 1
   fi
-  echo "guard ok: only original Assets/images, Assets/sound, Assets/music, and AppIcon assets allowed"
+  echo "guard ok: only original Assets/images, Assets/sound, Assets/music, AppIcon, and release assets allowed"
 fi

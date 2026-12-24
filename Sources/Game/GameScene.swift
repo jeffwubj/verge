@@ -304,6 +304,11 @@ public final class GameScene: SKScene {
         perfLabel.position = CGPoint(x: 0, y: -viewportSize.height * 0.5 + 8)
         perfLabel.zPosition = 200
         perfLabel.text = "PERF: warming..."
+        #if DEBUG
+        if ProcessInfo.processInfo.arguments.contains("--hide-perf") {
+            perfLabel.isHidden = true
+        }
+        #endif
         cameraNode.addChild(perfLabel)
         #endif
 
@@ -871,22 +876,19 @@ public final class GameScene: SKScene {
         applyDebugSurgePinIfNeeded()
         #endif
         playerNode.isHidden = false
-        playerNode.trailSkin = hud.selectedTrailSkin
-        playerNode.playerAura = hud.selectedAura
-        playerNode.playerTint = hud.selectedTint
-        // Ensure owned defaults stay synced even if a player changes skins.
+        // Ensure owned defaults stay synced BEFORE applying cosmetics to the node.
         if !hud.missions.isOwned(trail: hud.selectedTrailSkin) {
             hud.selectedTrailSkin = .classic
-            playerNode.trailSkin = .classic
         }
         if !hud.missions.isOwned(aura: hud.selectedAura) {
             hud.selectedAura = .none
-            playerNode.playerAura = .none
         }
         if !hud.missions.isOwned(tint: hud.selectedTint) {
             hud.selectedTint = .original
-            playerNode.playerTint = .original
         }
+        playerNode.trailSkin = hud.selectedTrailSkin
+        playerNode.playerAura = hud.selectedAura
+        playerNode.playerTint = hud.selectedTint
         playerNode.resetVisuals()
         playerNode.sync(with: controller, theme: palette, dt: 0)
         // Comedic office door push-out puff & fluttering memo sheets behind the runner!
@@ -1069,21 +1071,24 @@ public final class GameScene: SKScene {
         #if DEBUG
         let tAfterHud = CACurrentMediaTime()
         #endif
-        playerNode.trailSkin = hud.selectedTrailSkin
-        playerNode.playerAura = hud.selectedAura
-        playerNode.playerTint = hud.selectedTint
-        // Ensure owned defaults stay synced even if a player changes skins.
+        // Ensure owned defaults stay synced BEFORE assigning so `didSet` only fires on real changes.
         if !hud.missions.isOwned(trail: hud.selectedTrailSkin) {
             hud.selectedTrailSkin = .classic
-            playerNode.trailSkin = .classic
         }
         if !hud.missions.isOwned(aura: hud.selectedAura) {
             hud.selectedAura = .none
-            playerNode.playerAura = .none
         }
         if !hud.missions.isOwned(tint: hud.selectedTint) {
             hud.selectedTint = .original
-            playerNode.playerTint = .original
+        }
+        if playerNode.trailSkin != hud.selectedTrailSkin {
+            playerNode.trailSkin = hud.selectedTrailSkin
+        }
+        if playerNode.playerAura != hud.selectedAura {
+            playerNode.playerAura = hud.selectedAura
+        }
+        if playerNode.playerTint != hud.selectedTint {
+            playerNode.playerTint = hud.selectedTint
         }
 
         if hitstopTimer > 0 {
@@ -1355,7 +1360,7 @@ public final class GameScene: SKScene {
 
     #if DEBUG
     private static let hitchLogQueue = DispatchQueue(label: "net.hyperpurity.offtheclock.hitchlog", qos: .utility)
-    private static func appendHitchLog(_ line: String) {
+    private nonisolated static func appendHitchLog(_ line: String) {
         guard let url = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask).first?
             .appendingPathComponent("hitch.log"),
               let data = line.data(using: .utf8) else { return }

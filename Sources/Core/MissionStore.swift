@@ -256,6 +256,12 @@ public final class MissionStore {
         }
     }
 
+    public var claimableAchievementCount: Int {
+        CareerAchievement.allCases.reduce(0) { count, ach in
+            count + (!claimedAchievements.contains(ach) && achievementProgress(ach) >= ach.target ? 1 : 0)
+        }
+    }
+
     public func isAchievementClaimed(_ achievement: CareerAchievement) -> Bool {
         claimedAchievements.contains(achievement)
     }
@@ -596,7 +602,7 @@ public final class MissionStore {
         walletBalance += mission.cashReward
         totalEarned += mission.cashReward
         totalCompletedMissions += 1
-        pendingToasts.append(L10n.missionCompletedToast(shortTitle: mission.shortTitle, xp: mission.xpReward))
+        pendingToasts.append(L10n.missionCompletedToast(shortTitle: mission.shortTitle, xp: mission.xpReward, cash: mission.cashReward))
 
         let newLevel = level
         if newLevel > previousLevel {

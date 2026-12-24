@@ -271,8 +271,8 @@ public struct GameHUDView: View {
         .foregroundStyle(.white)
         .padding(.horizontal, 16)
         .padding(.vertical, 8)
-        .background(Capsule().fill(palette.hudBgColor.opacity(0.86)))
-        .overlay(Capsule().stroke(palette.accentColor.opacity(0.7), lineWidth: 1.1))
+        .background(Capsule().fill(palette.hudBgColor.opacity(0.94)))
+        .overlay(Capsule().stroke(palette.accentColor.opacity(0.75), lineWidth: 1.1))
         .shadow(color: palette.accentColor.opacity(0.35), radius: 12, x: 0, y: 3)
         .id(hud.coachCueID)
         .transition(.opacity.combined(with: .scale(scale: 0.9)))
@@ -321,8 +321,8 @@ public struct GameHUDView: View {
         }
         .padding(.horizontal, 14)
         .padding(.vertical, 7)
-        .background(Capsule().fill(palette.hudBgColor.opacity(0.86)))
-        .overlay(Capsule().stroke(palette.secondaryAccentColor.opacity(0.78), lineWidth: 1.2))
+        .background(Capsule().fill(palette.hudBgColor.opacity(0.94)))
+        .overlay(Capsule().stroke(palette.secondaryAccentColor.opacity(0.82), lineWidth: 1.2))
         .shadow(color: palette.secondaryAccentColor.opacity(0.36), radius: 10, x: 0, y: 3)
         .id(hud.coachCue == .dash ? hud.coachCueID : 0)
         .transition(.opacity.combined(with: .scale(scale: 0.92)))
@@ -342,8 +342,8 @@ public struct GameHUDView: View {
         .foregroundStyle(.white)
         .padding(.horizontal, 16)
         .padding(.vertical, 6)
-        .background(Capsule().fill(palette.hudBgColor.opacity(0.86)))
-        .overlay(Capsule().stroke(palette.accentColor.opacity(0.7), lineWidth: 1.1))
+        .background(Capsule().fill(palette.hudBgColor.opacity(0.94)))
+        .overlay(Capsule().stroke(palette.accentColor.opacity(0.75), lineWidth: 1.1))
         .shadow(color: palette.accentColor.opacity(0.35), radius: 12, x: 0, y: 3)
         .id(hud.coachCueID)
         .transition(.opacity.combined(with: .scale(scale: 0.9)))
@@ -1083,17 +1083,29 @@ public struct GameHUDView: View {
                 }
 
             VStack(spacing: 14) {
-                VStack(spacing: 3) {
-                    Text(L10n.pausedTitle)
-                        .font(.system(size: 22, weight: .black, design: .rounded))
-                        .foregroundStyle(.white)
-                    Text(L10n.pauseAction.uppercased())
-                        .font(.system(size: 11, weight: .bold, design: .rounded))
-                        .tracking(2.4)
+                VStack(spacing: 4) {
+                    HStack(spacing: 10) {
+                        Text(L10n.pausedTitle)
+                            .font(.system(size: 22, weight: .black, design: .rounded))
+                            .foregroundStyle(.white)
+                        Button(action: onToggleMute) {
+                            Image(systemName: hud.isMuted ? "speaker.slash.fill" : "speaker.wave.2.fill")
+                                .font(.system(size: 13, weight: .bold))
+                                .foregroundStyle(hud.isMuted ? .white.opacity(0.55) : .white)
+                                .frame(width: 30, height: 30)
+                                .background(Circle().fill(.white.opacity(0.14)))
+                                .overlay(Circle().stroke(.white.opacity(0.22), lineWidth: 0.8))
+                        }
+                        .buttonStyle(HUDPressStyle())
+                        .accessibilityLabel(hud.isMuted ? L10n.unmuteAction : L10n.muteAction)
+                    }
+                    Text("\(L10n.cityLabel(for: hud.selectedCity)) · \(L10n.themeLabel(for: hud.selectedTheme)) · \(hud.stats.distanceMeters)m")
+                        .font(.system(size: 11.5, weight: .bold, design: .rounded))
+                        .monospacedDigit()
                         .foregroundStyle(palette.accentColor)
                 }
 
-                // Quick theme switcher inside pause modal
+                // Quick theme switcher inside pause modal (centered cleanly)
                 ScrollView(.horizontal, showsIndicators: false) {
                     HStack(spacing: 6) {
                         ForEach(GameTheme.allCases) { theme in
@@ -1112,23 +1124,25 @@ public struct GameHUDView: View {
                                         .lineLimit(1)
                                         .minimumScaleFactor(0.7)
                                         .font(.system(size: 12, weight: isSelected ? .bold : .semibold, design: .rounded))
-                                        .foregroundStyle(isSelected ? .white : .white.opacity(0.78))
+                                        .foregroundStyle(isSelected ? .white : .white.opacity(0.84))
                                 }
                                 .padding(.horizontal, 10)
                                 .padding(.vertical, 7)
                                 .background(
                                     Capsule()
-                                        .fill(isSelected ? tp.hudBgColor.opacity(0.95) : .white.opacity(0.08))
+                                        .fill(isSelected ? tp.hudBgColor.opacity(0.95) : .white.opacity(0.10))
                                 )
                                 .overlay(
                                     Capsule()
-                                        .stroke(isSelected ? tp.accentColor : .white.opacity(0.18), lineWidth: isSelected ? 1.2 : 0.7)
+                                        .stroke(isSelected ? tp.accentColor : .white.opacity(0.20), lineWidth: isSelected ? 1.2 : 0.7)
                                 )
                             }
                             .buttonStyle(.plain)
                         }
                     }
+                    .frame(maxWidth: .infinity)
                 }
+                .scrollBounceBehavior(.basedOnSize, axes: .horizontal)
 
                 ViewThatFits(in: .horizontal) {
                     pauseActionRow

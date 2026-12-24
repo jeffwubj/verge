@@ -76,10 +76,18 @@ public final class PlayerNode: SKNode {
     private var flameFrames: [SKTexture]
     public var trailSkin: TrailSkin = TrailSkin.loadSaved()
     public var playerAura: PlayerAura = PlayerAura.loadSaved() {
-        didSet { updateAuraVisual() }
+        didSet {
+            if playerAura != oldValue {
+                updateAuraVisual()
+            }
+        }
     }
     public var playerTint: PlayerTint = PlayerTint.loadSaved() {
-        didSet { applyPlayerTint() }
+        didSet {
+            if playerTint != oldValue {
+                applyPlayerTint()
+            }
+        }
     }
     private let cosmeticAuraNode = SKShapeNode(circleOfRadius: 15)
     /// Fired when the salaryman sheds office gear. Argument is the new outfit stage (`1...4`).
@@ -348,8 +356,8 @@ public final class PlayerNode: SKNode {
         sprite.yScale = 1.0
         sprite.zRotation = 0
         sprite.alpha = 1.0
-        sprite.color = .white
-        sprite.colorBlendFactor = 0
+        applyPlayerTint()
+        updateAuraVisual()
         sprite.position = Self.standingSpriteOffset
         waterMask.size = CGSize(width: 120, height: 240)
         waterMask.position = .zero
@@ -564,8 +572,7 @@ public final class PlayerNode: SKNode {
                 )
                 sprite.xScale = squashX
                 sprite.yScale = squashY
-                sprite.color = .white
-                sprite.colorBlendFactor = 0
+                applyPlayerTint()
                 sprite.alpha = controller.isDead ? 0.85 : invulnFlicker
 
                 if flipRemaining > 0 {
@@ -1531,13 +1538,16 @@ public final class PlayerNode: SKNode {
 
     private func updateAuraVisual() {
         if cosmeticAuraNode.parent == nil {
-            cosmeticAuraNode.lineWidth = 1.6
-            cosmeticAuraNode.isAntialiased = false
+            cosmeticAuraNode.lineWidth = 1.8
+            cosmeticAuraNode.glowWidth = 1.4
+            cosmeticAuraNode.isAntialiased = true
             cosmeticAuraNode.zPosition = -1
             cosmeticAuraNode.position = CGPoint(x: 0, y: 2)
             addChild(cosmeticAuraNode)
         }
         cosmeticAuraNode.removeAction(forKey: "cosmeticAura")
+        cosmeticAuraNode.removeAction(forKey: "cosmeticAuraHue")
+        cosmeticAuraNode.setScale(1.0)
         guard playerAura != .none else {
             cosmeticAuraNode.isHidden = true
             return
@@ -1547,17 +1557,34 @@ public final class PlayerNode: SKNode {
         case .none:
             break
         case .mintBreeze:
-            cosmeticAuraNode.strokeColor = UIColor(red: 0.45, green: 0.95, blue: 0.88, alpha: 0.72)
-            cosmeticAuraNode.fillColor = UIColor(red: 0.39, green: 0.87, blue: 0.87, alpha: 0.12)
+            cosmeticAuraNode.strokeColor = UIColor(red: 0.45, green: 0.95, blue: 0.88, alpha: 0.78)
+            cosmeticAuraNode.fillColor = UIColor(red: 0.39, green: 0.87, blue: 0.87, alpha: 0.14)
         case .amberSpark:
-            cosmeticAuraNode.strokeColor = UIColor(red: 1.0, green: 0.78, blue: 0.34, alpha: 0.78)
-            cosmeticAuraNode.fillColor = UIColor(red: 1.0, green: 0.55, blue: 0.20, alpha: 0.14)
+            cosmeticAuraNode.strokeColor = UIColor(red: 1.0, green: 0.78, blue: 0.34, alpha: 0.82)
+            cosmeticAuraNode.fillColor = UIColor(red: 1.0, green: 0.55, blue: 0.20, alpha: 0.15)
         case .overtimeRed:
-            cosmeticAuraNode.strokeColor = UIColor(red: 1.0, green: 0.30, blue: 0.42, alpha: 0.82)
-            cosmeticAuraNode.fillColor = UIColor(red: 1.0, green: 0.24, blue: 0.36, alpha: 0.15)
+            cosmeticAuraNode.strokeColor = UIColor(red: 1.0, green: 0.30, blue: 0.42, alpha: 0.86)
+            cosmeticAuraNode.fillColor = UIColor(red: 1.0, green: 0.24, blue: 0.36, alpha: 0.16)
         case .rainbowHalo:
-            cosmeticAuraNode.strokeColor = UIColor(red: 1.0, green: 0.84, blue: 0.44, alpha: 0.85)
-            cosmeticAuraNode.fillColor = UIColor(red: 0.70, green: 0.55, blue: 1.0, alpha: 0.14)
+            cosmeticAuraNode.strokeColor = UIColor(red: 1.0, green: 0.44, blue: 0.65, alpha: 0.88)
+            cosmeticAuraNode.fillColor = UIColor(red: 0.70, green: 0.55, blue: 1.0, alpha: 0.16)
+            if !MotionEffectsPolicy.prefersReducedMotion {
+                let hues: [UIColor] = [
+                    UIColor(red: 1.0, green: 0.44, blue: 0.65, alpha: 0.88),
+                    UIColor(red: 1.0, green: 0.84, blue: 0.44, alpha: 0.88),
+                    UIColor(red: 0.44, green: 0.84, blue: 1.0, alpha: 0.88),
+                    UIColor(red: 0.60, green: 0.95, blue: 0.72, alpha: 0.88)
+                ]
+                var index = 0
+                let cycle = SKAction.repeatForever(.sequence([
+                    .wait(forDuration: 0.35),
+                    .run { [weak self] in
+                        index = (index + 1) % hues.count
+                        self?.cosmeticAuraNode.strokeColor = hues[index]
+                    }
+                ]))
+                cosmeticAuraNode.run(cycle, withKey: "cosmeticAuraHue")
+            }
         }
         if !MotionEffectsPolicy.prefersReducedMotion {
             let pulse = SKAction.sequence([

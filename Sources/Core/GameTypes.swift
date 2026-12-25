@@ -50,7 +50,7 @@ public enum MusicTrack: String, CaseIterable, Identifiable {
         case .run:
             return "Synthwave House"
         case .daringescape:
-            return "Space Synth Wave"
+            return "Midnight Drive"
         case .machrunner:
             return "Cyber Moonlight"
         }

@@ -27,7 +27,6 @@ final class RooftopIntegrationTests: XCTestCase {
                     let x = runner.position.x, left = x - 170, right = scene.sampleRightEdge
                     _ = builder.update(dt: 0.05, playerPosition: runner.position, playerVelocityX: runner.velocity.x,
                                        isPlayerDashing: false, cameraLeftX: left, cameraRightX: right)
-                    scene.slideAtSampleInvitation()
                     scene.stepRoofSample(previous: previous, left: left)
                     let owners = scene.sampleRoofOwners
                     let live = Set(builder.chunks.map(\.index))
@@ -42,7 +41,7 @@ final class RooftopIntegrationTests: XCTestCase {
                             XCTAssertFalse(route.sign.isHidden)
                             name = "interior+perks"
                         } else if let node = chunk.rootNode.children.first(where: {
-                            $0.name?.hasPrefix("officeMeeting.") == true || $0.name?.hasPrefix("cityEncounter.") == true
+                            $0.name?.hasPrefix("cityEncounter.") == true
                         }), let marker = node.name, !node.isHidden, node.position.x <= right, node.position.x >= left {
                             XCTAssertFalse(node.children.contains { $0 is SKLabelNode })
                             name = marker.hasPrefix("cityEncounter.") ? "encounter" : marker
@@ -60,10 +59,8 @@ final class RooftopIntegrationTests: XCTestCase {
             XCTAssertGreaterThanOrEqual(counts["interior+perks", default: 0], runs)
             if full {
                 XCTAssertGreaterThanOrEqual(counts["encounter", default: 0], runs)
-                XCTAssertGreaterThanOrEqual(counts["officeMeeting.invite", default: 0], runs / 2)
             }
         }
-        XCTAssertGreaterThan(totals["officeMeeting.pay", default: 0], 0)
         XCTAssertGreaterThan(totals["encounter", default: 0], 0)
     }
 

@@ -118,9 +118,6 @@ final class VanishingElementTests: XCTestCase {
         runner.endlessPacingEnabled = mode == .endless
         runner.addEnergy(1)
 
-        let meeting = OfficeMeeting()
-        let story = WorkdayStory()
-        story.reset(seed: seed)
         let signature = CitySignatureTraversal()
         signature.reset(city: city, mode: .endless, startX: runner.startX)
         let canopy = CanopyBounceSystem()
@@ -183,21 +180,6 @@ final class VanishingElementTests: XCTestCase {
                         lastTrainPending: false, cameraRightX: cameraRight, reservedRoofs: [])
             canopy.setSuspended(busy, cameraRightX: cameraRight)
             _ = canopy.collectReward(playerRect: runner.hitbox, previous: previous)
-            if busy || runner.isFlying {
-                if meeting.invitation != nil { meeting.finish() }
-                story.clear(removeMarkers: false)
-            } else {
-                if !meeting.finished {
-                    meeting.plan(chunks: builder.chunks, edge: cameraRight, startX: runner.startX,
-                                 nextBossX: builder.nextBossWorldX, reserved: Set(canopy.active.keys))
-                    _ = meeting.advance(previous: previous, player: runner.hitbox,
-                                        grounded: runner.isOnFloor, sliding: runner.isSliding)
-                }
-                story.plan(chunks: builder.chunks, edge: cameraRight, playerX: runner.position.x,
-                           nextBossX: builder.nextBossWorldX, city: city, reserved: [])
-                let actions = WorkdayStory.performedActions(events: [], isSliding: runner.isSliding, isDashing: runner.isDashing)
-                _ = story.advance(previous: previous, player: runner.hitbox, grounded: runner.isOnFloor, actions: actions)
-            }
             signature.sync(chunks: builder.chunks, cameraRight: cameraRight, runner: runner,
                            nextBossX: builder.nextBossWorldX, reserved: { _ in false }, cameraLeft: cameraLeft)
             _ = signature.update(runner: runner, input: input, cameraRight: cameraRight)
@@ -244,8 +226,6 @@ final class VanishingElementTests: XCTestCase {
         signature.clear()
         encounter.clear()
         canopy.removeAll()
-        meeting.reset()
-        story.reset()
         return checked
     }
 
@@ -257,47 +237,6 @@ final class VanishingElementTests: XCTestCase {
         // Daily runs share the level builder, so they get the same check.
         total += runEndless(city: .shanghai, seed: 0x1E6A, mode: .legacy, seconds: 30)
         XCTAssertGreaterThan(total, 10_000, "the runs should have checked a meaningful number of elements")
-    }
-
-    func testSpentMarkersStayDrawnUntilTheirRoofScrollsOff() throws {
-        // Meeting: skipping the invitation and overflying the envelope end the encounter,
-        // but neither marker may disappear while its roof is on screen.
-        let roofs = (2...5).map { index -> SequenceChunk in
-            let frame = CGRect(x: 1800 + CGFloat(index - 2) * 480, y: 0, width: 400, height: 120)
-            return SequenceChunk(type: .roof, index: index, frame: frame, rootNode: SKNode(), solidRects: [frame],
-                                 takeoffEdge: TakeoffEdge(x: frame.maxX, y: frame.maxY))
-        }
-        let meeting = OfficeMeeting()
-        meeting.plan(chunks: roofs, edge: 1600, startX: 40, nextBossX: 16000, reserved: [])
-        let invite = try XCTUnwrap(meeting.invitation)
-        let envelope = try XCTUnwrap(meeting.envelope)
-        let past = CGRect(x: invite.point.x + 60, y: 120, width: 10, height: 18)
-        XCTAssertEqual(meeting.advance(previous: past, player: past.offsetBy(dx: 10, dy: 0), grounded: true, sliding: false), .skipped)
-        XCTAssertTrue(meeting.finished)
-        XCTAssertNotNil(invite.node.parent)
-        XCTAssertNotNil(envelope.node.parent)
-        XCTAssertTrue(meeting.reservedRoofs.isEmpty)
-        // The skipped markers ride their chunks; when the level drops a chunk its nodes go too.
-        roofs[invite.index - 2].rootNode.removeAllChildren()
-        roofs[envelope.index - 2].rootNode.removeAllChildren()
-        meeting.reset()
-        XCTAssertNil(invite.node.parent)
-
-        // Workday story: a missed first marker and a suspended story keep their markers.
-        let story = WorkdayStory()
-        story.plan(chunks: roofs, edge: 200, playerX: 0, nextBossX: .infinity, city: .sanFrancisco, reserved: [])
-        let first = try XCTUnwrap(story.first)
-        let beyond = CGRect(x: first.position.x + 60, y: first.position.y + 2, width: 30, height: 30)
-        XCTAssertEqual(story.advance(previous: beyond, player: beyond.offsetBy(dx: 10, dy: 0), grounded: true,
-                                     actions: WorkdayStory.performedActions(events: [], isSliding: false, isDashing: false)), .missed)
-        XCTAssertNotNil(first.parent)
-        story.reset()
-        story.plan(chunks: roofs, edge: 200, playerX: 0, nextBossX: .infinity, city: .sanFrancisco, reserved: [])
-        let marker = try XCTUnwrap(story.first)
-        story.clear(removeMarkers: false)
-        XCTAssertNotNil(marker.parent)
-        story.clear()
-        XCTAssertNil(marker.parent)
     }
 
     func testCityRouteAndGateStayDrawnUntilLeftOfTheCamera() throws {

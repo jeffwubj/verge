@@ -168,8 +168,6 @@ public final class GameScene: SKScene {
     private var abilityGuardFeedbackRemaining: TimeInterval = 0
     private let abilityEffectsLayer = SKNode()
     private let slowMotionTint = SKSpriteNode()
-    private let officeMeeting = OfficeMeeting()
-    private let workdayStory = WorkdayStory()
     /// Optional rooftop pigeon reward arcs; endless runs only.
     private let rooftopPigeonGuide = RooftopPigeonGuide()
     /// City-specific rooftop pigeon word formations that scatter as the runner passes.
@@ -545,8 +543,6 @@ public final class GameScene: SKScene {
         removeLastTrainTickets()
         bossParry.reset()
         clearCraneRails()
-        officeMeeting.reset()
-        workdayStory.reset()
         rooftopPigeonGuide.clear()
         pigeonWordFormation.clear()
         cityEncounter.clear()
@@ -797,8 +793,6 @@ public final class GameScene: SKScene {
         bossParry.reset()
         endAbility()
         clearCraneRails()
-        officeMeeting.reset()
-        workdayStory.reset()
         rooftopPigeonGuide.clear()
         pigeonWordFormation.clear()
         // The previous level's canopy nodes leave with the level reset below;
@@ -859,7 +853,6 @@ public final class GameScene: SKScene {
         cityEncounter.reset(seed: telemetryRunSeed, mode: hud.runMode, startX: controller.startX)
         citySignature.reset(city: hud.selectedCity, mode: hud.runMode, startX: controller.startX)
         chaseBoss.reset()
-        workdayStory.reset(seed: telemetryRunSeed)
         canopyBounce.reset(
             seed: telemetryRunSeed,
             isDaily: hud.runMode.isDaily,
@@ -1309,7 +1302,6 @@ public final class GameScene: SKScene {
 
         // Delayed transition into gameOver card so fall/impact reads dramatically.
         if controller.isDead {
-            workdayStory.clear(removeMarkers: false)
             if deathDelayTimer < 0 {
                 switch controller.deathReason {
                 case .fall: deathDelayTimer = 0.35
@@ -1623,7 +1615,6 @@ public final class GameScene: SKScene {
                 removeLastTrainTickets()
                 updateCraneRails()
                 clearCraneRails()
-                officeMeeting.finish()
                 rooftopPigeonGuide.dismiss()
                 pigeonWordFormation.dismiss()
                 cityEncounter.clear()
@@ -2285,7 +2276,7 @@ public final class GameScene: SKScene {
         flightPickupNodes = remaining
     }
 
-    private enum RoofUse { case tickets, canopy, meeting, flock, pigeonWord, encounter, rail, signature, story }
+    private enum RoofUse { case tickets, canopy, flock, pigeonWord, encounter, rail, signature }
 
     // Re-read live owners after each planner. Existing offers keep priority across frames.
     private func reservedRoofs(for use: RoofUse) -> Set<Int> {
@@ -2293,7 +2284,6 @@ public final class GameScene: SKScene {
         if use != .tickets, let ticketRoof { ids.insert(ticketRoof) }
         if use != .signature, let index = citySignature.reservedIndex { ids.insert(index) }
         if use != .canopy { ids.formUnion(canopyBounce.active.keys) }
-        if use != .meeting { ids.formUnion(officeMeeting.reservedRoofs) }
         if use != .flock, let flock = rooftopPigeonGuide.activeChunkIndex { ids.insert(flock) }
         if use != .pigeonWord, let wordRoof = pigeonWordFormation.activeChunkIndex { ids.insert(wordRoof) }
         if use != .encounter {
@@ -2301,7 +2291,6 @@ public final class GameScene: SKScene {
             if let crane = cityEncounter.reservedCrane { ids.insert(crane) }
         }
         if use != .rail { ids.formUnion(craneRailNodes.keys) }
-        if use != .story, let story = workdayStory.reservedIndex { ids.insert(story) }
         return ids
     }
 
@@ -2318,9 +2307,6 @@ public final class GameScene: SKScene {
         // have had a chance to claim a newly generated crane.
         let busy = wasOnTrain || trainActive || levelBuilder.activeBossState != nil
         updateCanopyBounce(suspended: busy, previous: previous)
-        updateOfficeMeeting(previous: previous, suspended: busy)
-        updateWorkdayStory(previous: previous, suspended: busy, playerEvents: playerEvents,
-                           previousGrounded: previousGrounded)
         if busy {
             rooftopPigeonGuide.dismiss()
             pigeonWordFormation.dismiss()
@@ -2339,54 +2325,6 @@ public final class GameScene: SKScene {
             lightHaptic.impactOccurred()
         }
         updateCraneRails(suspended: busy)
-    }
-
-    private func updateOfficeMeeting(previous: CGRect, suspended: Bool) {
-        guard !hud.runMode.isDaily, !controller.isDead, !officeMeeting.finished else { return }
-        if suspended || controller.isFlying {
-            if officeMeeting.invitation != nil { officeMeeting.finish() }
-            return
-        }
-        if hud.coachCue == nil && hud.districtBanner == nil {
-            let reserved = reservedRoofs(for: .meeting)
-            officeMeeting.plan(chunks: levelBuilder.chunks, edge: rewardRightEdge,
-                               startX: controller.startX, nextBossX: levelBuilder.nextBossWorldX,
-                               reserved: reserved)
-        }
-        if officeMeeting.advance(previous: previous, player: controller.hitbox,
-                                 grounded: controller.isOnFloor, sliding: controller.isSliding) == .paid {
-            awardBonus(OfficeMeeting.bonus)
-            audio.playPerfect()
-        }
-    }
-
-    private func updateWorkdayStory(previous: CGRect, suspended: Bool, playerEvents: [PlayerEvent],
-                                    previousGrounded: Bool) {
-        guard !controller.isDead else { return }
-        if suspended || controller.isFlying || trainActive || hud.coachCue != nil || hud.districtBanner != nil {
-            workdayStory.clear(removeMarkers: false)
-            return
-        }
-        let reserved = reservedRoofs(for: .story)
-        workdayStory.plan(chunks: levelBuilder.chunks, edge: rewardRightEdge, playerX: controller.position.x,
-                          nextBossX: levelBuilder.nextBossWorldX, city: hud.selectedCity, reserved: reserved,
-                          mode: hud.runMode)
-        let actions = WorkdayStory.performedActions(events: playerEvents, isSliding: controller.isSliding,
-                                                     isDashing: controller.isDashing)
-        if let result = workdayStory.advance(previous: previous, player: controller.hitbox,
-                                             grounded: previousGrounded, actions: actions) {
-            switch result {
-            case .branchChosen:
-                audio.playPerfect()
-                lightHaptic.impactOccurred()
-            case .paid(let bonus):
-                awardBonus(bonus)
-                audio.playPerfect()
-                lightHaptic.impactOccurred()
-            case .missed:
-                break
-            }
-        }
     }
 
     // MARK: - Rooftop pigeon reward arcs (optional, endless only)
@@ -3398,7 +3336,6 @@ extension GameScene {
     var sampleRoofOwners: [Int] {
         var ids = Array(canopyBounce.active.keys)
         ids.append(contentsOf: craneRailNodes.keys)
-        ids.append(contentsOf: officeMeeting.reservedRoofs)
         ids.append(contentsOf: [ticketRoof, rooftopPigeonGuide.activeChunkIndex, pigeonWordFormation.activeChunkIndex, cityEncounter.index].compactMap { $0 })
         if let crane = cityEncounter.reservedCrane, crane != cityEncounter.index { ids.append(crane) }
         return ids
@@ -3406,14 +3343,6 @@ extension GameScene {
 
     func stepRoofSample(previous: CGRect, left: CGFloat) {
         updateRooftopEvents(dt: 0.05, cameraLeft: left, previous: previous)
-    }
-
-    // Model a successful slide at the real trigger while the pacing runway stays flat.
-    func slideAtSampleInvitation() {
-        guard let mark = officeMeeting.invitation, !officeMeeting.declined,
-              abs(controller.position.x - mark.point.x) <= 32 else { return }
-        let slide = CGRect(x: controller.position.x, y: mark.point.y, width: 10, height: 10)
-        _ = officeMeeting.advance(previous: slide, player: slide, grounded: true, sliding: true)
     }
 
     func settleRoofSample(_ events: [LevelBuilder.LevelEvent]) -> Int {

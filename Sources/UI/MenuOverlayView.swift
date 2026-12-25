@@ -1404,7 +1404,7 @@ private extension MusicTrack {
     var menuLabel: String {
         switch self {
         case .run: return "Synth House"
-        case .daringescape: return "Space Wave"
+        case .daringescape: return "Midnight"
         case .machrunner: return "Cyber Moon"
         }
     }
@@ -1412,7 +1412,7 @@ private extension MusicTrack {
     var compactMenuLabel: String {
         switch self {
         case .run: return "House"
-        case .daringescape: return "Space"
+        case .daringescape: return "Drive"
         case .machrunner: return "Moon"
         }
     }

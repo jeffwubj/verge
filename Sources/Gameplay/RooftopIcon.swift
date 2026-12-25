@@ -3,14 +3,13 @@ import SpriteKit
 /// Shared two-point pixels with a dark outline for bright skies and dark interiors.
 @MainActor
 enum RooftopIcon: String {
-    case arrow, coffee, leave, meeting, parcel
+    case arrow, coffee, leave, parcel
 
     private var rows: [String] {
         switch self {
         case .arrow: return ["...aa..", "....aa.", ".....aa", "aaaaaaa", ".....aa", "....aa.", "...aa.."]
         case .coffee: return [".....aa", "....a..", "wwwwwww", ".aaaaa.", ".awawa.", ".aaawa.", "..aaa..", "..www.."]
         case .leave: return [".a...a.", "wwwwwww", "aaaaaaa", "wwwwwtw", "wtwwtww", "wwttwww"]
-        case .meeting: return [".....aaa.....", ".ww..awa..ww.", ".ww..aaa..ww.", "....wwwww....", "aaaa.....aaaa", "aaaaaaaaaaaaa", "..a.......a.."]
         case .parcel: return ["aaaawaaaa", "aaaawaaaa", "aaaawaaaa", "aaaaaaaaa", "awwwaaaaa", "aaaaaaaaa"]
         }
     }

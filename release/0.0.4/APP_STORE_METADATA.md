@@ -3,9 +3,9 @@
 > 本文档整理了 App Store Connect 上线所需的全部可复制粘贴文案、内购配置、Game Center 排行榜配置、隐私声明与审核备注，覆盖 **6 种支持语言**（English、简体中文、日本語、한국어、Français、Español）。
 >
 > - **Bundle ID**: `net.hyperpurity.offtheclock`
-> - **版本号**: `0.0.4`（请确认上传的 Build 号高于 App Store Connect 中已有最新 Build）
+> - **版本号**: `1.0`（Build `64`；请确认上传的 Build 号高于 App Store Connect 中已有最新 Build）
 > - **分类**: Games → Action / Arcade
-> - **设备支持**: 当前 `project.yml` 为 `TARGETED_DEVICE_FAMILY: "1,2"`（iPhone + iPad 通用，**必须上传 iPhone 6.9" 与 iPad 13" 截图**，均已生成在 `release/0.0.4/screenshots/` 下）。若后续只想上架 iPhone，可改为 `"1"`。
+> - **设备支持**: `project.yml` 为 `TARGETED_DEVICE_FAMILY: "1"`（仅 iPhone）。只需上传 iPhone 6.9" 横屏截图，已生成在 `release/0.0.4/screenshots/` 下。
 > - **价格**: 免费下载 + 单个非消耗型内购「城市包」解锁其余 8 座城市
 
 ---
@@ -122,7 +122,7 @@ New York is completely free, complete with rooftops, collapsing floors, billboar
 Play across Sunny, Day, Night, Rain, and Snow — every weather tweaks gravity, speed, wind gusts, energy recovery, and salary bonuses.
 
 ENDLESS, DAILY & GAME CENTER
-• Endless Mode: Adaptive pacing, split routes, crane charge rails, pigeon guides, boss parries, and workplace mini-stories.
+• Endless Mode: Adaptive pacing, split routes, crane charge rails, pigeon guides, and boss parries.
 • Daily Mode: One shared seeded map every day (00:00 UTC), synced with the Daily Game Center Leaderboard.
 • Payslip & Highlights: Earn virtual salary every run, unlock trail skins, auras, and coat tints in the in-game shop, complete career achievements, replay auto-captured highlight clips, and share your escape.
 

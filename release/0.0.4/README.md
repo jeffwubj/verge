@@ -1,7 +1,7 @@
 # Verge / Off The Clock: Escape — Release `0.0.4` Upload Assets
 
 > Bundle ID: `net.hyperpurity.offtheclock`  
-> Marketing Version: `0.0.4` (Build `55`+)  
+> Marketing Version: `1.0` (Build `64`)  
 > Orientation: Landscape only (`UIInterfaceOrientationLandscapeLeft / Right`)  
 > All images are **opaque sRGB PNG (no alpha channel)**, verified for App Store Connect upload.
 
@@ -40,7 +40,7 @@ release/0.0.4/
     └── es/
 ```
 
-> **关于 iPad 截图说明**：已移除之前因模拟器方向异常旋转的 iPad 截图。由于目前 `project.yml` 里仍为 `TARGETED_DEVICE_FAMILY: "1,2"`（iPhone + iPad 通用），如果确定**只面向 iPhone 发布**，只需将 `project.yml` 里的 `TARGETED_DEVICE_FAMILY` 改为 `"1"` 即可跳过 App Store 的 iPad 13" 截图必传要求。
+> **关于 iPad 截图说明**：`project.yml` 已改为 `TARGETED_DEVICE_FAMILY: "1"`（仅 iPhone），App Store 不要求 iPad 截图。
 
 ---
 

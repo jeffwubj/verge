@@ -89,21 +89,12 @@ public enum CraneChargeRailVisuals {
             ix += strideStep
         }
 
-        // Start marker: crisp outlined downward slide chevron above the rail entry.
-        let chevron = SKShapeNode(path: chevronPath())
-        chevron.name = "rail.start"
-        chevron.position = CGPoint(x: span.startX, y: span.deckTopY + 26)
-        chevron.fillColor = UIColor(white: 1.0, alpha: 0.96)
-        chevron.strokeColor = outline
-        chevron.lineWidth = 1.4
-        chevron.zPosition = 0.35
-        let upperTick = SKShapeNode(path: smallChevronPath())
-        upperTick.position = CGPoint(x: 0, y: 7)
-        upperTick.fillColor = copperIdle
-        upperTick.strokeColor = outline
-        upperTick.lineWidth = 1.0
-        chevron.addChild(upperTick)
-        root.addChild(chevron)
+        // Start marker: low-profile grounded entry cap marking where the rail begins.
+        let startCap = SKSpriteNode(color: copperIdle, size: CGSize(width: 6, height: bandHeight + 4))
+        startCap.name = "rail.start"
+        startCap.position = CGPoint(x: span.startX, y: span.deckTopY + (bandHeight + 4) * 0.5)
+        startCap.zPosition = 0.35
+        root.addChild(startCap)
 
         // End gate: bolted industrial stanchion arch with crossbeam and glowing indicator nodes.
         let gate = SKShapeNode(path: gatePath(height: 16))

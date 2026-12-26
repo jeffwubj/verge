@@ -722,23 +722,10 @@ final class SplitRoute {
                 block(approach, rx, floor + 0.5, 2, ribH, dark.withAlphaComponent(0.55), z: 0.23)
                 rx += 12
             }
-            // Kind-specific architectural launch cue (coiled spring base for canopy, louver arrows for vent).
+            // Kind-specific architectural launch cue (coiled spring base for canopy).
             if kind == .canopy {
                 for sx in stride(from: entry.minX + 10, to: entry.maxX - 8, by: 16) {
                     block(approach, sx, floor - 2, 6, 2, cream, z: 0.21)
-                }
-            } else if kind == .vent {
-                for vx in stride(from: entry.minX + 16, to: entry.maxX - 12, by: 22) {
-                    let upPath = CGMutablePath()
-                    upPath.move(to: CGPoint(x: vx - 4, y: floor + 7))
-                    upPath.addLine(to: CGPoint(x: vx, y: floor + 11))
-                    upPath.addLine(to: CGPoint(x: vx + 4, y: floor + 7))
-                    let cue = SKShapeNode(path: upPath)
-                    cue.strokeColor = mint.withAlphaComponent(0.75)
-                    cue.lineWidth = 1.6
-                    cue.lineCap = .round
-                    cue.zPosition = 0.24
-                    approach.addChild(cue)
                 }
             }
 
@@ -766,7 +753,6 @@ final class SplitRoute {
             let x = deck.width > 1_000 ? deck.midX : min(deck.midX, obstacleX - 20)
             let lowerRewardY = floor + 12 - (deck.width > 1_000 ? GameConfig.tileSize : 0)
             RooftopIcon.leave.place(in: sign, x: x, y: lowerRewardY)
-            RooftopIcon.arrow.place(in: sign, x: x - 22, y: lowerRewardY, angle: -.pi / 2)
         }
     }
 }

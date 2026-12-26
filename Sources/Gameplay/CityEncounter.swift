@@ -188,11 +188,8 @@ final class CityEncounter {
         bar(0, 2.5, 88, 2, accent.withAlphaComponent(0.9), z: 0.12)
         let prize = SKNode()
         prize.name = "prize"
-        if kind == .tunnel {
-            RooftopIcon.arrow.place(in: prize, x: 0, y: 32, angle: -.pi / 2)
-        } else {
+        if kind == .courier {
             RooftopIcon.parcel.place(in: prize, x: 0, y: 44)
-            for x: CGFloat in [-10, 10] { RooftopIcon.arrow.place(in: prize, x: x, y: 24) }
         }
         root.addChild(prize)
         return root

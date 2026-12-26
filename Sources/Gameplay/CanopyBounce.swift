@@ -597,26 +597,6 @@ enum CanopyVisualBuilder {
         stitch.lineWidth = 1.0
         stitch.zPosition = 0.14
         pad.addChild(stitch)
-
-        // Crisp outlined downward chevron above the canopy ("fast-fall here").
-        let chevPath = CGMutablePath()
-        chevPath.move(to: CGPoint(x: midX - 6, y: 26.5))
-        chevPath.addLine(to: CGPoint(x: midX, y: 21.5))
-        chevPath.addLine(to: CGPoint(x: midX + 6, y: 26.5))
-        let chevOutline = SKShapeNode(path: chevPath)
-        chevOutline.strokeColor = dark
-        chevOutline.lineWidth = 4.2
-        chevOutline.lineCap = .round
-        chevOutline.lineJoin = .round
-        chevOutline.zPosition = 0.18
-        pad.addChild(chevOutline)
-        let chevFill = SKShapeNode(path: chevPath)
-        chevFill.strokeColor = UIColor(white: 1.0, alpha: 0.95)
-        chevFill.lineWidth = 2.0
-        chevFill.lineCap = .round
-        chevFill.lineJoin = .round
-        chevFill.zPosition = 0.20
-        pad.addChild(chevFill)
         parent.addChild(pad)
 
         // Refined glowing gold reward medallion.

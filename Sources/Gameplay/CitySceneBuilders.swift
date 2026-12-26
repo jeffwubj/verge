@@ -80,13 +80,16 @@ public enum CitySceneBuilders {
             detail.zPosition = 2
         case (.shanghai, .shanghaiLujiazui):
             detail = buildShanghaiSpireFins(frame: frame, theme: theme, rng: &rng)
-            detail.zPosition = -1
+            detail.zPosition = -3
+            detail.alpha = 0.30
         case (.losAngeles, .laBoulevard):
             detail = makePixelPalmTree(base: base, height: 48, theme: theme, phase: 0)
-            detail.zPosition = -1
+            detail.zPosition = -3
+            detail.alpha = 0.30
         case (.bangkok, .bangkokBTS), (.barcelona, .barcelonaPromenade):
             detail = makeHarborOrStationLamp(base: base, height: 36, theme: theme)
-            detail.zPosition = -1
+            detail.zPosition = -3
+            detail.alpha = 0.30
         default:
             return facade
         }
@@ -1219,7 +1222,8 @@ public enum CitySceneBuilders {
         if frame.width >= 112 {
             let towerX = frame.minX + frame.width * rng.cgFloat(in: 0.24...0.78)
             let waterTower = makeRooftopWaterTower(centerX: towerX, baseY: topY, theme: theme)
-            waterTower.zPosition = -1.3
+            waterTower.zPosition = -3
+            waterTower.alpha = 0.32
             root.addChild(waterTower)
             decor.append(waterTower)
         }

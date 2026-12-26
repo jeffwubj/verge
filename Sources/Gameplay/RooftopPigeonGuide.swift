@@ -675,61 +675,6 @@ public final class RooftopPigeonGuide {
     }
 
     private func layOutArc(_ arc: PigeonArc, flock: inout Flock) {
-        // Trail of chevrons: rising ones point up, falling ones point along the descent.
-        let trail = SKNode()
-        trail.name = "pigeonGuide.trail"
-        let points = arc.samples(count: 13)
-        for i in 1..<(points.count - 1) {
-            let rising = points[min(i + 1, points.count - 1)].y >= points[i].y
-            let chevron = SKShapeNode(path: RooftopPigeonArt.chevronPath(pointingUp: rising, size: 3.5))
-            chevron.strokeColor = .white
-            chevron.lineWidth = 1.4
-            chevron.lineCap = .round
-            chevron.alpha = 0.85
-            chevron.position = CGPoint(x: points[i].x, y: points[i].y + 10)
-            let shade = SKShapeNode(path: RooftopPigeonArt.chevronPath(pointingUp: rising, size: 3.5))
-            shade.strokeColor = RooftopPigeonArt.cueInk
-            shade.lineWidth = 3
-            shade.lineCap = .round
-            shade.zPosition = -0.1
-            chevron.addChild(shade)
-            trail.addChild(chevron)
-        }
-        flock.root.addChild(trail)
-
-        // Takeoff lip: an upward arrow standing on the roof.
-        let lip = SKNode()
-        lip.name = "pigeonGuide.lip"
-        lip.position = CGPoint(x: arc.lipX, y: arc.roofY + 1)
-        let arrowShade = SKShapeNode(path: RooftopPigeonArt.lipArrowPath())
-        arrowShade.strokeColor = RooftopPigeonArt.cueInk
-        arrowShade.fillColor = RooftopPigeonArt.cueInk
-        arrowShade.lineWidth = 3
-        let arrow = SKShapeNode(path: RooftopPigeonArt.lipArrowPath())
-        arrow.strokeColor = .white
-        arrow.fillColor = .white
-        arrow.lineWidth = 1
-        lip.addChild(arrowShade)
-        lip.addChild(arrow)
-        flock.root.addChild(lip)
-
-        if arc.wantsDoubleJump {
-            // Doubled chevron above the first apex: tap again here.
-            let hint = SKShapeNode(path: RooftopPigeonArt.doubleChevronPath())
-            hint.name = "pigeonGuide.doubleHint"
-            hint.strokeColor = .white
-            hint.lineWidth = 1.6
-            hint.lineCap = .round
-            hint.position = CGPoint(x: arc.lipX + arc.pickups[0].dx + 18, y: arc.roofY + RooftopPigeonTuning.firstRewardHeight + 22)
-            let hintShade = SKShapeNode(path: RooftopPigeonArt.doubleChevronPath())
-            hintShade.strokeColor = RooftopPigeonArt.cueInk
-            hintShade.lineWidth = 3.4
-            hintShade.lineCap = .round
-            hintShade.zPosition = -0.1
-            hint.addChild(hintShade)
-            flock.root.addChild(hint)
-        }
-
         let frames = AssetManifest.shared.sliceHorizontalSheet(named: "dollar-pickup", frameWidth: 16, frameHeight: 16)
         var rewards: [SKNode] = []
         for (i, pickup) in arc.pickups.enumerated() {

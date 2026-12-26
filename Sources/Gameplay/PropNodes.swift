@@ -340,7 +340,8 @@ public enum BuildingVisualBuilder {
         let rt = CGFloat.random(in: 0...1)
 
         if rt < 0.22 {
-            decorateSurfaceProps(into: parent, seqX: baseX, seqY: baseY, seqWidth: width, theme: theme, tintCollector: &tintCollector)
+            // Keep bare rooftop clear of non-interactive surface clutter during fast runs.
+            return
         } else if rt < 0.60, width > decSize * 8 {
             // Block rooftop penthouse silhouette extending upward from `baseY`.
             let maxIndent = max(2, Int((width / decSize) / 4))
@@ -381,14 +382,6 @@ public enum BuildingVisualBuilder {
                     tintCollector.append(block)
                     parent.addChild(block)
                 }
-                decorateSurfaceProps(
-                    into: parent,
-                    seqX: bx,
-                    seqY: baseY + rh * decSize,
-                    seqWidth: rw * decSize,
-                    theme: theme,
-                    tintCollector: &tintCollector
-                )
             }
         } else if width > tile * 6 {
             // Sloped trapezoid silhouette extending upward from `baseY`.
@@ -411,18 +404,6 @@ public enum BuildingVisualBuilder {
             shape.lineWidth = 0
             shape.zPosition = -4
             parent.addChild(shape)
-
-            let innerW = trapW - bevel * 2
-            if innerW > 40 {
-                decorateSurfaceProps(
-                    into: parent,
-                    seqX: startX + bevel,
-                    seqY: baseY + trapH,
-                    seqWidth: innerW,
-                    theme: theme,
-                    tintCollector: &tintCollector
-                )
-            }
         }
     }
 

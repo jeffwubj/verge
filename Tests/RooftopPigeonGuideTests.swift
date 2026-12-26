@@ -573,11 +573,11 @@ final class RooftopPigeonGuideRuntimeTests: XCTestCase {
         let bird = try! XCTUnwrap(root.childNode(withName: "pigeonGuide.bird") as? SKSpriteNode)
         XCTAssertNotNil(bird.texture)
 
-        // Fit the arc and check the non-colour cues exist.
+        // Fit the arc and check the floating arrow cues stay removed while reward rings remain.
         var x = chunks.first { $0.index == guide.activeChunkIndex }!.minX - 250
         for _ in 0..<50 { guide.update(frame(chunks: chunks, x: x)); x += 4 }
-        XCTAssertNotNil(root.childNode(withName: "pigeonGuide.trail"))
-        XCTAssertNotNil(root.childNode(withName: "pigeonGuide.lip"))
+        XCTAssertNil(root.childNode(withName: "pigeonGuide.trail"))
+        XCTAssertNil(root.childNode(withName: "pigeonGuide.lip"))
         XCTAssertEqual(root.children.filter { $0.name == "pigeonGuide.reward" }.count, guide.activeArc?.pickups.count)
     }
 

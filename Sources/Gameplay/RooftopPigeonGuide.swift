@@ -780,27 +780,6 @@ enum RooftopPigeonArt {
         return path
     }
 
-    static func doubleChevronPath() -> CGPath {
-        let path = CGMutablePath()
-        for dy in [CGFloat(0), 6] {
-            path.addPath(chevronPath(pointingUp: true, size: 5), transform: CGAffineTransform(translationX: 0, y: dy))
-        }
-        return path
-    }
-
-    static func lipArrowPath() -> CGPath {
-        let path = CGMutablePath()
-        path.move(to: CGPoint(x: 0, y: 13))
-        path.addLine(to: CGPoint(x: -6, y: 5))
-        path.addLine(to: CGPoint(x: -2, y: 5))
-        path.addLine(to: CGPoint(x: -2, y: 0))
-        path.addLine(to: CGPoint(x: 2, y: 0))
-        path.addLine(to: CGPoint(x: 2, y: 5))
-        path.addLine(to: CGPoint(x: 6, y: 5))
-        path.closeSubpath()
-        return path
-    }
-
     static func diamondPath(radius: CGFloat) -> CGPath {
         let path = CGMutablePath()
         path.move(to: CGPoint(x: 0, y: radius))

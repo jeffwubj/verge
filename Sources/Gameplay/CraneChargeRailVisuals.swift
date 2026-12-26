@@ -16,7 +16,6 @@ public enum CraneChargeRailVisuals {
     public static let nodeName = "crane.chargeRail"
 
     private static let bandHeight: CGFloat = 4
-    private static let chevronSize: CGFloat = 12
     private static let steelDark = UIColor(red: 0.10, green: 0.14, blue: 0.20, alpha: 1)
     private static let steelMid = UIColor(red: 0.27, green: 0.34, blue: 0.43, alpha: 1)
     private static let steelLight = UIColor(red: 0.62, green: 0.70, blue: 0.79, alpha: 1)
@@ -211,32 +210,6 @@ public enum CraneChargeRailVisuals {
     }
 
     // MARK: - Shapes
-
-    private static func chevronPath() -> CGPath {
-        let path = CGMutablePath()
-        let s = chevronSize
-        path.move(to: CGPoint(x: -s * 0.52, y: s * 0.42))
-        path.addLine(to: CGPoint(x: 0, y: -s * 0.52))
-        path.addLine(to: CGPoint(x: s * 0.52, y: s * 0.42))
-        path.addLine(to: CGPoint(x: s * 0.52 - 3.0, y: s * 0.42))
-        path.addLine(to: CGPoint(x: 0, y: -s * 0.52 + 3.4))
-        path.addLine(to: CGPoint(x: -s * 0.52 + 3.0, y: s * 0.42))
-        path.closeSubpath()
-        return path
-    }
-
-    private static func smallChevronPath() -> CGPath {
-        let path = CGMutablePath()
-        let s = chevronSize * 0.62
-        path.move(to: CGPoint(x: -s * 0.5, y: s * 0.4))
-        path.addLine(to: CGPoint(x: 0, y: -s * 0.45))
-        path.addLine(to: CGPoint(x: s * 0.5, y: s * 0.4))
-        path.addLine(to: CGPoint(x: s * 0.5 - 2.0, y: s * 0.4))
-        path.addLine(to: CGPoint(x: 0, y: -s * 0.45 + 2.4))
-        path.addLine(to: CGPoint(x: -s * 0.5 + 2.0, y: s * 0.4))
-        path.closeSubpath()
-        return path
-    }
 
     private static func gatePath(height: CGFloat) -> CGPath {
         let path = CGMutablePath()

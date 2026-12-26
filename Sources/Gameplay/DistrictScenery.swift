@@ -17,7 +17,7 @@ struct DistrictScenery {
             lastChunk = chunk.index
             guard chunk.type != .crane, chunk.type != .billboard else { continue }
             let frame = chunk.baseFrame
-            let count = max(1, Int(ceil(frame.width / 360)))
+            let count = max(1, Int(ceil(frame.width / 720)))
             let width = frame.width / CGFloat(count)
             guard width >= 84 else { continue }
             for i in 0..<count {
@@ -66,6 +66,7 @@ struct DistrictScenery {
         let sign = SKSpriteNode(texture: textures[key], size: CGSize(width: 72, height: 24))
         sign.name = key
         sign.zPosition = 3
+        sign.alpha = 0.65
         return sign
     }
 

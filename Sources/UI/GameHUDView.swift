@@ -81,7 +81,7 @@ public struct GameHUDView: View {
                 // Gesture cue (slide / dash lesson, fumble hint) sits just above the surge gauge.
                 // Neither is hit-testable, so taps still reach the scene.
                 coachCueOverlay
-                    .padding(.bottom, 8)
+                    .padding(.bottom, 5)
                 bottomSurgeBar
             }
             .animation(.spring(response: 0.28, dampingFraction: 0.8), value: hud.missionToast)
@@ -201,17 +201,25 @@ public struct GameHUDView: View {
 
     // MARK: - Gesture Coach Cue
 
+    /// Keep auto-shown gesture/status instruction capsules for brand-new players;
+    /// experienced players still see explicit coach lessons and critical flight warnings.
+    private var showVerboseHints: Bool {
+        CoachStore.isEarlyRun
+    }
+
     @ViewBuilder
     private var coachCueOverlay: some View {
         ZStack {
             if hud.phase == .playing {
                 if hud.isFlying {
-                    flyingCuePill
+                    if hud.isFlightWarning || showVerboseHints {
+                        flyingCuePill
+                    }
                 } else if hud.coachCue == .slide {
                     slideCuePill
-                } else if hud.coachCue == .flight || hud.flightReady {
+                } else if hud.coachCue == .flight || (hud.flightReady && showVerboseHints) {
                     flightReadyCuePill
-                } else if (hud.coachCue == .dash || hud.energyReady), !hud.isDashing {
+                } else if (hud.coachCue == .dash || (hud.energyReady && showVerboseHints)), !hud.isDashing {
                     dashReadyCuePill
                 } else if hud.coachCue == .fumble {
                     fumbleCuePill
@@ -233,47 +241,47 @@ public struct GameHUDView: View {
         let tint = warning
             ? Color(red: 1.0, green: 0.38, blue: 0.28)
             : Color(red: 1.0, green: 0.85, blue: 0.25)
-        return HStack(spacing: 8) {
+        return HStack(spacing: 6) {
             Image(systemName: warning ? "exclamationmark.triangle.fill" : "paperplane.fill")
-                .font(.system(size: 13, weight: .black))
+                .font(.system(size: 11, weight: .black))
                 .foregroundStyle(tint)
             Text(warning ? L10n.flightEndingHint : L10n.flightActiveHint)
-                .font(.system(size: 13, weight: .heavy, design: .rounded))
-                .foregroundStyle(.white)
+                .font(.system(size: 11.5, weight: .heavy, design: .rounded))
+                .foregroundStyle(.white.opacity(warning ? 1.0 : 0.92))
                 .lineLimit(1)
                 .minimumScaleFactor(0.7)
         }
-        .padding(.horizontal, 14)
-        .padding(.vertical, 7)
+        .padding(.horizontal, 11)
+        .padding(.vertical, 4)
         .background(
             Capsule()
-                .fill(palette.hudBgColor.opacity(0.78))
-                .overlay(Capsule().fill(tint.opacity(0.16)))
+                .fill(palette.hudBgColor.opacity(warning ? 0.82 : 0.68))
+                .overlay(Capsule().fill(tint.opacity(warning ? 0.16 : 0.10)))
         )
         .overlay(
             Capsule()
-                .stroke(tint.opacity(warning ? 0.92 : 0.7), lineWidth: warning ? 1.4 : 1.1)
+                .stroke(tint.opacity(warning ? 0.88 : 0.55), lineWidth: warning ? 1.2 : 0.9)
         )
-        .shadow(color: tint.opacity(warning ? 0.55 : 0.34), radius: warning ? 12 : 10, x: 0, y: 3)
-        .scaleEffect(warning && hud.beatPulse > 0.5 ? 1.05 : 1.0)
+        .shadow(color: tint.opacity(warning ? 0.42 : 0.22), radius: warning ? 8 : 6, x: 0, y: 2)
+        .scaleEffect(warning && hud.beatPulse > 0.5 ? 1.04 : 1.0)
         .transition(.opacity.combined(with: .scale(scale: 0.92)))
     }
 
     private var slideCuePill: some View {
-        HStack(spacing: 10) {
-            GestureCueDot(kind: .swipeDown, tint: palette.accentColor, size: 40)
+        HStack(spacing: 8) {
+            GestureCueDot(kind: .swipeDown, tint: palette.accentColor, size: 30)
             Text(hud.coachSlideStartHint ? L10n.coachSlideStartCue : L10n.coachSlideCue)
                 .lineLimit(2)
                 .minimumScaleFactor(0.75)
                 .multilineTextAlignment(.leading)
         }
-        .font(.system(size: 14, weight: .heavy, design: .rounded))
+        .font(.system(size: 12.5, weight: .heavy, design: .rounded))
         .foregroundStyle(.white)
-        .padding(.horizontal, 16)
-        .padding(.vertical, 8)
-        .background(Capsule().fill(palette.hudBgColor.opacity(0.94)))
-        .overlay(Capsule().stroke(palette.accentColor.opacity(0.75), lineWidth: 1.1))
-        .shadow(color: palette.accentColor.opacity(0.35), radius: 12, x: 0, y: 3)
+        .padding(.horizontal, 12)
+        .padding(.vertical, 5)
+        .background(Capsule().fill(palette.hudBgColor.opacity(0.84)))
+        .overlay(Capsule().stroke(palette.accentColor.opacity(0.65), lineWidth: 1.0))
+        .shadow(color: palette.accentColor.opacity(0.25), radius: 8, x: 0, y: 2)
         .id(hud.coachCueID)
         .transition(.opacity.combined(with: .scale(scale: 0.9)))
     }
@@ -282,27 +290,27 @@ public struct GameHUDView: View {
         let gold = Color(red: 1.0, green: 0.85, blue: 0.25)
         return TimelineView(.animation(minimumInterval: 1.0 / 30.0)) { context in
             let t = context.date.timeIntervalSinceReferenceDate
-            let breath = 1.0 + 0.035 * sin(t * 3.2)
-            HStack(spacing: 10) {
-                GestureCueDot(kind: .swipeUp, tint: gold, size: 40)
+            let breath = 1.0 + 0.025 * sin(t * 3.2)
+            HStack(spacing: 7) {
+                GestureCueDot(kind: .swipeUp, tint: gold, size: 30)
                 Text(L10n.coachFlightCue)
-                    .font(.system(size: 15, weight: .black, design: .rounded))
+                    .font(.system(size: 12.5, weight: .black, design: .rounded))
                     .foregroundStyle(.white)
                     .lineLimit(1)
                     .minimumScaleFactor(0.72)
             }
-            .padding(.horizontal, 18)
-            .padding(.vertical, 9)
+            .padding(.horizontal, 12)
+            .padding(.vertical, 5)
             .background(
                 Capsule()
-                    .fill(palette.hudBgColor.opacity(0.88))
-                    .overlay(Capsule().fill(gold.opacity(0.18)))
+                    .fill(palette.hudBgColor.opacity(0.80))
+                    .overlay(Capsule().fill(gold.opacity(0.14)))
             )
             .overlay(
                 Capsule()
-                    .stroke(gold.opacity(0.92), lineWidth: 1.5)
+                    .stroke(gold.opacity(0.80), lineWidth: 1.2)
             )
-            .shadow(color: gold.opacity(0.55), radius: 14, x: 0, y: 3)
+            .shadow(color: gold.opacity(0.36), radius: 9, x: 0, y: 2)
             .scaleEffect(breath)
         }
         .id(hud.coachCueID)
@@ -311,40 +319,40 @@ public struct GameHUDView: View {
 
     private var dashReadyCuePill: some View {
         let percent = Int((hud.stats.energy * 100).rounded())
-        return HStack(spacing: 8) {
-            GestureCueDot(kind: .swipeRight, tint: palette.secondaryAccentColor, size: 36)
+        return HStack(spacing: 6) {
+            GestureCueDot(kind: .swipeRight, tint: palette.secondaryAccentColor, size: 28)
             Text(L10n.surgeReadyCue(percent))
-                .font(.system(size: 13, weight: .heavy, design: .rounded))
+                .font(.system(size: 12, weight: .heavy, design: .rounded))
                 .foregroundStyle(.white)
                 .lineLimit(1)
                 .minimumScaleFactor(0.75)
         }
-        .padding(.horizontal, 14)
-        .padding(.vertical, 7)
-        .background(Capsule().fill(palette.hudBgColor.opacity(0.94)))
-        .overlay(Capsule().stroke(palette.secondaryAccentColor.opacity(0.82), lineWidth: 1.2))
-        .shadow(color: palette.secondaryAccentColor.opacity(0.36), radius: 10, x: 0, y: 3)
+        .padding(.horizontal, 11)
+        .padding(.vertical, 4.5)
+        .background(Capsule().fill(palette.hudBgColor.opacity(0.82)))
+        .overlay(Capsule().stroke(palette.secondaryAccentColor.opacity(0.68), lineWidth: 1.0))
+        .shadow(color: palette.secondaryAccentColor.opacity(0.24), radius: 7, x: 0, y: 2)
         .id(hud.coachCue == .dash ? hud.coachCueID : 0)
         .transition(.opacity.combined(with: .scale(scale: 0.92)))
     }
 
     private var fumbleCuePill: some View {
-        HStack(spacing: 8) {
-            GestureCueDot(kind: .swipeDown, tint: .white.opacity(0.9), size: 26)
-            GestureCueDot(kind: .swipeRight, tint: .white.opacity(0.9), size: 26)
-            GestureCueDot(kind: .swipeUp, tint: Color(red: 1.0, green: 0.85, blue: 0.25), size: 26)
+        HStack(spacing: 6) {
+            GestureCueDot(kind: .swipeDown, tint: .white.opacity(0.9), size: 22)
+            GestureCueDot(kind: .swipeRight, tint: .white.opacity(0.9), size: 22)
+            GestureCueDot(kind: .swipeUp, tint: Color(red: 1.0, green: 0.85, blue: 0.25), size: 22)
             Text(L10n.coachFumbleHint)
                 .lineLimit(2)
                 .minimumScaleFactor(0.72)
                 .multilineTextAlignment(.leading)
         }
-        .font(.system(size: 12, weight: .heavy, design: .rounded))
+        .font(.system(size: 11.5, weight: .heavy, design: .rounded))
         .foregroundStyle(.white)
-        .padding(.horizontal, 16)
-        .padding(.vertical, 6)
-        .background(Capsule().fill(palette.hudBgColor.opacity(0.94)))
-        .overlay(Capsule().stroke(palette.accentColor.opacity(0.75), lineWidth: 1.1))
-        .shadow(color: palette.accentColor.opacity(0.35), radius: 12, x: 0, y: 3)
+        .padding(.horizontal, 12)
+        .padding(.vertical, 4.5)
+        .background(Capsule().fill(palette.hudBgColor.opacity(0.84)))
+        .overlay(Capsule().stroke(palette.accentColor.opacity(0.65), lineWidth: 1.0))
+        .shadow(color: palette.accentColor.opacity(0.24), radius: 8, x: 0, y: 2)
         .id(hud.coachCueID)
         .transition(.opacity.combined(with: .scale(scale: 0.9)))
     }

@@ -22,6 +22,7 @@ public struct MenuOverlayView: View {
     @State private var drawerTab: DrawerTab = .missions
     @State private var showCityPack = false
     #endif
+    @State private var showOptions = false
     @State private var shopCategory: ShopCategory = .trails
     @State private var pendingPurchase: PendingShopPurchase?
     @State private var topBarWidth: CGFloat = 780
@@ -119,6 +120,11 @@ public struct MenuOverlayView: View {
             .padding(.top, 8)
             .padding(.bottom, 12)
 
+            if showOptions {
+                optionsOverlay
+                    .transition(.opacity.combined(with: .scale(scale: 0.96)))
+            }
+
             if showDrawer {
                 drawerOverlay
                     .transition(.opacity.combined(with: .scale(scale: 0.96)))
@@ -136,6 +142,7 @@ public struct MenuOverlayView: View {
         }
         .animation(.spring(response: 0.28, dampingFraction: 0.82), value: showCityPack)
         .animation(.spring(response: 0.28, dampingFraction: 0.82), value: showDrawer)
+        .animation(.spring(response: 0.28, dampingFraction: 0.82), value: showOptions)
         .alert(
             (pendingPurchase.map { hud.missions.walletBalance >= $0.price } ?? true)
                 ? L10n.shopConfirmTitle
@@ -192,11 +199,9 @@ public struct MenuOverlayView: View {
     // MARK: - Top Bar
 
     private var topBar: some View {
-        let compactTracks = topBarWidth < 900
-        let showsJobTitle = topBarWidth >= 780
-        let showsRecordLabel = topBarWidth >= 700
+        let showsJobTitle = topBarWidth >= 720
+        let showsRecordLabel = topBarWidth >= 660
         return topBarRow(
-            compactTracks: compactTracks,
             showsJobTitle: showsJobTitle,
             showsRecordLabel: showsRecordLabel
         )
@@ -211,7 +216,7 @@ public struct MenuOverlayView: View {
         )
     }
 
-    private func topBarRow(compactTracks: Bool, showsJobTitle: Bool, showsRecordLabel: Bool) -> some View {
+    private func topBarRow(showsJobTitle: Bool, showsRecordLabel: Bool) -> some View {
         HStack(alignment: .center, spacing: 8) {
             modeToggle
                 .fixedSize(horizontal: true, vertical: false)
@@ -228,8 +233,7 @@ public struct MenuOverlayView: View {
                 drawerButton(showsJobTitle: showsJobTitle)
                     .fixedSize(horizontal: true, vertical: false)
                     .layoutPriority(2)
-                trackSelector(compact: compactTracks)
-                    .fixedSize(horizontal: true, vertical: false)
+                optionsButton
                 // Same round icon size as the toggles beside it, so the tight landscape bar
                 // only gives up one more icon width.
                 leaderboardButton
@@ -282,6 +286,7 @@ public struct MenuOverlayView: View {
             if claimable > 0 {
                 drawerTab = .missions
             }
+            showOptions = false
             showDrawer = true
         } label: {
             HStack(spacing: 5) {
@@ -412,6 +417,31 @@ public struct MenuOverlayView: View {
         .overlay(capsuleBorder(highlighted: false))
     }
 
+    /// Compact toggle for the secondary menu options drawer (theme, music, and gesture hints).
+    private var optionsButton: some View {
+        Button {
+            selectionHaptic()
+            showDrawer = false
+            showOptions.toggle()
+        } label: {
+            Image(systemName: showOptions ? "xmark" : "slider.horizontal.3")
+                .font(.system(size: 14, weight: .semibold))
+                .foregroundStyle(showOptions ? accentForeground : .white)
+                .frame(width: LandscapeLayout.menuIcon, height: LandscapeLayout.menuIcon)
+                .background {
+                    if showOptions {
+                        Circle().fill(palette.accentColor)
+                    } else {
+                        circleSurface
+                    }
+                }
+                .overlay(Circle().stroke(showOptions ? palette.accentColor : .white.opacity(0.2), lineWidth: 0.8))
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel(L10n.menuOptionsAction)
+        .accessibilityValue(showOptions ? "1" : "0")
+    }
+
     /// Opens the leaderboard for the selected mode, or asks Game Center to sign in when signed out.
     private var leaderboardButton: some View {
         Button {
@@ -520,9 +550,7 @@ public struct MenuOverlayView: View {
     private var bottomDock: some View {
         VStack(spacing: 5) {
             cityPicker
-            themePicker
             modifierMicroTag
-            controlLegend
         }
         .padding(.horizontal, 4)
     }
@@ -557,6 +585,7 @@ public struct MenuOverlayView: View {
                     guard unlocked else {
                         // A locked city opens the pack instead of doing nothing.
                         selectionHaptic()
+                        showOptions = false
                         showCityPack = true
                         return
                     }
@@ -731,6 +760,99 @@ public struct MenuOverlayView: View {
             .background(Capsule().fill(Color.black.opacity(0.50)))
             .overlay(Capsule().stroke(.white.opacity(0.16), lineWidth: 0.6))
             .allowsHitTesting(false)
+    }
+
+    // MARK: - Secondary Options Drawer (Theme, Music, Controls)
+
+    private var optionsOverlay: some View {
+        ZStack {
+            Color.black.opacity(0.56)
+                .ignoresSafeArea()
+                .onTapGesture { showOptions = false }
+
+            VStack(spacing: 12) {
+                HStack(spacing: 8) {
+                    Image(systemName: "slider.horizontal.3")
+                        .font(.system(size: 13, weight: .bold))
+                        .foregroundStyle(palette.accentColor)
+                    Text(L10n.menuOptionsAction)
+                        .font(.system(size: 15, weight: .black, design: .rounded))
+                        .foregroundStyle(.white)
+                    Spacer(minLength: 4)
+                    Button {
+                        showOptions = false
+                    } label: {
+                        Image(systemName: "xmark")
+                            .font(.system(size: 12, weight: .bold))
+                            .foregroundStyle(.white.opacity(0.85))
+                            .frame(width: 32, height: 32)
+                            .background(Circle().fill(.white.opacity(0.14)))
+                    }
+                    .accessibilityLabel(L10n.cityPackClose)
+                }
+
+                ScrollView(.vertical, showsIndicators: false) {
+                    VStack(alignment: .leading, spacing: 12) {
+                        VStack(alignment: .leading, spacing: 6) {
+                            HStack(spacing: 6) {
+                                Image(systemName: "cloud.sun.fill")
+                                    .font(.system(size: 11, weight: .bold))
+                                    .foregroundStyle(palette.accentColor)
+                                Text(L10n.menuOptionsThemeLabel)
+                                    .font(.system(size: 11.5, weight: .bold, design: .rounded))
+                                    .foregroundStyle(.white.opacity(0.86))
+                                Spacer(minLength: 4)
+                                Text(L10n.themeEffectLabel(for: hud.selectedTheme))
+                                    .font(.system(size: 10.5, weight: .semibold, design: .rounded))
+                                    .foregroundStyle(.white.opacity(0.68))
+                                    .lineLimit(1)
+                                    .minimumScaleFactor(0.75)
+                            }
+                            themePicker
+                        }
+
+                        VStack(alignment: .leading, spacing: 6) {
+                            HStack(spacing: 6) {
+                                Image(systemName: "music.note")
+                                    .font(.system(size: 11, weight: .bold))
+                                    .foregroundStyle(palette.accentColor)
+                                Text(L10n.menuOptionsMusicLabel)
+                                    .font(.system(size: 11.5, weight: .bold, design: .rounded))
+                                    .foregroundStyle(.white.opacity(0.86))
+                            }
+                            trackSelector(compact: false)
+                        }
+
+                        VStack(alignment: .leading, spacing: 6) {
+                            HStack(spacing: 6) {
+                                Image(systemName: "hand.tap.fill")
+                                    .font(.system(size: 11, weight: .bold))
+                                    .foregroundStyle(palette.accentColor)
+                                Text(L10n.controlsRecapTitle)
+                                    .font(.system(size: 11.5, weight: .bold, design: .rounded))
+                                    .foregroundStyle(.white.opacity(0.86))
+                            }
+                            controlLegend
+                        }
+                    }
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                }
+                .scrollBounceBehavior(.basedOnSize)
+            }
+            .padding(14)
+            .frame(maxWidth: 640, maxHeight: 336)
+            .background(
+                RoundedRectangle(cornerRadius: 20, style: .continuous)
+                    .fill(.ultraThinMaterial)
+                    .overlay(RoundedRectangle(cornerRadius: 20, style: .continuous).fill(palette.hudBgColor.opacity(0.95)))
+            )
+            .overlay(
+                RoundedRectangle(cornerRadius: 20, style: .continuous)
+                    .stroke(.white.opacity(0.22), lineWidth: 1)
+            )
+            .shadow(color: .black.opacity(0.5), radius: 26, x: 0, y: 12)
+            .padding(.horizontal, 16)
+        }
     }
 
     // MARK: - Missions & Appearance Shop Drawer

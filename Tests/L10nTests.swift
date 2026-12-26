@@ -173,4 +173,22 @@ final class L10nTests: XCTestCase {
             }
         }
     }
+
+    func testCityPackFreeBadgeAndMenuOptionsLocalizedInAllSixLanguages() {
+        let expectedBadge: [AppLanguage: String] = [
+            .zh: "纽约免费",
+            .ja: "NY無料",
+            .ko: "뉴욕 무료",
+            .en: "NYC FREE",
+            .fr: "NY GRATUIT",
+            .es: "NY GRATIS"
+        ]
+        for (language, badge) in expectedBadge {
+            L10n.preferredLanguage = language
+            XCTAssertEqual(L10n.cityPackFreeBadge, badge, "\(language)")
+            XCTAssertFalse(L10n.menuOptionsAction.isEmpty, "\(language)")
+            XCTAssertFalse(L10n.menuOptionsThemeLabel.isEmpty, "\(language)")
+            XCTAssertFalse(L10n.menuOptionsMusicLabel.isEmpty, "\(language)")
+        }
+    }
 }

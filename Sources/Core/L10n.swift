@@ -989,6 +989,22 @@ public enum L10n {
         pick(zh: "解锁全部 8 座城市", ja: "残り8都市をアンロック", ko: "나머지 8개 도시 잠금 해제", en: "Unlock all 8 cities", fr: "Débloquer les 8 villes", es: "Desbloquear las 8 ciudades")
     }
 
+    public static var cityPackFreeBadge: String {
+        pick(zh: "纽约免费", ja: "NY無料", ko: "뉴욕 무료", en: "NYC FREE", fr: "NY GRATUIT", es: "NY GRATIS")
+    }
+
+    public static var menuOptionsAction: String {
+        pick(zh: "设置与操作", ja: "設定と操作", ko: "설정 및 조작", en: "Options & Controls", fr: "Options et commandes", es: "Opciones y controles")
+    }
+
+    public static var menuOptionsThemeLabel: String {
+        pick(zh: "天气主题", ja: "テーマ", ko: "테마", en: "Theme", fr: "Thème", es: "Tema")
+    }
+
+    public static var menuOptionsMusicLabel: String {
+        pick(zh: "背景音乐", ja: "BGM", ko: "배경음악", en: "Music", fr: "Musique", es: "Música")
+    }
+
     public static var cityPackBody: String {
         pick(
             zh: "一次购买，永久解锁。纽约免费。",

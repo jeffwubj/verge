@@ -62,7 +62,7 @@ struct CityPackPaywallView: View {
                             .foregroundStyle(.white)
                             .lineLimit(1)
                             .minimumScaleFactor(0.8)
-                        Text("NYC FREE")
+                        Text(L10n.cityPackFreeBadge)
                             .font(.system(size: 9.5, weight: .black, design: .rounded))
                             .foregroundStyle(Color(hex: 0x64DFDF))
                             .padding(.horizontal, 6)

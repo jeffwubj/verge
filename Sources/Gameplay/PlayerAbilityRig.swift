@@ -37,7 +37,6 @@ public final class PlayerAbilityRig: SKNode {
     private static let teal = UIColor(red: 0.20, green: 0.84, blue: 0.88, alpha: 1)
     private static let magnetCyan = UIColor(red: 0.36, green: 0.95, blue: 1.00, alpha: 1)
     private static let rushOrange = UIColor(red: 1.00, green: 0.50, blue: 0.12, alpha: 1)
-    private static let rushRed = UIColor(red: 0.96, green: 0.28, blue: 0.14, alpha: 1)
     private static let violet = UIColor(red: 0.82, green: 0.42, blue: 1.00, alpha: 1)
     private static let slowBlue = UIColor(red: 0.54, green: 0.88, blue: 1.00, alpha: 1)
 
@@ -124,19 +123,11 @@ public final class PlayerAbilityRig: SKNode {
 
     // Sub-rigs
     private let growRoot = SKNode()
-    private let growCrestSprite = SKSpriteNode()
-    private let growRibbonTop = SKShapeNode()
-    private let growRibbonBottom = SKShapeNode()
     private let growPlow = SKShapeNode()
 
     private let shrinkRoot = SKNode()
-    private let shrinkStars: [SKShapeNode]
-    private let shrinkRibbon = SKShapeNode()
 
     private let slowRoot = SKNode()
-    private let slowWatchSprite = SKSpriteNode()
-    private let slowHand = SKShapeNode()
-    private let slowGlowRing = SKShapeNode(circleOfRadius: 8.5)
 
     private let springRoot = SKNode()
     private let frontSpringSprite = SKSpriteNode()
@@ -150,7 +141,6 @@ public final class PlayerAbilityRig: SKNode {
     private let wingRoot = SKNode()
     private let wingSprite = SKSpriteNode()
     private let wingUnderSprite = SKSpriteNode()
-    private let wingGems: [SKShapeNode]
 
     private let briefcaseRoot = SKNode()
     private let briefcaseArm = ArmRig()
@@ -163,39 +153,18 @@ public final class PlayerAbilityRig: SKNode {
     private let magnetArm = ArmRig()
     private let magnetPivot = SKNode()
     private let magnetSprite = SKSpriteNode()
-    private let magnetSparks = SKShapeNode()
     private let magnetArcs: [SKShapeNode]
 
     private let rushRoot = SKNode()
-    private let rushConeOuter = SKShapeNode()
-    private let rushConeCore = SKShapeNode()
-    private let rushRibbonTop = SKShapeNode()
-    private let rushRibbonMid = SKShapeNode()
-    private let rushRibbonBot = SKShapeNode()
-    private let rushHeelFlare = SKShapeNode()
 
     // MARK: - Init
 
     public override init() {
-        self.shrinkStars = (0..<3).map { i in
-            let star = SKShapeNode(path: Self.starPath(outer: i == 0 ? 3.2 : 2.3, inner: 1.0))
-            star.fillColor = i == 0 ? Self.goldBright : Self.violet
-            star.strokeColor = .white
-            star.lineWidth = 0.55
-            return star
-        }
-        self.wingGems = (0..<2).map { _ in
-            let gem = SKShapeNode(path: Self.diamondPath(radius: 2.3))
-            gem.fillColor = Self.goldBright
-            gem.strokeColor = Self.ink
-            gem.lineWidth = 0.85
-            return gem
-        }
-        self.magnetArcs = (0..<3).map { _ in
+        self.magnetArcs = (0..<2).map { _ in
             let arc = SKShapeNode()
-            arc.strokeColor = Self.magnetCyan
+            arc.strokeColor = Self.magnetCyan.withAlphaComponent(0.75)
             arc.fillColor = .clear
-            arc.lineWidth = 1.5
+            arc.lineWidth = 1.0
             arc.lineCap = .round
             return arc
         }
@@ -472,12 +441,6 @@ public final class PlayerAbilityRig: SKNode {
         growRoot.name = NodeName.grow
         growRoot.zPosition = 0.7
 
-        // Keep .grow clean and bold: giant scale + stomp shockwaves + slide plow, no crown or ribbons.
-        growCrestSprite.texture = nil
-        growCrestSprite.isHidden = true
-        growRibbonTop.isHidden = true
-        growRibbonBottom.isHidden = true
-
         let plowPath = CGMutablePath()
         plowPath.move(to: CGPoint(x: 6, y: 6))
         plowPath.addQuadCurve(to: CGPoint(x: 15.5, y: -1), control: CGPoint(x: 14.5, y: 4.5))
@@ -493,51 +456,17 @@ public final class PlayerAbilityRig: SKNode {
         addChild(growRoot)
     }
 
-    // 2. SHRINK (Tokyo): Crisp orbiting alchemy stars + sleek trailing violet silk ribbon.
+    // 2. SHRINK (Tokyo): Clean compact scale + subtle crisp horizontal micro-speed ticks (no fairy stars/ribbons/bubbles).
     private func buildShrinkRig() {
         shrinkRoot.name = NodeName.shrink
         shrinkRoot.zPosition = 0.75
-
-        shrinkRibbon.strokeColor = Self.violet.withAlphaComponent(0.75)
-        shrinkRibbon.lineWidth = 1.8
-        shrinkRibbon.lineCap = .round
-        shrinkRibbon.fillColor = .clear
-        shrinkRibbon.zPosition = -0.2
-        shrinkRoot.addChild(shrinkRibbon)
-
-        for star in shrinkStars {
-            shrinkRoot.addChild(star)
-        }
         addChild(shrinkRoot)
     }
 
-    // 3. SLOW MOTION (Los Angeles): Crisp pixel-art pocket watch floating at rear shoulder + animated hand.
+    // 3. SLOW MOTION (Los Angeles): Pure cinematic cool-blue motion afterimages (no floating clip-art pocket watch).
     private func buildSlowMotionRig() {
         slowRoot.name = NodeName.slowMotion
         slowRoot.zPosition = -0.35
-
-        slowGlowRing.strokeColor = Self.slowBlue.withAlphaComponent(0.45)
-        slowGlowRing.fillColor = Self.slowBlue.withAlphaComponent(0.08)
-        slowGlowRing.lineWidth = 1.2
-        slowGlowRing.position = CGPoint(x: -9.5, y: 14.5)
-        slowRoot.addChild(slowGlowRing)
-
-        slowWatchSprite.texture = AbilitySpriteArt.pocketWatch()
-        slowWatchSprite.size = CGSize(width: 14, height: 13)
-        slowWatchSprite.position = CGPoint(x: -9.5, y: 14.5)
-        slowRoot.addChild(slowWatchSprite)
-
-        let handPath = CGMutablePath()
-        handPath.move(to: .zero)
-        handPath.addLine(to: CGPoint(x: 0, y: 4.0))
-        slowHand.path = handPath
-        slowHand.strokeColor = Self.ink
-        slowHand.lineWidth = 1.2
-        slowHand.lineCap = .round
-        slowHand.position = CGPoint(x: -9.5, y: 14.2)
-        slowHand.zPosition = 0.2
-        slowRoot.addChild(slowHand)
-
         addChild(slowRoot)
     }
 
@@ -597,11 +526,6 @@ public final class PlayerAbilityRig: SKNode {
         wingSprite.anchorPoint = CGPoint(x: 0.92, y: 0.35)
         wingSprite.position = CGPoint(x: -1.0, y: 9.0)
         wingRoot.addChild(wingSprite)
-
-        for (i, gem) in wingGems.enumerated() {
-            gem.position = CGPoint(x: i == 0 ? -4.5 : -0.5, y: -1.2)
-            wingRoot.addChild(gem)
-        }
         addChild(wingRoot)
     }
 
@@ -624,9 +548,10 @@ public final class PlayerAbilityRig: SKNode {
         briefcaseBuckler.path = bucklerPath
         briefcaseBuckler.strokeColor = Self.brass
         briefcaseBuckler.fillColor = .clear
-        briefcaseBuckler.lineWidth = 2.6
+        briefcaseBuckler.lineWidth = 2.4
         briefcaseBuckler.lineCap = .round
-        briefcaseBuckler.glowWidth = 1.4
+        briefcaseBuckler.glowWidth = 1.0
+        briefcaseBuckler.isHidden = true
         briefcasePivot.addChild(briefcaseBuckler)
 
         briefcaseBucklerInner.path = bucklerPath
@@ -635,6 +560,7 @@ public final class PlayerAbilityRig: SKNode {
         briefcaseBucklerInner.lineWidth = 1.0
         briefcaseBucklerInner.lineCap = .round
         briefcaseBucklerInner.zPosition = 0.1
+        briefcaseBucklerInner.isHidden = true
         briefcasePivot.addChild(briefcaseBucklerInner)
 
         briefcaseRoot.addChild(briefcasePivot)
@@ -653,21 +579,10 @@ public final class PlayerAbilityRig: SKNode {
         magnetSprite.anchorPoint = CGPoint(x: 0.25, y: 0.5)
         magnetPivot.addChild(magnetSprite)
 
-        let sparkPath = CGMutablePath()
-        sparkPath.move(to: CGPoint(x: 12.2, y: 3.4))
-        sparkPath.addLine(to: CGPoint(x: 14.0, y: 1.0))
-        sparkPath.addLine(to: CGPoint(x: 11.8, y: -0.8))
-        sparkPath.addLine(to: CGPoint(x: 13.6, y: -3.2))
-        magnetSparks.path = sparkPath
-        magnetSparks.strokeColor = Self.goldBright
-        magnetSparks.lineWidth = 1.3
-        magnetSparks.lineCap = .round
-        magnetPivot.addChild(magnetSparks)
-
         for (i, arc) in magnetArcs.enumerated() {
-            let r = CGFloat(10 + i * 5)
+            let r = CGFloat(9 + i * 5)
             let p = CGMutablePath()
-            p.addArc(center: CGPoint(x: 11, y: 0), radius: r, startAngle: -0.82, endAngle: 0.82, clockwise: false)
+            p.addArc(center: CGPoint(x: 11, y: 0), radius: r, startAngle: -0.62, endAngle: 0.62, clockwise: false)
             arc.path = p
             magnetPivot.addChild(arc)
         }
@@ -676,64 +591,10 @@ public final class PlayerAbilityRig: SKNode {
         addChild(magnetRoot)
     }
 
-    // 9. RUSH (Bangkok): Crisp sculpted Mach-cone slipstream + layered trailing flame plumes + heel ignition!
+    // 9. RUSH (Bangkok): Crisp horizontal slipstream speed lines + grounded shoe sparks (no nose cone/ribbons/heel zigzag).
     private func buildRushRig() {
         rushRoot.name = NodeName.rush
         rushRoot.zPosition = 0.9
-
-        let conePath = CGMutablePath()
-        conePath.move(to: CGPoint(x: -4, y: 19.5))
-        conePath.addQuadCurve(to: CGPoint(x: 18.0, y: 5.5), control: CGPoint(x: 13.5, y: 15.5))
-        conePath.addQuadCurve(to: CGPoint(x: -3, y: -7.5), control: CGPoint(x: 14.5, y: -4.5))
-        rushConeOuter.path = conePath
-        rushConeOuter.strokeColor = Self.rushOrange.withAlphaComponent(0.85)
-        rushConeOuter.fillColor = .clear
-        rushConeOuter.lineWidth = 3.0
-        rushConeOuter.lineCap = .round
-        rushConeOuter.glowWidth = 1.4
-        rushRoot.addChild(rushConeOuter)
-
-        rushConeCore.path = conePath
-        rushConeCore.strokeColor = .white.withAlphaComponent(0.92)
-        rushConeCore.fillColor = .clear
-        rushConeCore.lineWidth = 1.2
-        rushConeCore.lineCap = .round
-        rushConeCore.zPosition = 0.1
-        rushRoot.addChild(rushConeCore)
-
-        rushRibbonTop.strokeColor = Self.rushRed
-        rushRibbonTop.lineWidth = 2.8
-        rushRibbonTop.lineCap = .round
-        rushRibbonTop.fillColor = .clear
-        rushRibbonTop.zPosition = -0.35
-        rushRoot.addChild(rushRibbonTop)
-
-        rushRibbonMid.strokeColor = Self.rushOrange
-        rushRibbonMid.lineWidth = 2.2
-        rushRibbonMid.lineCap = .round
-        rushRibbonMid.fillColor = .clear
-        rushRibbonMid.zPosition = -0.32
-        rushRoot.addChild(rushRibbonMid)
-
-        rushRibbonBot.strokeColor = Self.goldBright
-        rushRibbonBot.lineWidth = 1.6
-        rushRibbonBot.lineCap = .round
-        rushRibbonBot.fillColor = .clear
-        rushRibbonBot.zPosition = -0.30
-        rushRoot.addChild(rushRibbonBot)
-
-        let flarePath = CGMutablePath()
-        flarePath.move(to: CGPoint(x: -3, y: -7.5))
-        flarePath.addLine(to: CGPoint(x: -14, y: -5.2))
-        flarePath.addLine(to: CGPoint(x: -9.5, y: -8.2))
-        flarePath.addLine(to: CGPoint(x: -18, y: -9.2))
-        rushHeelFlare.path = flarePath
-        rushHeelFlare.strokeColor = Self.goldBright
-        rushHeelFlare.lineWidth = 2.1
-        rushHeelFlare.lineCap = .round
-        rushHeelFlare.zPosition = -0.2
-        rushRoot.addChild(rushHeelFlare)
-
         addChild(rushRoot)
     }
 
@@ -746,9 +607,6 @@ public final class PlayerAbilityRig: SKNode {
         parent: SKNode?,
         worldPos: CGPoint
     ) {
-        growCrestSprite.isHidden = true
-        growRibbonTop.isHidden = true
-        growRibbonBottom.isHidden = true
         growPlow.isHidden = !controller.isSliding
 
         // Heavy footstep stomp shockwave ring + billowing dust clouds directly at the giant's feet.
@@ -811,51 +669,22 @@ public final class PlayerAbilityRig: SKNode {
         parent: SKNode?,
         worldPos: CGPoint
     ) {
-        let wave = reduced ? 0 : CGFloat(sin(rigTime * 18.0))
-        let centerY: CGFloat = controller.isSliding ? -1.5 : 6.0
-        let ribbon = CGMutablePath()
-        ribbon.move(to: CGPoint(x: -4, y: centerY))
-        ribbon.addQuadCurve(
-            to: CGPoint(x: -24, y: centerY + 0.5 + wave * 4.5),
-            control: CGPoint(x: -14, y: centerY - 1.0 - wave * 3.0)
-        )
-        shrinkRibbon.path = ribbon
-
-        for (i, star) in shrinkStars.enumerated() {
-            let angle = (reduced ? 0 : CGFloat(rigTime * 4.8)) + CGFloat(i) * (2.0 * .pi / 3.0)
-            let radius: CGFloat = controller.isSliding ? 12.0 : 14.5
-            star.position = CGPoint(x: cos(angle) * radius, y: centerY + sin(angle) * (radius * 0.68))
-            star.zRotation = reduced ? 0 : CGFloat(rigTime * 3.0)
-            star.alpha = reduced ? 0.85 : (0.65 + 0.35 * sin(angle))
-        }
-
+        // Subtle crisp violet speed wisps behind the compact runner (no fairy stars, ribbon, or bubbles).
         if !reduced, let parent {
             particleTimer += dt
-            if particleTimer >= 0.10 {
+            if particleTimer >= 0.14 {
                 particleTimer = 0
-                let star = SKShapeNode(path: Self.starPath(outer: 2.8, inner: 1.0))
-                star.fillColor = Bool.random() ? Self.goldBright : Self.violet
-                star.strokeColor = Self.ink.withAlphaComponent(0.55)
-                star.lineWidth = 0.6
-                star.position = CGPoint(x: worldPos.x - 4, y: worldPos.y + CGFloat.random(in: -3...6))
-                if MotionEffectsPolicy.attachTransient(star, to: parent) {
-                    star.run(.sequence([
-                        .group([.moveBy(x: -18, y: CGFloat.random(in: -2...9), duration: 0.28), .scale(to: 0.3, duration: 0.28), .fadeOut(withDuration: 0.28)]),
+                let len = CGFloat.random(in: 7...13)
+                let tick = SKShapeNode(rect: CGRect(x: -len, y: -0.7, width: len, height: 1.4), cornerRadius: 0.7)
+                tick.fillColor = Self.violet.withAlphaComponent(0.62)
+                tick.strokeColor = .clear
+                tick.position = CGPoint(x: worldPos.x - 5, y: worldPos.y + CGFloat.random(in: -3...6))
+                tick.zPosition = -0.5
+                if MotionEffectsPolicy.attachTransient(tick, to: parent) {
+                    tick.run(.sequence([
+                        .group([.moveBy(x: -18, y: 0, duration: 0.20), .fadeOut(withDuration: 0.20)]),
                         .removeFromParent()
                     ]))
-                }
-                if Int(rigTime * 10).isMultiple(of: 2) {
-                    let bubble = SKShapeNode(circleOfRadius: 2.1)
-                    bubble.fillColor = Self.violet.withAlphaComponent(0.28)
-                    bubble.strokeColor = .white.withAlphaComponent(0.82)
-                    bubble.lineWidth = 0.7
-                    bubble.position = CGPoint(x: worldPos.x + CGFloat.random(in: -5...5), y: worldPos.y + 4)
-                    if MotionEffectsPolicy.attachTransient(bubble, to: parent) {
-                        bubble.run(.sequence([
-                            .group([.moveBy(x: -10, y: 16, duration: 0.36), .scale(to: 1.35, duration: 0.36), .fadeOut(withDuration: 0.36)]),
-                            .removeFromParent()
-                        ]))
-                    }
                 }
             }
         }
@@ -868,13 +697,6 @@ public final class PlayerAbilityRig: SKNode {
         parent: SKNode?,
         worldPos: CGPoint
     ) {
-        let bob = reduced ? 0 : CGFloat(sin(rigTime * 3.2)) * 1.4
-        let watchPos = CGPoint(x: -9.5, y: 14.5 + bob)
-        slowWatchSprite.position = watchPos
-        slowGlowRing.position = watchPos
-        slowHand.position = CGPoint(x: watchPos.x, y: watchPos.y - 0.5)
-        slowHand.zRotation = reduced ? -.pi * 0.25 : -CGFloat(rigTime * 2.0)
-
         if !reduced, let parent, let tex = sprite.texture {
             slowEchoTimer += dt
             if slowEchoTimer >= 0.11 {
@@ -1079,12 +901,6 @@ public final class PlayerAbilityRig: SKNode {
         wingUnderSprite.zRotation = smoothWingRot - 0.18 - flutter
         wingUnderSprite.alpha = charges >= 2 ? 0.72 : (charges == 1 ? 0.42 : 0.16)
 
-        for (i, gem) in wingGems.enumerated() {
-            let lit = i < charges
-            gem.fillColor = lit ? Self.goldBright : UIColor(white: 0.32, alpha: 0.55)
-            gem.alpha = lit ? 1.0 : 0.45
-        }
-
         // Crisp teal/gold mosaic feather burst on every mid-air flap!
         if pendingFeatherBurst {
             pendingFeatherBurst = false
@@ -1140,12 +956,16 @@ public final class PlayerAbilityRig: SKNode {
         briefcasePivot.zRotation = smoothBriefcaseRot
         briefcaseSprite.setScale(1.0 + thrust * (blockIsBig ? 0.32 : 0.16))
 
-        let pulse = reduced ? 0 : CGFloat(sin(rigTime * 8.0)) * 0.15
-        briefcaseBuckler.strokeColor = strikeT > 0.2 ? .white : Self.brass
-        briefcaseBuckler.alpha = strikeT > 0.2 ? 1.0 : (0.74 + pulse)
-        briefcaseBuckler.setScale(1.0 + thrust * 0.42)
-        briefcaseBucklerInner.alpha = strikeT > 0.2 ? 1.0 : (0.55 + pulse)
-        briefcaseBucklerInner.setScale(1.0 + thrust * 0.42)
+        let showBuckler = strikeT > 0.04
+        briefcaseBuckler.isHidden = !showBuckler
+        briefcaseBucklerInner.isHidden = !showBuckler
+        if showBuckler {
+            briefcaseBuckler.strokeColor = strikeT > 0.25 ? .white : Self.brass
+            briefcaseBuckler.alpha = min(1.0, strikeT * 1.35)
+            briefcaseBuckler.setScale(1.0 + thrust * 0.42)
+            briefcaseBucklerInner.alpha = min(1.0, strikeT * 1.1)
+            briefcaseBucklerInner.setScale(1.0 + thrust * 0.42)
+        }
     }
 
     private func updateMagnet(
@@ -1167,16 +987,15 @@ public final class PlayerAbilityRig: SKNode {
         magnetPivot.position = hand
         magnetPivot.zRotation = controller.isSliding ? 0.22 : -0.04
 
-        magnetSparks.isHidden = !reduced && sin(rigTime * 30.0) < -0.15
         for (i, arc) in magnetArcs.enumerated() {
             if reduced {
                 arc.setScale(1.0)
-                arc.alpha = 0.58 - CGFloat(i) * 0.12
+                arc.alpha = 0.45 - CGFloat(i) * 0.12
             } else {
-                let phase = (rigTime * 2.2 + Double(i) * 0.33).truncatingRemainder(dividingBy: 1.0)
+                let phase = (rigTime * 2.0 + Double(i) * 0.5).truncatingRemainder(dividingBy: 1.0)
                 let inward = CGFloat(1.0 - phase)
-                arc.setScale(0.68 + inward * 0.65)
-                arc.alpha = sin(CGFloat(phase) * .pi) * 0.88
+                arc.setScale(0.70 + inward * 0.55)
+                arc.alpha = sin(CGFloat(phase) * .pi) * 0.65
             }
         }
 
@@ -1207,56 +1026,35 @@ public final class PlayerAbilityRig: SKNode {
         parent: SKNode?,
         worldPos: CGPoint
     ) {
-        let flutter = reduced ? 0 : CGFloat(sin(rigTime * 36.0))
-        rushConeOuter.alpha = reduced ? 0.78 : (0.72 + flutter * 0.22)
-        rushConeOuter.position = CGPoint(x: flutter * 0.9, y: controller.isSliding ? -3.5 : 0)
-        rushConeCore.position = rushConeOuter.position
-
-        let baseTopY: CGFloat = controller.isSliding ? 4.5 : 13.5
-        let topWave = CGMutablePath()
-        topWave.move(to: CGPoint(x: -1, y: baseTopY))
-        topWave.addQuadCurve(
-            to: CGPoint(x: -28 - abs(flutter) * 5, y: baseTopY + 1.5 + flutter * 2.8),
-            control: CGPoint(x: -14, y: baseTopY + 3.0 - flutter * 1.8)
-        )
-        rushRibbonTop.path = topWave
-
-        let midY: CGFloat = controller.isSliding ? 1.5 : 8.0
-        let midWave = CGMutablePath()
-        midWave.move(to: CGPoint(x: -2, y: midY))
-        midWave.addQuadCurve(
-            to: CGPoint(x: -24 - abs(flutter) * 4, y: midY - flutter * 2.4),
-            control: CGPoint(x: -12, y: midY + 1.5 + flutter * 1.4)
-        )
-        rushRibbonMid.path = midWave
-
-        let botY: CGFloat = controller.isSliding ? -1.5 : 2.5
-        let botWave = CGMutablePath()
-        botWave.move(to: CGPoint(x: -2, y: botY))
-        botWave.addQuadCurve(
-            to: CGPoint(x: -20 - abs(flutter) * 3, y: botY - 1.2 - flutter * 2.0),
-            control: CGPoint(x: -10, y: botY - 2.0 + flutter * 1.2)
-        )
-        rushRibbonBot.path = botWave
-
-        rushHeelFlare.isHidden = !controller.isOnFloor
-        rushHeelFlare.alpha = reduced ? 0.78 : (0.68 + flutter * 0.28)
-
         if !reduced, let parent {
             rushFlameTimer += dt
-            if rushFlameTimer >= 0.048 {
+            if rushFlameTimer >= 0.055 {
                 rushFlameTimer = 0
-                let len = CGFloat.random(in: 16...30)
-                let streak = SKShapeNode(rect: CGRect(x: -len, y: -1.1, width: len, height: 2.2), cornerRadius: 1.1)
-                streak.fillColor = (Bool.random() ? Self.rushOrange : Self.goldBright).withAlphaComponent(0.90)
+                let isWhite = Int(rigTime * 18).isMultiple(of: 2)
+                let len = CGFloat.random(in: 14...28)
+                let streak = SKShapeNode(rect: CGRect(x: -len, y: -0.75, width: len, height: 1.5), cornerRadius: 0.75)
+                streak.fillColor = (isWhite ? UIColor.white : Self.rushOrange).withAlphaComponent(isWhite ? 0.78 : 0.82)
                 streak.strokeColor = .clear
-                streak.position = CGPoint(x: worldPos.x - 8, y: worldPos.y + CGFloat.random(in: -5...16))
+                streak.position = CGPoint(x: worldPos.x - 6, y: worldPos.y + CGFloat.random(in: -5...15))
                 streak.zPosition = -0.5
                 if MotionEffectsPolicy.attachTransient(streak, to: parent) {
                     streak.run(.sequence([
-                        .group([.moveBy(x: -42, y: 0, duration: 0.19), .fadeOut(withDuration: 0.19)]),
+                        .group([.moveBy(x: -46, y: 0, duration: 0.16), .fadeOut(withDuration: 0.16)]),
                         .removeFromParent()
                     ]))
+                }
+
+                // Subtle ground spark behind the shoes while sprinting on rooftops.
+                if controller.isOnFloor {
+                    let spark = SKSpriteNode(color: Self.goldBright, size: CGSize(width: 4, height: 1.5))
+                    spark.position = CGPoint(x: worldPos.x - 4, y: worldPos.y - controller.size.height * 0.5 + 1.5)
+                    spark.zPosition = -0.4
+                    if MotionEffectsPolicy.attachTransient(spark, to: parent) {
+                        spark.run(.sequence([
+                            .group([.moveBy(x: -22, y: CGFloat.random(in: 3...8), duration: 0.16), .fadeOut(withDuration: 0.16)]),
+                            .removeFromParent()
+                        ]))
+                    }
                 }
             }
         }
@@ -1281,18 +1079,6 @@ public final class PlayerAbilityRig: SKNode {
         let ny = dx / dist
         let bend: CGFloat = min(2.4, dist * 0.28) * (bendDown ? -1.0 : 1.0)
         return CGPoint(x: mid.x + nx * bend, y: mid.y + ny * bend)
-    }
-
-    private static func starPath(outer: CGFloat, inner: CGFloat) -> CGPath {
-        let path = CGMutablePath()
-        for i in 0..<8 {
-            let a = CGFloat(i) * (.pi / 4.0)
-            let r = i.isMultiple(of: 2) ? outer : inner
-            let pt = CGPoint(x: cos(a) * r, y: sin(a) * r)
-            if i == 0 { path.move(to: pt) } else { path.addLine(to: pt) }
-        }
-        path.closeSubpath()
-        return path
     }
 
     private static func diamondPath(radius: CGFloat) -> CGPath {

@@ -91,6 +91,7 @@ final class CitySignatureTraversal {
             let frame = chunk.frame
             guard frame.minX >= nextX - 100, frame.minX > cameraRight + 50,
                   frame.width >= 260, [.roof, .billboard, .crane].contains(chunk.type), chunk.splitRoute == nil,
+                  chunk.citySetPiece == nil, chunk.slopeSurface == nil, chunk.swimWater == nil, chunk.subwaySection == nil,
                   chunk.solidRects.count == 1,
                   !reserved(chunk.index), frame.maxX + 500 < nextBossX else { continue }
             let d = Self.design(city)

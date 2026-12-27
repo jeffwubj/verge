@@ -178,9 +178,13 @@ public final class PlayerController {
     public func applySubwayBounce(liftY: CGFloat) -> [PlayerEvent] {
         guard !isDead, !isFlying else { return [] }
         var events: [PlayerEvent] = []
-        if shieldCharges > 0 {
-            shieldCharges -= 1
-            lastGuardWasAbility = false
+        if shieldCharges > 0 || activeAbility?.blocksHits == true || abilityGuardCharges > 0 {
+            lastGuardWasAbility = shieldCharges == 0
+            if shieldCharges > 0 {
+                shieldCharges -= 1
+            } else if activeAbility?.blocksHits != true {
+                abilityGuardCharges -= 1
+            }
             shieldInvulnTimer = 0.85
             events.append(.shieldSaved)
         } else if !isDashing && shedInvulnTimer <= 0 {

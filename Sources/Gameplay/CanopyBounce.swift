@@ -109,6 +109,7 @@ struct CanopyChunkSnapshot: Equatable {
             hasCeiling: chunk.hallwayCeilingY != nil,
             hasSetPiece: chunk.collapseState != nil || chunk.bombState != nil
             || chunk.citySetPiece != nil || chunk.cityCast != nil
+            || chunk.slopeSurface != nil || chunk.swimWater != nil || chunk.subwaySection != nil
                 || chunk.legState != nil || chunk.bossState != nil || chunk.splitRoute != nil
         )
     }

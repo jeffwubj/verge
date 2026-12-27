@@ -90,6 +90,18 @@ final class TerrainIntegrationTests: XCTestCase {
         XCTAssertEqual(controller.outfitStage, initialStage + 1)
     }
 
+    func testSubwayExpressBounceHonorsBriefcaseGuard() {
+        let controller = PlayerController()
+        controller.reset(at: CGPoint(x: 200, y: 110))
+        controller.setAbility(.briefcaseGuard)
+        let initialStage = controller.outfitStage
+        let events = controller.applySubwayBounce(liftY: 160)
+        XCTAssertTrue(events.contains(.shieldSaved))
+        XCTAssertTrue(controller.lastGuardWasAbility)
+        XCTAssertEqual(controller.outfitStage, initialStage, "Briefcase guard should block outfit shedding on express bounce")
+        XCTAssertGreaterThanOrEqual(controller.position.y, 160)
+    }
+
     func testSteamGrateBoostLaunchesRunnerUpward() {
         let controller = PlayerController()
         controller.reset(at: CGPoint(x: 200, y: 110))

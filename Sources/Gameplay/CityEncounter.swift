@@ -103,6 +103,7 @@ final class CityEncounter {
                   frame.width >= 320, chunk.type == .crane || chunk.type == .billboard ||
                     (chunk.type == .roof && chunk.index != chunks.last?.index),
                   chunk.splitRoute == nil, chunk.solidRects.count == 1,
+                  chunk.citySetPiece == nil, chunk.slopeSurface == nil, chunk.swimWater == nil, chunk.subwaySection == nil,
                   let slab = chunk.solidRects.first, abs(slab.maxY - frame.maxY) < 0.5,
                   slab.minX <= frame.minX, slab.maxX >= frame.maxX,
                   chunk.obstacles.isEmpty, !reserved(chunk.index),

@@ -1007,6 +1007,9 @@ public final class LevelBuilder {
     public func isPlayerNearTakeoffEdge(playerX: CGFloat, playerBottomY: CGFloat) -> Bool {
         let baseWindow = GameConfig.perfectEdgeWindow * CGFloat(modifiers.perfectEdgeWindowScale)
         for chunk in chunks {
+            if chunk.slopeSurface != nil || chunk.swimWater != nil || chunk.subwaySection != nil {
+                continue
+            }
             let edgeX = chunk.takeoffEdge.x
             let edgeY = chunk.takeoffEdge.y
             let edgeWindow = chunk.forcesDownhillSlide ? max(baseWindow, CitySetPiecePlanner.markedTakeoffWidth) : baseWindow

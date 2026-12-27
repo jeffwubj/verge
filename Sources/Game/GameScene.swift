@@ -2630,7 +2630,9 @@ public final class GameScene: SKScene {
         let edge = rewardRightEdge
         var origin: CGPoint?
         let reserved = reservedRoofs(for: .tickets)
-        for chunk in levelBuilder.chunks where !reserved.contains(chunk.index) && chunk.splitRoute == nil && chunk.frame.maxX > edge &&
+        for chunk in levelBuilder.chunks where !reserved.contains(chunk.index) && chunk.splitRoute == nil &&
+            chunk.citySetPiece == nil && chunk.slopeSurface == nil && chunk.swimWater == nil && chunk.subwaySection == nil &&
+            chunk.frame.maxX > edge &&
             ((chunk.type == .roof && chunk.solidRects.count == 1) || chunk.type == .hallway) {
             let exclusions = chunk.obstacles.map(\.rect) + chunk.collectibles.map(\.worldRect)
             origin = lastTrainEvent.reserveRow(roof: chunk.frame, exclusions: exclusions, rightEdge: edge,

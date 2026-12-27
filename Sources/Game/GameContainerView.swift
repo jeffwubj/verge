@@ -9,8 +9,8 @@ public struct GameContainerView: View {
     @State private var holder: SceneHolder?
     @State private var launchTheme = GameTheme.loadSaved()
     @State private var showSplash = Self.shouldShowSplashAtLaunch
-    @State private var switchingStyle: ArtStyle?
-    @State private var styleSwitchTask: Task<Void, Never>?
+    @State private var switchingRequest: SceneSwitchRequest?
+    @State private var switchTask: Task<Void, Never>?
     /// Owned by the app; read here so the menu redraws when the pack is bought or refunded.
     private let cityPack: CityPackStore
 
@@ -51,7 +51,7 @@ public struct GameContainerView: View {
                         hud: holder.hud,
                         onStart: { holder.scene.startRun() },
                         onSelectTheme: { holder.scene.applyTheme($0) },
-                        onSelectCity: { holder.scene.applyCity($0) },
+                        onSelectCity: { switchCity($0) },
                         onSelectArtStyle: { switchArtStyle($0) },
                         onSelectTrack: { holder.scene.selectTrack($0) },
                         onToggleMute: { holder.scene.toggleMute() },
@@ -82,8 +82,8 @@ public struct GameContainerView: View {
                 }
             }
 
-            if let switchingStyle {
-                StyleTransitionOverlay(style: switchingStyle)
+            if let switchingRequest {
+                SceneSwitchOverlay(request: switchingRequest)
                     .transition(.opacity)
                     .zIndex(8)
             }
@@ -97,7 +97,7 @@ public struct GameContainerView: View {
             }
         }
         .animation(.easeOut(duration: 0.2), value: holder?.hud.phase)
-        .animation(.easeOut(duration: 0.22), value: switchingStyle)
+        .animation(.easeOut(duration: 0.20), value: switchingRequest)
         .animation(.easeOut(duration: 0.25), value: showSplash)
         .task {
             await bootAfterFirstFrame()
@@ -143,28 +143,42 @@ public struct GameContainerView: View {
 
     private func switchArtStyle(_ style: ArtStyle) {
         guard let holder else { return }
-        guard holder.hud.selectedArtStyle != style || switchingStyle != nil else { return }
+        guard holder.hud.selectedArtStyle != style || switchingRequest != nil else { return }
+        performSceneSwitch(request: .artStyle(style)) {
+            holder.scene.applyArtStyle(style)
+        }
+    }
 
-        styleSwitchTask?.cancel()
+    private func switchCity(_ city: GameCity) {
+        guard let holder else { return }
+        guard city.isPlayable(ownsCityPack: cityPack.ownsCityPack) else { return }
+        guard holder.hud.selectedCity != city || switchingRequest != nil else { return }
+        performSceneSwitch(request: .city(city)) {
+            holder.scene.applyCity(city)
+        }
+    }
+
+    private func performSceneSwitch(request: SceneSwitchRequest, apply: @escaping @MainActor () -> Void) {
+        switchTask?.cancel()
         withAnimation(.easeOut(duration: 0.14)) {
-            switchingStyle = style
+            switchingRequest = request
         }
 
-        styleSwitchTask = Task { @MainActor in
-            // Let SwiftUI render the loading overlay cleanly before synchronous texture generation.
+        switchTask = Task { @MainActor in
+            // Guarantee SwiftUI paints and begins animating the overlay before synchronous rebuild work.
             await Task.yield()
-            try? await Task.sleep(for: .milliseconds(70))
+            try? await Task.sleep(for: .milliseconds(95))
             guard !Task.isCancelled else { return }
 
-            holder.scene.applyArtStyle(style)
+            apply()
 
-            // Hold briefly so the transition animation reads as smooth and deliberate.
-            let holdMs = MotionEffectsPolicy.prefersReducedMotion ? 120 : 280
+            // Brief smooth settle so the reveal feels intentional rather than jarring.
+            let holdMs = MotionEffectsPolicy.prefersReducedMotion ? 100 : 220
             try? await Task.sleep(for: .milliseconds(holdMs))
             guard !Task.isCancelled else { return }
 
             withAnimation(.easeOut(duration: 0.24)) {
-                switchingStyle = nil
+                switchingRequest = nil
             }
         }
     }
@@ -392,15 +406,51 @@ private struct PurityStarShape: Shape {
     }
 }
 
-/// Smooth animated loading overlay displayed while rebuilding procedural textures for a new `ArtStyle`.
-private struct StyleTransitionOverlay: View {
-    let style: ArtStyle
+private enum SceneSwitchRequest: Equatable {
+    case artStyle(ArtStyle)
+    case city(GameCity)
+
+    var accentHex: UInt32 {
+        switch self {
+        case .artStyle(let style): return style.accentHex
+        case .city(let city): return city.profile.skyAccentHex
+        }
+    }
+
+    var symbolName: String {
+        switch self {
+        case .artStyle(let style): return style.symbolName
+        case .city: return "building.2.fill"
+        }
+    }
+
+    var message: String {
+        switch self {
+        case .artStyle(let style):
+            return style.switchingLabel
+        case .city(let city):
+            let name = L10n.cityLabel(for: city)
+            return L10n.pick(
+                zh: "正在前往 · \(name)",
+                ja: "移動中 · \(name)",
+                ko: "이동 중 · \(name)",
+                en: "Flying to · \(name)",
+                fr: "Direction · \(name)",
+                es: "Viajando a · \(name)"
+            )
+        }
+    }
+}
+
+/// Smooth animated loading overlay displayed while rebuilding textures for a new art style or city.
+private struct SceneSwitchOverlay: View {
+    let request: SceneSwitchRequest
 
     @State private var spinning = false
     @State private var pulsing = false
 
     private var accent: Color {
-        let hex = style.accentHex
+        let hex = request.accentHex
         return Color(
             red: Double((hex >> 16) & 0xFF) / 255.0,
             green: Double((hex >> 8) & 0xFF) / 255.0,
@@ -410,58 +460,64 @@ private struct StyleTransitionOverlay: View {
 
     var body: some View {
         ZStack {
-            Color(red: 0.05, green: 0.08, blue: 0.14)
-                .opacity(0.56)
+            Rectangle()
+                .fill(.ultraThinMaterial)
+                .environment(\.colorScheme, .dark)
+                .opacity(0.72)
+                .ignoresSafeArea()
+
+            Color(red: 0.04, green: 0.07, blue: 0.13)
+                .opacity(0.32)
                 .ignoresSafeArea()
 
             VStack(spacing: 12) {
                 ZStack {
                     Circle()
-                        .stroke(accent.opacity(0.22), lineWidth: 3)
-                        .frame(width: 52, height: 52)
+                        .stroke(accent.opacity(0.24), lineWidth: 3)
+                        .frame(width: 54, height: 54)
 
                     Circle()
-                        .trim(from: 0.0, to: 0.68)
+                        .trim(from: 0.0, to: 0.70)
                         .stroke(
                             AngularGradient(
-                                colors: [accent.opacity(0.15), accent],
+                                colors: [accent.opacity(0.12), accent],
                                 center: .center
                             ),
-                            style: StrokeStyle(lineWidth: 3.2, lineCap: .round)
+                            style: StrokeStyle(lineWidth: 3.4, lineCap: .round)
                         )
-                        .frame(width: 52, height: 52)
+                        .frame(width: 54, height: 54)
                         .rotationEffect(.degrees(spinning ? 360 : 0))
 
-                    Image(systemName: style.symbolName)
+                    Image(systemName: request.symbolName)
                         .font(.system(size: 19, weight: .bold))
                         .foregroundStyle(accent)
-                        .scaleEffect(pulsing ? 1.08 : 0.94)
+                        .scaleEffect(pulsing ? 1.09 : 0.92)
                 }
 
-                Text(style.switchingLabel)
+                Text(request.message)
                     .font(.system(size: 13.5, weight: .bold, design: .rounded))
-                    .foregroundStyle(.white.opacity(0.95))
+                    .foregroundStyle(.white.opacity(0.96))
                     .tracking(0.4)
             }
-            .padding(.horizontal, 26)
-            .padding(.vertical, 20)
+            .padding(.horizontal, 28)
+            .padding(.vertical, 21)
             .background(
-                RoundedRectangle(cornerRadius: 18, style: .continuous)
-                    .fill(Color(red: 0.09, green: 0.12, blue: 0.18).opacity(0.88))
+                RoundedRectangle(cornerRadius: 20, style: .continuous)
+                    .fill(Color(red: 0.08, green: 0.11, blue: 0.18).opacity(0.86))
             )
             .overlay(
-                RoundedRectangle(cornerRadius: 18, style: .continuous)
-                    .stroke(accent.opacity(0.45), lineWidth: 1)
+                RoundedRectangle(cornerRadius: 20, style: .continuous)
+                    .stroke(accent.opacity(0.48), lineWidth: 1)
             )
-            .shadow(color: .black.opacity(0.42), radius: 22, x: 0, y: 10)
+            .shadow(color: .black.opacity(0.44), radius: 24, x: 0, y: 10)
         }
         .allowsHitTesting(true)
         .onAppear {
             guard !MotionEffectsPolicy.prefersReducedMotion else { return }
-            withAnimation(.linear(duration: 0.85).repeatForever(autoreverses: false)) {
+            withAnimation(.linear(duration: 0.80).repeatForever(autoreverses: false)) {
                 spinning = true
             }
-            withAnimation(.easeInOut(duration: 0.55).repeatForever(autoreverses: true)) {
+            withAnimation(.easeInOut(duration: 0.52).repeatForever(autoreverses: true)) {
                 pulsing = true
             }
         }

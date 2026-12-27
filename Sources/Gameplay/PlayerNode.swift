@@ -110,8 +110,25 @@ public final class PlayerNode: SKNode {
     /// Fired when the salaryman sheds office gear. Argument is the new outfit stage (`1...4`).
     public var onOutfitShed: ((Int) -> Void)?
     public private(set) var outfitStage: Int = 0
-    private var stageFrames: [[SKTexture]]
-    private var frames: [SKTexture] { stageFrames[min(max(outfitStage, 0), stageFrames.count - 1)] }
+    private var stageFrames: [[SKTexture]?]
+    private var frames: [SKTexture] {
+        let idx = min(max(outfitStage, 0), stageFrames.count - 1)
+        if let cached = stageFrames[idx] {
+            return cached
+        }
+        let built = buildStageFrames(stage: idx)
+        stageFrames[idx] = built
+        return built
+    }
+
+    private func buildStageFrames(stage: Int) -> [SKTexture] {
+        let assets = AssetManifest.shared
+        let style = ArtStyle.current
+        let cityKey = assets.activeCity.rawValue
+        let base = assets.playerFrames(stage: stage)
+        base.forEach { $0.filteringMode = .nearest }
+        return UnifiedRunnerStyleArt.frames(for: base, style: style, stageKey: "\(cityKey):s\(stage)")
+    }
 
     private var currentState: AnimState = .run(tier: 1)
     private var animTime: TimeInterval = 0
@@ -147,13 +164,11 @@ public final class PlayerNode: SKNode {
         let assets = AssetManifest.shared
         let style = ArtStyle.current
         let cityKey = assets.activeCity.rawValue
-        let allStages = (0...4).map { stage in
-            let base = assets.playerFrames(stage: stage)
-            base.forEach { $0.filteringMode = .nearest }
-            return UnifiedRunnerStyleArt.frames(for: base, style: style, stageKey: "\(cityKey):s\(stage)")
-        }
-        self.stageFrames = allStages
-        let initialTexture = allStages.first?.first
+        let base0 = assets.playerFrames(stage: 0)
+        base0.forEach { $0.filteringMode = .nearest }
+        let stage0 = UnifiedRunnerStyleArt.frames(for: base0, style: style, stageKey: "\(cityKey):s0")
+        self.stageFrames = [stage0, nil, nil, nil, nil]
+        let initialTexture = stage0.first
         self.sprite = SKSpriteNode(
             texture: initialTexture,
             color: .white,
@@ -335,16 +350,13 @@ public final class PlayerNode: SKNode {
 
     // MARK: - Reset
 
-    /// Reloads all player outfit-stage and flight overlay textures for the active city pack and art style.
+    /// Reloads the active player outfit stage and flight overlay textures lazily so city/style switches stay fast.
     public func reloadCityTextures() {
         let assets = AssetManifest.shared
-        let style = ArtStyle.current
-        let cityKey = assets.activeCity.rawValue
-        stageFrames = (0...4).map { stage in
-            let base = assets.playerFrames(stage: stage)
-            base.forEach { $0.filteringMode = .nearest }
-            return UnifiedRunnerStyleArt.frames(for: base, style: style, stageKey: "\(cityKey):s\(stage)")
-        }
+        let activeIdx = min(max(outfitStage, 0), 4)
+        var nextStages: [[SKTexture]?] = [nil, nil, nil, nil, nil]
+        nextStages[activeIdx] = buildStageFrames(stage: activeIdx)
+        stageFrames = nextStages
         coatWingTexture = assets.texture(named: "flight-coat-wing")
         coatWingTexture.filteringMode = .nearest
         paperPlaneTexture = assets.texture(named: "flight-paper-plane")

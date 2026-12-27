@@ -2127,20 +2127,34 @@ public final class PlayerController {
             velocity.x = 0
             // Hallway upper facades rise to y=480+, well past `flightMaxY`. Pressing UP against
             // one would otherwise pin the runner dead forever at the sky cap. Guide them cleanly
-            // downward into the open glass corridor underneath so flight never soft-locks.
-            if let blockedRect,
-               hasOpenCorridorUnder(blockedRect, in: solidRects),
-               (climbing || position.y >= GameConfig.flightMaxY - 14) {
-                velocity.y = -GameConfig.flightDescendSpeed
-            } else {
-                // After the finger has steered, an unheld contact keeps the steered speed, so a
-                // released finger can drop along the face and pick a way under instead of being
-                // shoved back up. Any other contact slides up the face. The climb builds at the
-                // steering acceleration rather than snapping to full climb speed, and the runner
-                // stays on the near side.
-                let steeringDown = !climbing && flightSteeredSinceTakeoff
-                if !steeringDown {
-                    velocity.y = min(GameConfig.flightClimbSpeed, max(velocity.y, 0) + GameConfig.flightSteerAccel * dt)
+            // downward into the open corridor underneath so flight never soft-locks.
+            if let blockedRect {
+                let topUnclimbable = blockedRect.maxY + size.height * 0.5 > GameConfig.flightMaxY + 0.01
+                if hasOpenCorridorUnder(blockedRect, in: solidRects) &&
+                    (climbing || position.y >= GameConfig.flightMaxY - 14) {
+                    velocity.y = -GameConfig.flightDescendSpeed
+                } else if topUnclimbable &&
+                            blockedRect.minY > size.height + 2 &&
+                            position.y >= GameConfig.flightMaxY - 14 {
+                    // Fallback escape for any tall overhang above flightMaxY that has space underneath.
+                    velocity.y = -GameConfig.flightDescendSpeed
+                } else if topUnclimbable && position.y >= GameConfig.flightMaxY - 14 {
+                    // Truly impassable wall taller than flight ceiling with no gap below: end flight
+                    // instead of pinning the runner against the face forever.
+                    endFlight(earlyDive: false, solidRects: solidRects, events: &events)
+                    return
+                } else {
+                    // After the finger has steered, an unheld contact keeps the steered speed, so a
+                    // released finger can drop along the face and pick a way under instead of being
+                    // shoved back up. When actively climbing against a wall face, respond immediately
+                    // with crisp upward lift so tapping UP always climbs cleanly over the ledge.
+                    let steeringDown = !climbing && flightSteeredSinceTakeoff
+                    if climbing {
+                        let boost = max(velocity.y + GameConfig.flightSteerAccel * dt * 1.5, GameConfig.flightClimbSpeed * 0.85)
+                        velocity.y = min(GameConfig.flightClimbSpeed, boost)
+                    } else if !steeringDown {
+                        velocity.y = min(GameConfig.flightClimbSpeed, max(velocity.y, 0) + GameConfig.flightSteerAccel * dt)
+                    }
                 }
             }
         } else {

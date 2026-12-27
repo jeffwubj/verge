@@ -33,7 +33,7 @@ final class ChaseBossTests: XCTestCase {
         terrain: ChaseBossTerrain,
         isEndless: Bool = true,
         exclusion: ChaseBossExclusion? = nil,
-        startMeters: Int = 1000,
+        startMeters: Int = ChaseBossTuning.startDistanceMeters,
         onFrame: ((ChaseBoss, CGFloat) -> Void)? = nil
     ) -> (events: [ChaseBossEvent], runnerX: CGFloat) {
         var runnerX = startX
@@ -65,7 +65,7 @@ final class ChaseBossTests: XCTestCase {
         var t: TimeInterval = 0
         while chase.phase != .chasing, t < 10 {
             x += 300 * CGFloat(dt)
-            chase.update(ChaseBossFrame(dt: dt, isEndless: true, distanceMeters: 1100, runnerX: x, runnerSpeed: 300,
+            chase.update(ChaseBossFrame(dt: dt, isEndless: true, distanceMeters: 2200, runnerX: x, runnerSpeed: 300,
                                         runnerFeetY: 200, runnerAlive: true, exclusion: nil, terrain: terrain))
             t += dt
         }
@@ -86,7 +86,7 @@ final class ChaseBossTests: XCTestCase {
         var t: TimeInterval = 0
         while !events.contains(.appeared), t < 8 {
             x += 300 * CGFloat(dt)
-            events += chase.update(ChaseBossFrame(dt: dt, isEndless: true, distanceMeters: 1100 + Int((x - warm.runnerX) / 10),
+            events += chase.update(ChaseBossFrame(dt: dt, isEndless: true, distanceMeters: 2200 + Int((x - warm.runnerX) / 10),
                                                  runnerX: x, runnerSpeed: 300, runnerFeetY: 200, runnerAlive: true,
                                                  exclusion: nil, terrain: terrain))
             t += dt
@@ -106,16 +106,16 @@ final class ChaseBossTests: XCTestCase {
         var x = warm.runnerX
         var events: [ChaseBossEvent] = []
         for _ in 0..<6 {
-            let dip = run(chase, seconds: 0.5, startX: x, speed: { _ in 250 }, terrain: terrain, startMeters: 1100)
+            let dip = run(chase, seconds: 0.5, startX: x, speed: { _ in 250 }, terrain: terrain, startMeters: 2200)
             events += dip.events
-            let cruise = run(chase, seconds: 2.5, startX: dip.runnerX, speed: { _ in 420 }, terrain: terrain, startMeters: 1100)
+            let cruise = run(chase, seconds: 2.5, startX: dip.runnerX, speed: { _ in 420 }, terrain: terrain, startMeters: 2200)
             events += cruise.events
             x = cruise.runnerX
         }
         // A short slowdown box: 1.2 s at 280 pt/s.
-        let box = run(chase, seconds: 1.2, startX: x, speed: { _ in 280 }, terrain: terrain, startMeters: 1100)
+        let box = run(chase, seconds: 1.2, startX: x, speed: { _ in 280 }, terrain: terrain, startMeters: 2200)
         events += box.events
-        let after = run(chase, seconds: 3, startX: box.runnerX, speed: { _ in 420 }, terrain: terrain, startMeters: 1100)
+        let after = run(chase, seconds: 3, startX: box.runnerX, speed: { _ in 420 }, terrain: terrain, startMeters: 2200)
         events += after.events
         XCTAssertFalse(events.contains(.warned), "brief dips summoned the boss: \(events)")
         XCTAssertEqual(chase.phase, .idle)
@@ -136,12 +136,12 @@ final class ChaseBossTests: XCTestCase {
         var t: TimeInterval = 0
         while chase.phase != .warning, t < 8 {
             x += 300 * CGFloat(dt)
-            chase.update(ChaseBossFrame(dt: dt, isEndless: true, distanceMeters: 1100, runnerX: x, runnerSpeed: 300,
+            chase.update(ChaseBossFrame(dt: dt, isEndless: true, distanceMeters: 2200, runnerX: x, runnerSpeed: 300,
                                         runnerFeetY: 200, runnerAlive: true, exclusion: nil, terrain: terrain))
             t += dt
         }
         XCTAssertEqual(chase.phase, .warning)
-        let fast = run(chase, seconds: 1.0, startX: x, speed: { _ in 520 }, terrain: terrain, startMeters: 1100)
+        let fast = run(chase, seconds: 1.0, startX: x, speed: { _ in 520 }, terrain: terrain, startMeters: 2200)
         XCTAssertTrue(fast.events.contains(.warningCancelled))
         XCTAssertFalse(fast.events.contains(.appeared))
     }
@@ -197,7 +197,7 @@ final class ChaseBossTests: XCTestCase {
         while frames < 900, landings < 4, chase.phase != .caught {
             // Keep the runner just ahead so the boss keeps running the roofs instead of catching.
             runnerX = max(runnerX + 360 * CGFloat(dt), chase.boss.x + 120)
-            chase.update(ChaseBossFrame(dt: dt, isEndless: true, distanceMeters: 1200, runnerX: runnerX, runnerSpeed: 360,
+            chase.update(ChaseBossFrame(dt: dt, isEndless: true, distanceMeters: 2300, runnerX: runnerX, runnerSpeed: 360,
                                         runnerFeetY: terrain.surface(at: runnerX)?.top ?? 200, runnerAlive: true,
                                         exclusion: nil, terrain: terrain))
             let body = chase.boss
@@ -228,13 +228,13 @@ final class ChaseBossTests: XCTestCase {
         var x = runnerStart - 5 * 420
         for _ in 0..<300 {
             x += 420 * CGFloat(dt)
-            chase.update(ChaseBossFrame(dt: dt, isEndless: true, distanceMeters: 1200, runnerX: x, runnerSpeed: 420,
+            chase.update(ChaseBossFrame(dt: dt, isEndless: true, distanceMeters: 2300, runnerX: x, runnerSpeed: 420,
                                         runnerFeetY: feet(x), runnerAlive: true, exclusion: nil, terrain: terrain))
         }
         var t: TimeInterval = 0
         while chase.phase != .chasing, t < 10 {
             x += 300 * CGFloat(dt)
-            chase.update(ChaseBossFrame(dt: dt, isEndless: true, distanceMeters: 1200, runnerX: x, runnerSpeed: 300,
+            chase.update(ChaseBossFrame(dt: dt, isEndless: true, distanceMeters: 2300, runnerX: x, runnerSpeed: 300,
                                         runnerFeetY: feet(x), runnerAlive: true, exclusion: nil, terrain: terrain))
             t += dt
         }
@@ -251,7 +251,7 @@ final class ChaseBossTests: XCTestCase {
         for _ in 0..<600 {
             // Runner keeps a slow but steady pace so the chase stays on.
             x = max(x + 300 * CGFloat(dt), chase.boss.x + 120)
-            chase.update(ChaseBossFrame(dt: dt, isEndless: true, distanceMeters: 1200, runnerX: x, runnerSpeed: 300,
+            chase.update(ChaseBossFrame(dt: dt, isEndless: true, distanceMeters: 2300, runnerX: x, runnerSpeed: 300,
                                         runnerFeetY: 200, runnerAlive: true, exclusion: nil, terrain: terrain))
             if wasGrounded, !chase.boss.grounded { jumps += 1 }
             wasGrounded = chase.boss.grounded
@@ -270,7 +270,7 @@ final class ChaseBossTests: XCTestCase {
         let (chase, x) = startedChase(terrain: terrain)
         var gaveUp = false
         var disappeared = false
-        let result = run(chase, seconds: 12, startX: x, speed: { _ in 520 }, terrain: terrain, startMeters: 1200) { chase, runnerX in
+        let result = run(chase, seconds: 12, startX: x, speed: { _ in 520 }, terrain: terrain, startMeters: 2300) { chase, runnerX in
             if chase.phase == .givingUp { gaveUp = true }
             if gaveUp, chase.phase == .idle { disappeared = true }
             if chase.phase == .chasing || chase.phase == .givingUp {
@@ -290,7 +290,7 @@ final class ChaseBossTests: XCTestCase {
         var gaveUp = false
         let result = run(chase, seconds: 8, startX: x, speed: { t in
             t < GameConfig.dashDuration ? 300 + GameConfig.dashSpeedBoost : carried
-        }, terrain: terrain, startMeters: 1200) { chase, _ in
+        }, terrain: terrain, startMeters: 2300) { chase, _ in
             if chase.phase == .givingUp { gaveUp = true }
         }
         XCTAssertFalse(result.events.contains(.caught))
@@ -318,11 +318,11 @@ final class ChaseBossTests: XCTestCase {
     func testSustainedSlownessLetsTheBossCatchTheRunner() {
         let terrain = flatTerrain()
         let (chase, x) = startedChase(terrain: terrain)
-        let result = run(chase, seconds: 15, startX: x, speed: { _ in 300 }, terrain: terrain, startMeters: 1200)
+        let result = run(chase, seconds: 15, startX: x, speed: { _ in 300 }, terrain: terrain, startMeters: 2300)
         XCTAssertTrue(result.events.contains(.caught))
         XCTAssertEqual(chase.phase, .caught)
         XCTAssertTrue(chase.touchesRunner(ChaseBossFrame(
-            dt: dt, isEndless: true, distanceMeters: 1200, runnerX: result.runnerX, runnerSpeed: 0,
+            dt: dt, isEndless: true, distanceMeters: 2300, runnerX: result.runnerX, runnerSpeed: 0,
             runnerFeetY: 200, runnerAlive: true, exclusion: nil, terrain: terrain
         )))
 
@@ -367,12 +367,12 @@ final class ChaseBossTests: XCTestCase {
     func testCaughtBossStaysAfterTheRunEnds() {
         let terrain = flatTerrain()
         let (chase, x) = startedChase(terrain: terrain)
-        let result = run(chase, seconds: 15, startX: x, speed: { _ in 300 }, terrain: terrain, startMeters: 1200)
+        let result = run(chase, seconds: 15, startX: x, speed: { _ in 300 }, terrain: terrain, startMeters: 2300)
         XCTAssertTrue(result.events.contains(.caught))
         let caughtX = chase.boss.x
         for _ in 0..<30 {
             chase.update(ChaseBossFrame(
-                dt: dt, isEndless: true, distanceMeters: 1200, runnerX: result.runnerX, runnerSpeed: 0,
+                dt: dt, isEndless: true, distanceMeters: 2300, runnerX: result.runnerX, runnerSpeed: 0,
                 runnerFeetY: 200, runnerAlive: false, exclusion: nil, terrain: terrain
             ))
         }
@@ -409,14 +409,14 @@ final class ChaseBossTests: XCTestCase {
         let (chase, x) = startedChase(terrain: terrain)
         let gapBefore = chase.gap(runnerX: x)
         // A long set piece while the runner crawls: the boss must not close in or catch.
-        let held = run(chase, seconds: 8, startX: x, speed: { _ in 200 }, terrain: terrain, exclusion: .setPiece, startMeters: 1200)
+        let held = run(chase, seconds: 8, startX: x, speed: { _ in 200 }, terrain: terrain, exclusion: .setPiece, startMeters: 2300)
         XCTAssertFalse(held.events.contains(.caught))
         XCTAssertEqual(chase.phase, .paused)
         // The runner ran on while the boss held still.
         XCTAssertGreaterThan(chase.gap(runnerX: held.runnerX), gapBefore + 1000)
         XCTAssertGreaterThan(chase.gap(runnerX: held.runnerX), ChaseBossTuning.catchGap)
         // Once clear, the chase resumes and can still catch a slow runner.
-        let resumed = run(chase, seconds: 15, startX: held.runnerX, speed: { _ in 300 }, terrain: terrain, startMeters: 1300)
+        let resumed = run(chase, seconds: 15, startX: held.runnerX, speed: { _ in 300 }, terrain: terrain, startMeters: 2400)
         XCTAssertTrue(resumed.events.contains(.caught))
     }
 
@@ -463,7 +463,7 @@ final class ChaseBossTests: XCTestCase {
         let terrain = flatTerrain()
         let warm = run(chase, seconds: 5, startX: 20_000, speed: { _ in 420 }, terrain: terrain)
         chase.noteRevive()
-        let slow = run(chase, seconds: 2.5, startX: warm.runnerX, speed: { _ in 250 }, terrain: terrain, startMeters: 1100)
+        let slow = run(chase, seconds: 2.5, startX: warm.runnerX, speed: { _ in 250 }, terrain: terrain, startMeters: 2200)
         XCTAssertFalse(slow.events.contains(.warned))
     }
 
@@ -482,8 +482,8 @@ final class ChaseBossTests: XCTestCase {
         // 2. Slow swimming inside a setPiece must not poison the average speed window and ambush on exit.
         let chase = ChaseBoss()
         let terrain = flatTerrain()
-        let swimPhase = run(chase, seconds: 6, startX: 20_000, speed: { _ in 170 }, terrain: terrain, exclusion: .setPiece, startMeters: 1200)
-        let rightAfterExit = run(chase, seconds: 0.4, startX: swimPhase.runnerX, speed: { _ in 420 }, terrain: terrain, exclusion: nil, startMeters: 1300)
+        let swimPhase = run(chase, seconds: 6, startX: 20_000, speed: { _ in 170 }, terrain: terrain, exclusion: .setPiece, startMeters: 2300)
+        let rightAfterExit = run(chase, seconds: 0.4, startX: swimPhase.runnerX, speed: { _ in 420 }, terrain: terrain, exclusion: nil, startMeters: 2400)
         XCTAssertFalse(rightAfterExit.events.contains(.warned), "Slow swimming must not trigger an immediate ambush right after exiting")
 
         // 3. If the boss's roof behind a huge culled theatre is gone and gap > 900, he gracefully calls off the chase.

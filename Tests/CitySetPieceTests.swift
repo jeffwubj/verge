@@ -119,7 +119,7 @@ final class CitySetPieceTests: XCTestCase {
         for city in Self.cities {
             var seen: Set<CitySetPieceKind> = []
             for seed in UInt64(1)...6 {
-                let builder = build(city: city, seed: seed, mode: .endless, untilX: 64_000)
+                let builder = build(city: city, seed: seed, mode: .endless, untilX: 72_000)
                 let early = builder.chunks.filter { $0.frame.minX < 4_200 && $0.citySetPiece != nil }
                 XCTAssertTrue(early.isEmpty, "\(city) seed \(seed) placed a set piece before 420m")
                 for kind in Set(builder.chunks.compactMap(\.citySetPiece)) {
@@ -136,6 +136,7 @@ final class CitySetPieceTests: XCTestCase {
                 }
                 if !CitySetPiecePlanner.allowsWater(city) {
                     XCTAssertFalse(seen.contains(.waterCrossing), "\(city) built a water crossing")
+                    XCTAssertFalse(seen.contains(.grandDownhillToSwim), "\(city) built a swim wildcard")
                 }
             }
             for kind in CitySetPiecePlanner.catalog(for: city) {
@@ -175,6 +176,46 @@ final class CitySetPieceTests: XCTestCase {
             let signatureB = b.chunks.map { "\($0.index):\($0.citySetPiece?.rawValue ?? "-"):\(Int($0.frame.minX)):\(Int($0.frame.maxY))" }
             XCTAssertEqual(signatureA, signatureB, "\(city) set piece layout must reproduce")
         }
+    }
+
+    func testShuffleBagPreventsRepeatsAndWildcardsRespectWater() {
+        var rng = SeededRNG(seed: 1234)
+        let eligible = CitySetPiecePlanner.catalog(for: .newYork)
+        var bag: [CitySetPieceKind] = []
+        var recent: [CitySetPieceKind] = []
+        var draws: [CitySetPieceKind] = []
+
+        for step in 0..<20 {
+            let pick = CitySetPiecePlanner.choose(
+                city: .newYork,
+                meters: 2_800 + step * 50,
+                introduced: eligible,
+                recent: recent,
+                bag: &bag,
+                rng: &rng
+            )!
+            if let prev = draws.last {
+                XCTAssertNotEqual(pick, prev, "Shuffle bag must never repeat the immediately preceding piece")
+            }
+            draws.append(pick)
+            recent.append(pick)
+            if recent.count > 4 { recent.removeFirst() }
+        }
+        // Within 12 draws past unlock, all 4 NY catalog pieces must cycle cleanly via shuffle bag.
+        let firstThreeBags = Set(draws.prefix(12))
+        for kind in eligible {
+            XCTAssertTrue(firstThreeBags.contains(kind), "New York missing \(kind) across 12 bag draws")
+        }
+
+        // Dry cities must never receive water wildcards.
+        for dryCity in [GameCity.tokyo, .beijing] {
+            let guests = CitySetPiecePlanner.wildcardPool(for: dryCity)
+            XCTAssertTrue(guests.allSatisfy { ![.grandDownhillToSwim, .bangkokCanalSwim, .laInfinityPools, .waterCrossing].contains($0) },
+                          "\(dryCity) wildcard pool leaked water: \(guests)")
+        }
+        XCTAssertEqual(CitySetPiecePlanner.intensityTier(forMeters: 2_400), 0)
+        XCTAssertEqual(CitySetPiecePlanner.intensityTier(forMeters: 3_600), 1)
+        XCTAssertEqual(CitySetPiecePlanner.intensityTier(forMeters: 5_600), 2)
     }
 
     func testWaterMissIsAFailSurface() throws {

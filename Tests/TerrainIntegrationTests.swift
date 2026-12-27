@@ -43,7 +43,7 @@ final class TerrainIntegrationTests: XCTestCase {
         var foundSwim = false
         var builder: LevelBuilder!
         for seed in UInt64(1)...6 {
-            let candidate = build(city: .newYork, seed: seed, mode: .endless, untilX: 56_000)
+            let candidate = build(city: .newYork, seed: seed, mode: .endless, untilX: 64_000)
             let kinds = Set(candidate.chunks.compactMap(\.citySetPiece))
             if kinds.contains(.nySubwayTheatre) { foundSubway = true }
             if kinds.contains(.grandDownhillToSwim) { foundSwim = true }
@@ -125,7 +125,7 @@ final class TerrainIntegrationTests: XCTestCase {
     func testNewYorkGrandDownhillPlungesDirectlyIntoSwimWaterWithZeroInput() {
         var swimPair: (LevelBuilder, SlopeSurface, SwimWaterVolume)?
         for seed in UInt64(1)...6 {
-            let candidate = build(city: .newYork, seed: seed, mode: .endless, untilX: 56_000)
+            let candidate = build(city: .newYork, seed: seed, mode: .endless, untilX: 64_000)
             if let slopeChunk = candidate.chunks.first(where: { $0.citySetPiece == .grandDownhillToSwim && $0.slopeSurface != nil }),
                let slope = slopeChunk.slopeSurface,
                let swimChunk = candidate.chunks.first(where: { $0.citySetPiece == .grandDownhillToSwim && $0.swimWater != nil }),
@@ -163,7 +163,7 @@ final class TerrainIntegrationTests: XCTestCase {
 
     func testAllSwimBasinsSitStrictlyBelowTheirBankRims() {
         for city in [GameCity.newYork, .bangkok, .losAngeles, .shanghai, .london, .barcelona] {
-            let builder = build(city: city, seed: 2, mode: .endless, untilX: 56_000)
+            let builder = build(city: city, seed: 2, mode: .endless, untilX: 64_000)
             let swims = builder.chunks.compactMap(\.swimWater)
             for swim in swims {
                 XCTAssertLessThan(swim.surfaceY, swim.exitTopY,
@@ -177,8 +177,14 @@ final class TerrainIntegrationTests: XCTestCase {
     }
 
     func testProgressiveElementUnlockOrder() {
+        XCTAssertLessThan(CityCastRules.leadIntroductionMeters, ChaseBossTuning.startDistanceMeters,
+                          "Chase boss must debut after the city character")
+        XCTAssertLessThan(ChaseBossTuning.startDistanceMeters, CitySetPiecePlanner.subwayAndSlopeUnlockMeters,
+                          "Subway & grand slopes must unlock after the chase boss")
+        XCTAssertLessThan(CitySetPiecePlanner.subwayAndSlopeUnlockMeters, CitySetPiecePlanner.swimUnlockMeters,
+                          "Swimmable water theatres must unlock after subway & grand slopes")
         for city in [GameCity.newYork, .tokyo, .london, .bangkok, .sanFrancisco] {
-            let builder = build(city: city, seed: 1, mode: .endless, untilX: 28_000)
+            let builder = build(city: city, seed: 1, mode: .endless, untilX: 32_000)
             for chunk in builder.chunks {
                 guard let kind = chunk.citySetPiece else { continue }
                 let meters = Int((chunk.frame.minX / 10).rounded())

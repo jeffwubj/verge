@@ -46,9 +46,10 @@ extension LevelBuilder {
 
         // Try the chosen piece, then the rest of the catalog, so one bad entrance
         // (too low for a slope, say) does not stall the city's other pieces.
+        var trialBag = citySetPieceBag
         guard let first = CitySetPiecePlanner.choose(
             city: modifiers.city, meters: meters, introduced: citySetPiecesIntroduced,
-            last: lastCitySetPiece, rng: &citySetPieceRNG
+            recent: recentCitySetPieces, bag: &trialBag, rng: &citySetPieceRNG
         ) else { return nil }
         var candidates = [first]
         let catalog = CitySetPiecePlanner.catalog(for: modifiers.city)
@@ -104,10 +105,13 @@ extension LevelBuilder {
             }
 
             citySetPieceRNG = trial
+            citySetPieceBag = trialBag
             citySetPiecePlan = plan
             citySetPieceStepIndex = 1
             if !citySetPiecesIntroduced.contains(kind) { citySetPiecesIntroduced.append(kind) }
             lastCitySetPiece = kind
+            recentCitySetPieces.append(kind)
+            if recentCitySetPieces.count > 4 { recentCitySetPieces.removeFirst() }
             return plan.steps[0]
         }
         return nil

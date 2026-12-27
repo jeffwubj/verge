@@ -153,11 +153,15 @@ struct CitySetPiecePlan: Equatable {
 enum CitySetPiecePlanner {
     /// First distance at which a classic rooftop set piece may start.
     static let earliestMeters = 700
-    /// Subway theatres & grand slope rollercoasters unlock AFTER the chasing boss (1000m), first boss (1600m),
-    /// and lead city character (1800m) have all been introduced.
-    static let subwayAndSlopeUnlockMeters = 2_000
+    /// Subway theatres & grand slope rollercoasters unlock AFTER the boss (1600m), city character (1800m),
+    /// and chasing boss (2100m) have all been introduced.
+    static let subwayAndSlopeUnlockMeters = 2_300
     /// Swimmable water theatres unlock last for a true long-run climax arc.
-    static let swimUnlockMeters = 2_300
+    static let swimUnlockMeters = 2_600
+    /// Long-run variety: rare guest terrain wildcards & lap escalation kick in here.
+    static let wildcardStartMeters = 3_400
+    static let wildcardChance = 0.16
+    static let escalationMeters = 3_600
 
     static func unlockMeters(for kind: CitySetPieceKind) -> Int {
         switch kind {
@@ -169,6 +173,47 @@ enum CitySetPiecePlanner {
         default:
             return earliestMeters
         }
+    }
+
+    /// Escalation tier for repeated set pieces in deep runs (0 = first pass, 1 = 3400m+, 2 = 5400m+).
+    static func intensityTier(forMeters meters: Int) -> Int {
+        if meters >= 5_400 { return 2 }
+        if meters >= wildcardStartMeters { return 1 }
+        return 0
+    }
+
+    /// Rare cross-city surprise terrains past `wildcardStartMeters`, strictly respecting `allowsWater`.
+    static func wildcardPool(for city: GameCity) -> [CitySetPieceKind] {
+        var pool: [CitySetPieceKind] = [.rollerCoasterHills, .grandDownhillToUphill, .waveSlopes, .shortSlope]
+        if allowsWater(city) {
+            pool.append(contentsOf: [.grandDownhillToSwim, .waterCrossing])
+        }
+        let own = Set(catalog(for: city))
+        let guests = pool.filter { !own.contains($0) }
+        return guests.isEmpty ? pool : guests
+    }
+
+    /// Fisher-Yates shuffle bag ensuring every unlocked piece plays once per cycle and never ping-pongs.
+    static func refillBag(
+        eligible: [CitySetPieceKind],
+        excludingRecent recent: [CitySetPieceKind],
+        rng: inout SeededRNG
+    ) -> [CitySetPieceKind] {
+        var bag = eligible
+        guard bag.count > 1 else { return bag }
+        for i in stride(from: bag.count - 1, through: 1, by: -1) {
+            let j = rng.int(in: 0...i)
+            bag.swapAt(i, j)
+        }
+        // Prevent the first item of the new bag from repeating the previous item (or recent 2 if possible).
+        if let last = recent.last, bag.first == last {
+            if let swapIndex = bag.dropFirst().firstIndex(where: { !recent.suffix(2).contains($0) }) {
+                bag.swapAt(0, swapIndex)
+            } else {
+                bag.swapAt(0, bag.count - 1)
+            }
+        }
+        return bag
     }
     /// Until this distance each common piece is introduced once, in catalog order.
     static let introductionEndMeters = 1_600
@@ -212,13 +257,26 @@ enum CitySetPiecePlanner {
         }
     }
 
-    /// Picks the next stretch. Before 1600 m the catalog is introduced in order;
-    /// afterwards pieces vary, with San Francisco water and other cities' short slopes rare.
+    /// Picks the next stretch. Before unlock, classic pieces introduce in order;
+    /// afterwards a shuffle bag + 2-back history + rare wildcards keep long runs fresh without ping-ponging.
     static func choose(
         city: GameCity,
         meters: Int,
         introduced: [CitySetPieceKind],
         last: CitySetPieceKind?,
+        rng: inout SeededRNG
+    ) -> CitySetPieceKind? {
+        var throwawayBag: [CitySetPieceKind] = []
+        let recent = last.map { [$0] } ?? []
+        return choose(city: city, meters: meters, introduced: introduced, recent: recent, bag: &throwawayBag, rng: &rng)
+    }
+
+    static func choose(
+        city: GameCity,
+        meters: Int,
+        introduced: [CitySetPieceKind],
+        recent: [CitySetPieceKind],
+        bag: inout [CitySetPieceKind],
         rng: inout SeededRNG
     ) -> CitySetPieceKind? {
         let common = catalog(for: city)
@@ -230,17 +288,41 @@ enum CitySetPiecePlanner {
         if meters < introductionEndMeters {
             return eligible[rng.int(in: 0...(eligible.count - 1))]
         }
-        let roll = rng.cgFloat(in: 0...1)
-        if city == .sanFrancisco, roll < CGFloat(sanFranciscoWaterChance) { return .waterCrossing }
-        if city != .sanFrancisco, roll < CGFloat(shortSlopeChance) { return .shortSlope }
-        var pool = eligible.filter { $0 != last }
-        if pool.isEmpty { pool = eligible }
-        return pool[rng.int(in: 0...(pool.count - 1))]
+        // Deep-run guest terrain surprise (respects allowsWater and avoids recent repeats).
+        if meters >= wildcardStartMeters {
+            let wildRoll = rng.cgFloat(in: 0...1)
+            if wildRoll < CGFloat(wildcardChance) {
+                let guests = wildcardPool(for: city).filter { !recent.suffix(2).contains($0) }
+                if !guests.isEmpty {
+                    return guests[rng.int(in: 0...(guests.count - 1))]
+                }
+            }
+        } else {
+            let roll = rng.cgFloat(in: 0...1)
+            if city == .sanFrancisco, roll < CGFloat(sanFranciscoWaterChance) { return .waterCrossing }
+            if city != .sanFrancisco, roll < CGFloat(shortSlopeChance) { return .shortSlope }
+        }
+        // Shuffle bag: play every unlocked piece in the city once before repeating.
+        bag.removeAll { !eligible.contains($0) }
+        if bag.isEmpty {
+            bag = refillBag(eligible: eligible, excludingRecent: recent, rng: &rng)
+        }
+        if let idx = bag.firstIndex(where: { $0 != recent.last }) {
+            return bag.remove(at: idx)
+        }
+        return bag.isEmpty ? eligible.first : bag.removeFirst()
     }
 
     static func roofsBetween(meters: Int) -> Int {
         if meters < introductionEndMeters { return ordinaryRoofsBetweenIntro }
         return meters >= closeSpacingMeters ? ordinaryRoofsBetweenLate : ordinaryRoofsBetween
+    }
+
+    /// Organic breathing cooldown between stretches in long runs so pacing alternates sprints & breathers.
+    static func roofsBetween(meters: Int, rng: inout SeededRNG) -> Int {
+        if meters < introductionEndMeters { return ordinaryRoofsBetweenIntro }
+        if meters >= closeSpacingMeters { return rng.int(in: 5...9) }
+        return rng.int(in: 6...10)
     }
 
     /// Sink band for one normal crossing. Early roofs stay shallow; later bands sit lower.

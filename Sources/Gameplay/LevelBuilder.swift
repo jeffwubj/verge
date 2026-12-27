@@ -146,6 +146,9 @@ public final class LevelBuilder {
     /// Catalog pieces already built this run, so 400 to 1600 m introduces each once.
     var citySetPiecesIntroduced: [CitySetPieceKind] = []
     var lastCitySetPiece: CitySetPieceKind?
+    /// Shuffle bag & short recent history so long runs cycle cleanly without ping-ponging.
+    var citySetPieceBag: [CitySetPieceKind] = []
+    var recentCitySetPieces: [CitySetPieceKind] = []
     /// Step chosen for the chunk under construction.
     var pendingSetPieceStep: CitySetPieceStep?
     /// World X of the last iconic character. Nil until the lead appears.
@@ -315,6 +318,8 @@ public final class LevelBuilder {
         citySetPieceRNG = SeededRNG(seed: seed ^ 0x51E7_CE11)
         citySetPiecesIntroduced = []
         lastCitySetPiece = nil
+        citySetPieceBag = []
+        recentCitySetPieces = []
         pendingSetPieceStep = nil
         lastCityCastX = nil
         lastCityCast = nil
@@ -2032,6 +2037,9 @@ public final class LevelBuilder {
                 attachSubwayVisuals(section: section, to: chunk, rootNode: rootNode, seed: currentSeed &+ UInt64(curIndex))
 
                 // L0 track barriers give real tension on the floor while L1 car roofs & L2 catwalks offer high lines.
+                // Past 3400m (intensityTier >= 1), barriers tighten slightly so repeated subways feel faster.
+                let subwayMeters = max(0, Int((section.minX / 10).rounded()))
+                let barrierStride: CGFloat = CitySetPiecePlanner.intensityTier(forMeters: subwayMeters) >= 1 ? 350 : 420
                 var barrierX = section.minX + 260
                 while barrierX < section.maxX - 240 {
                     let clearOfGrates = section.steamGrates.allSatisfy { barrierX > $0.maxX + 68 || barrierX + 28 < $0.minX - 68 }
@@ -2039,7 +2047,7 @@ public final class LevelBuilder {
                         let barrier = ObstacleNodeBuilder.makeLowObstacle(originX: barrierX, roofY: section.baseY, useAltSheet: true)
                         rootNode.addChild(barrier.node)
                         chunk.obstacles.append(barrier)
-                        barrierX += 420
+                        barrierX += barrierStride
                     } else {
                         barrierX += 110
                     }
@@ -2105,7 +2113,7 @@ public final class LevelBuilder {
                 citySetPiecePlan = nil
                 citySetPieceStepIndex = 0
                 let meters = max(0, Int((chunkFrame.maxX / 10).rounded()))
-                citySetPieceCooldown = CitySetPiecePlanner.roofsBetween(meters: meters)
+                citySetPieceCooldown = CitySetPiecePlanner.roofsBetween(meters: meters, rng: &citySetPieceRNG)
             }
             if !plan.kind.isTerrainTheatre {
                 CitySetPieceVisuals.addArt(

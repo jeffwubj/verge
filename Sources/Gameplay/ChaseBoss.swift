@@ -8,7 +8,8 @@ enum ChaseBossTuning {
     /// The chase can only start once the runner has covered this distance. 1000 m is a major
     /// milestone most runs reach after the opening encounters, and at a typical 300-400 pt/s
     /// it is roughly 25-35 seconds in, so a new run is never ambushed early.
-    static let startDistanceMeters = 1000
+    /// Only begins chasing after the first boss (1600m) and city character (1800m) have appeared.
+    static let startDistanceMeters = 2_100
     /// A window whose average speed is under this counts as slow. Endless pacing settles an
     /// unhurried run near 410 pt/s; 340 leaves room for ordinary dips but flags a run that
     /// keeps stumbling.

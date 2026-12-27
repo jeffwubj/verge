@@ -293,6 +293,11 @@ public final class HUDState {
             selectedCity.save()
         }
     }
+    public var selectedArtStyle: ArtStyle {
+        didSet {
+            selectedArtStyle.save()
+        }
+    }
     public var selectedTrack: MusicTrack {
         didSet {
             UserDefaults.standard.set(selectedTrack.rawValue, forKey: StorageKey.selectedTrack)
@@ -425,6 +430,7 @@ public final class HUDState {
         stats: RunStats = RunStats(),
         selectedTheme: GameTheme? = nil,
         selectedCity: GameCity? = nil,
+        selectedArtStyle: ArtStyle? = nil,
         selectedTrack: MusicTrack? = nil,
         selectedTrailSkin: TrailSkin? = nil,
         selectedAura: PlayerAura? = nil,
@@ -439,6 +445,9 @@ public final class HUDState {
         self.stats = stats
         self.selectedTheme = selectedTheme ?? GameTheme.loadSaved()
         self.selectedCity = selectedCity ?? GameCity.loadSaved()
+        let resolvedStyle = selectedArtStyle ?? ArtStyle.loadSaved()
+        self.selectedArtStyle = resolvedStyle
+        ArtStyle.current = resolvedStyle
         if let selectedTrack {
             self.selectedTrack = selectedTrack
         } else if let raw = defaults.string(forKey: StorageKey.selectedTrack),

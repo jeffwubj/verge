@@ -64,6 +64,7 @@ public final class ParallaxBackground: SKNode {
     // MARK: - Layer Nodes
 
     private let skySprite = SKSpriteNode()
+    private var styledBackdrop: StyledBackdropLayer?
     private let horizonGlowSprite = SKSpriteNode()
     private let easterEggLayer = SKNode()
     private let mothershipSprite = SKSpriteNode()
@@ -145,6 +146,7 @@ public final class ParallaxBackground: SKNode {
         applyPaletteVisuals()
         layoutStaticLayers()
         updateParallaxPositions(cameraX: 0, cameraY: 0)
+        applyArtStyle(ArtStyle.current)
     }
 
     @available(*, unavailable)
@@ -165,6 +167,7 @@ public final class ParallaxBackground: SKNode {
         rebuildAtmosphereTextures()
         applyPaletteVisuals()
         layoutStaticLayers()
+        styledBackdrop?.configure(viewportSize: safe, palette: palette, style: ArtStyle.current)
         updateParallaxPositions(cameraX: lastCameraX, cameraY: lastCameraY)
     }
 
@@ -172,6 +175,35 @@ public final class ParallaxBackground: SKNode {
         self.palette = theme
         rebuildAtmosphereTextures()
         applyPaletteVisuals()
+        styledBackdrop?.configure(viewportSize: viewportSize, palette: theme, style: ArtStyle.current)
+    }
+
+    public func applyArtStyle(_ style: ArtStyle) {
+        let isClassic = (style == .classic)
+        skySprite.isHidden = !isClassic
+        horizonGlowSprite.isHidden = !isClassic
+        easterEggLayer.isHidden = !isClassic
+        walkerSmokeLayer.isHidden = !isClassic
+        backgroundLayer.isHidden = !isClassic
+        farHazeSprite.isHidden = !isClassic
+        midgroundLayer.isHidden = !isClassic
+        vignetteSprite.isHidden = !isClassic
+        scanlinesSprite.isHidden = !isClassic || !palette.scanlines
+
+        if isClassic {
+            styledBackdrop?.isHidden = true
+        } else {
+            if let existing = styledBackdrop {
+                existing.configure(viewportSize: viewportSize, palette: palette, style: style)
+            } else {
+                let layer = StyledBackdropLayer(viewportSize: viewportSize, palette: palette, style: style)
+                layer.zPosition = LayerZ.sky + 0.2
+                addChild(layer)
+                styledBackdrop = layer
+            }
+            styledBackdrop?.isHidden = false
+            styledBackdrop?.update(dt: 0, cameraX: lastCameraX, cameraY: lastCameraY)
+        }
     }
 
     /// Re-fetches skyline, landmark, walker, smoke, and jet textures from `AssetManifest.shared`
@@ -188,6 +220,7 @@ public final class ParallaxBackground: SKNode {
         jetTexture = assets.texture(named: "jet")
 
         applyLandmarkTextures()
+        styledBackdrop?.configure(viewportSize: viewportSize, palette: palette, style: ArtStyle.current)
 
         let jetScale: CGFloat = 0.28
         let jetSize = CGSize(width: jetTexture.size().width * jetScale, height: jetTexture.size().height * jetScale)
@@ -253,6 +286,7 @@ public final class ParallaxBackground: SKNode {
         lastCameraY = cameraY
 
         updateParallaxPositions(cameraX: cameraX, cameraY: cameraY)
+        styledBackdrop?.update(dt: dt, cameraX: cameraX, cameraY: cameraY)
         updateWalkers(dt: clampedDT)
         updateSmokePlumes(dt: clampedDT, cameraX: cameraX, worldSpeedX: worldSpeedX)
         updateJet(dt: clampedDT)
@@ -307,6 +341,7 @@ public final class ParallaxBackground: SKNode {
         darkTowerSprite.alpha = 0.78
         easterEggLayer.addChild(darkTowerSprite)
         applyLandmarkTextures()
+        styledBackdrop?.configure(viewportSize: viewportSize, palette: palette, style: ArtStyle.current)
         addChild(easterEggLayer)
 
         walkerSmokeLayer.zPosition = LayerZ.walkersAndSmoke

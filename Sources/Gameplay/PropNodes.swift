@@ -182,13 +182,112 @@ public enum BuildingVisualBuilder {
         let wallIdx = max(1, min(4, wallType + 1))
         let winIdx = max(1, min(4, windowType + 1))
         let isCracked = (buildingType == .collapse)
+        let isHallway = (buildingType == .hallway)
+        let topY = frame.maxY
+
+        // Styled papercraft facades (Diorama / Lightbox / Cardboard).
+        switch ArtStyle.current {
+        case .classic:
+            break
+
+        case .diorama:
+            let facade = DioramaPapercraftArt.buildFacadeNode(
+                frame: frame,
+                wallType: wallType,
+                windowType: windowType,
+                isCracked: isCracked,
+                isHallway: isHallway,
+                theme: theme
+            )
+            root.addChild(facade)
+            if includeDecorations && !isHallway {
+                let decContainer = SKNode()
+                let tree = SKSpriteNode(texture: DioramaPapercraftArt.paperTreeTexture())
+                tree.size = CGSize(width: 34, height: 48)
+                tree.anchorPoint = CGPoint(x: 0.5, y: 0.0)
+                tree.position = CGPoint(x: frame.minX + max(28, min(frame.width - 28, frame.width * 0.22)), y: topY - 1)
+                tree.zPosition = 0.8
+                decContainer.addChild(tree)
+                if frame.width >= 200 {
+                    let tower = SKSpriteNode(texture: DioramaPapercraftArt.waterTowerTexture())
+                    tower.size = CGSize(width: 44, height: 58)
+                    tower.anchorPoint = CGPoint(x: 0.5, y: 0.0)
+                    tower.position = CGPoint(x: frame.maxX - 54, y: topY - 1)
+                    tower.zPosition = 0.7
+                    decContainer.addChild(tower)
+                }
+                root.addChild(decContainer)
+                decorNodes.append(decContainer)
+            }
+            return BuildResult(node: root, tintableSprites: tintable, decorNodes: decorNodes)
+
+        case .lightbox:
+            let lp = LightboxPaperRenderer.LayerPalette.from(theme: theme)
+            let seed = UInt64(bitPattern: Int64(Int(frame.minX.rounded()) ^ (wallType * 131) ^ (windowType * 977)))
+            let facadeTex = LightboxPaperRenderer.shared.rooftopFacadeTexture(
+                palette: lp,
+                width: max(64, frame.width),
+                height: max(64, frame.height),
+                seed: seed
+            )
+            facadeTex.filteringMode = .linear
+            let facadeSprite = SKSpriteNode(texture: facadeTex, size: frame.size)
+            facadeSprite.position = CGPoint(x: frame.midX, y: frame.midY)
+            facadeSprite.zPosition = 0
+            root.addChild(facadeSprite)
+            if !isHallway {
+                let corniceTex = LightboxPaperRenderer.shared.roofCorniceTexture(palette: lp, width: max(64, frame.width))
+                corniceTex.filteringMode = .linear
+                let cornice = SKSpriteNode(texture: corniceTex, size: CGSize(width: frame.width + 6, height: corniceTex.size().height))
+                cornice.anchorPoint = CGPoint(x: 0.5, y: 1.0)
+                cornice.position = CGPoint(x: frame.midX, y: topY + 2)
+                cornice.zPosition = 1.2
+                root.addChild(cornice)
+            }
+            if includeDecorations && !isHallway && frame.width >= 180 {
+                let decContainer = SKNode()
+                let tower = SKSpriteNode(texture: LightboxPaperRenderer.shared.waterTowerTexture(palette: lp))
+                tower.anchorPoint = CGPoint(x: 0.5, y: 0.0)
+                tower.position = CGPoint(x: frame.maxX - 52, y: topY)
+                tower.zPosition = 0.7
+                decContainer.addChild(tower)
+                root.addChild(decContainer)
+                decorNodes.append(decContainer)
+            }
+            return BuildResult(node: root, tintableSprites: tintable, decorNodes: decorNodes)
+
+        case .cardboard:
+            let seed = UInt64(bitPattern: Int64(Int(frame.minX.rounded()) ^ (wallType * 197) ^ (windowType * 613)))
+            let facadeTex = CardboardCraftArt.buildingFacadeTexture(
+                size: CGSize(width: max(64, frame.width), height: max(64, frame.height)),
+                seed: seed,
+                isHallway: isHallway,
+                isCracked: isCracked,
+                isNight: theme.weatherKind == .neon
+            )
+            facadeTex.filteringMode = .linear
+            let facadeSprite = SKSpriteNode(texture: facadeTex, size: frame.size)
+            facadeSprite.position = CGPoint(x: frame.midX, y: frame.midY)
+            facadeSprite.zPosition = 0
+            root.addChild(facadeSprite)
+            if includeDecorations && !isHallway {
+                let decContainer = SKNode()
+                let tree = CardboardCraftArt.makeCardboardTreeNode(seed: seed &+ 17, scale: 0.92)
+                tree.anchorPoint = CGPoint(x: 0.5, y: 0.0)
+                tree.position = CGPoint(x: frame.minX + max(28, min(frame.width - 28, frame.width * 0.24)), y: topY - 1)
+                tree.zPosition = 0.8
+                decContainer.addChild(tree)
+                root.addChild(decContainer)
+                decorNodes.append(decContainer)
+            }
+            return BuildResult(node: root, tintableSprites: tintable, decorNodes: decorNodes)
+        }
 
         let leftWallName = isCracked ? "wall\(wallIdx)-left-cracked" : "wall\(wallIdx)-left"
         let midWallName = isCracked ? "wall\(wallIdx)-middle-cracked" : "wall\(wallIdx)-middle"
         let rightWallName = isCracked ? "wall\(wallIdx)-right-cracked" : "wall\(wallIdx)-right"
         let windowName = "window\(winIdx)"
 
-        let topY = frame.maxY
         let bodyHeight = max(tile, frame.height - tile)
         let bodyMinY = topY - tile - bodyHeight
         let innerMinX = frame.minX + tile

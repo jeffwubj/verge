@@ -7,6 +7,7 @@ public struct MenuOverlayView: View {
     public let onStart: () -> Void
     public let onSelectTheme: (GameTheme) -> Void
     public let onSelectCity: (GameCity) -> Void
+    public let onSelectArtStyle: (ArtStyle) -> Void
     public let onSelectTrack: (MusicTrack) -> Void
     public let onToggleMute: () -> Void
     /// Nil in previews and tests that do not exercise purchases; locked cities then stay locked.
@@ -73,6 +74,7 @@ public struct MenuOverlayView: View {
         onStart: @escaping () -> Void,
         onSelectTheme: @escaping (GameTheme) -> Void,
         onSelectCity: @escaping (GameCity) -> Void = { _ in },
+        onSelectArtStyle: @escaping (ArtStyle) -> Void = { _ in },
         onSelectTrack: @escaping (MusicTrack) -> Void,
         onToggleMute: @escaping () -> Void,
         cityPack: CityPackStore? = nil
@@ -81,6 +83,7 @@ public struct MenuOverlayView: View {
         self.onStart = onStart
         self.onSelectTheme = onSelectTheme
         self.onSelectCity = onSelectCity
+        self.onSelectArtStyle = onSelectArtStyle
         self.onSelectTrack = onSelectTrack
         self.onToggleMute = onToggleMute
         self.cityPack = cityPack
@@ -549,11 +552,53 @@ public struct MenuOverlayView: View {
 
     private var bottomDock: some View {
         VStack(spacing: 5) {
+            artStylePicker
             cityPicker
             modifierMicroTag
             controlLegend
         }
         .padding(.horizontal, 4)
+    }
+
+    private var artStylePicker: some View {
+        HStack(spacing: 4) {
+            ForEach(ArtStyle.allCases) { style in
+                let isSelected = hud.selectedArtStyle == style
+                let dotColor = Color(hex: style.accentHex)
+                Button {
+                    selectionHaptic()
+                    withAnimation(.spring(response: 0.25, dampingFraction: 0.8)) {
+                        onSelectArtStyle(style)
+                    }
+                } label: {
+                    HStack(spacing: 4) {
+                        Circle()
+                            .fill(dotColor)
+                            .frame(width: 6, height: 6)
+                            .overlay(Circle().stroke(.white.opacity(isSelected ? 0.82 : 0.4), lineWidth: 0.5))
+                        Text(style.menuLabel)
+                            .font(.system(size: 11, weight: isSelected ? .heavy : .semibold, design: .rounded))
+                            .lineLimit(1)
+                            .fixedSize(horizontal: true, vertical: false)
+                            .foregroundStyle(isSelected ? .white : .white.opacity(0.84))
+                    }
+                    .padding(.horizontal, 9)
+                    .padding(.vertical, 5)
+                    .background(
+                        Capsule()
+                            .fill(isSelected ? dotColor.opacity(0.28) : Color.clear)
+                    )
+                    .overlay(
+                        Capsule()
+                            .stroke(isSelected ? dotColor.opacity(0.92) : .clear, lineWidth: 1.0)
+                    )
+                }
+                .buttonStyle(MenuSpringButtonStyle())
+            }
+        }
+        .padding(3)
+        .background(capsuleSurface)
+        .overlay(capsuleBorder(highlighted: false))
     }
 
     private var cityPicker: some View {

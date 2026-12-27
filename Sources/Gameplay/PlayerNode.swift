@@ -70,6 +70,7 @@ public final class PlayerNode: SKNode {
     // MARK: - Nodes & State
 
     public let sprite: SKSpriteNode
+    private let styleContactShadow = SKShapeNode(ellipseOf: CGSize(width: 18, height: 4.5))
     private let waterCrop = SKCropNode()
     private let waterMask = SKSpriteNode(color: .white, size: CGSize(width: 120, height: 240))
     private let flightOverlay: SKSpriteNode
@@ -144,7 +145,13 @@ public final class PlayerNode: SKNode {
 
     public override init() {
         let assets = AssetManifest.shared
-        let allStages = (0...4).map { assets.playerFrames(stage: $0) }
+        let style = ArtStyle.current
+        let cityKey = assets.activeCity.rawValue
+        let allStages = (0...4).map { stage in
+            let base = assets.playerFrames(stage: stage)
+            base.forEach { $0.filteringMode = .nearest }
+            return UnifiedRunnerStyleArt.frames(for: base, style: style, stageKey: "\(cityKey):s\(stage)")
+        }
         self.stageFrames = allStages
         let initialTexture = allStages.first?.first
         self.sprite = SKSpriteNode(
@@ -265,9 +272,16 @@ public final class PlayerNode: SKNode {
 
         addChild(abilityAuraNode)
 
-        sprite.texture?.filteringMode = .nearest
+        sprite.texture?.filteringMode = ArtStyle.current == .classic ? .nearest : .linear
         sprite.position = Self.standingSpriteOffset
         sprite.zPosition = 0
+        // Grounded contact shadow sits right at the planted-foot baseline (hitbox bottom y = -9).
+        styleContactShadow.name = "player.styleContactShadow"
+        styleContactShadow.strokeColor = .clear
+        styleContactShadow.position = CGPoint(x: 1.5, y: -9.0)
+        styleContactShadow.zPosition = -0.8
+        addChild(styleContactShadow)
+        updateStyleContactShadowAppearance()
         // The crop stays open in normal play. A canal death closes it at the water line
         // so the body disappears under the surface instead of drawing on top of it.
         waterMask.color = .white
@@ -321,13 +335,15 @@ public final class PlayerNode: SKNode {
 
     // MARK: - Reset
 
-    /// Reloads all player outfit-stage and flight overlay textures for the active city pack.
+    /// Reloads all player outfit-stage and flight overlay textures for the active city pack and art style.
     public func reloadCityTextures() {
         let assets = AssetManifest.shared
+        let style = ArtStyle.current
+        let cityKey = assets.activeCity.rawValue
         stageFrames = (0...4).map { stage in
-            let list = assets.playerFrames(stage: stage)
-            list.forEach { $0.filteringMode = .nearest }
-            return list
+            let base = assets.playerFrames(stage: stage)
+            base.forEach { $0.filteringMode = .nearest }
+            return UnifiedRunnerStyleArt.frames(for: base, style: style, stageKey: "\(cityKey):s\(stage)")
         }
         coatWingTexture = assets.texture(named: "flight-coat-wing")
         coatWingTexture.filteringMode = .nearest
@@ -339,6 +355,7 @@ public final class PlayerNode: SKNode {
         slicedFlames.forEach { $0.filteringMode = .nearest }
         flameFrames = slicedFlames
 
+        updateStyleContactShadowAppearance()
         applyFrame(index: currentFrameIndex, force: true)
         switch outfitStage {
         case 3:
@@ -351,6 +368,27 @@ public final class PlayerNode: SKNode {
         if !flameFrames.isEmpty {
             let safeFlameIdx = flightFlameIndex % flameFrames.count
             flightFlame.texture = flameFrames[safeFlameIdx]
+        }
+    }
+
+    /// Re-applies the active `ArtStyle` die-cut treatment and contact shadow without touching pose timing.
+    public func reloadArtStyle() {
+        reloadCityTextures()
+    }
+
+    private func updateStyleContactShadowAppearance() {
+        switch ArtStyle.current {
+        case .classic:
+            styleContactShadow.isHidden = true
+        case .diorama:
+            styleContactShadow.isHidden = false
+            styleContactShadow.fillColor = UIColor(red: 0.34, green: 0.21, blue: 0.12, alpha: 0.42)
+        case .lightbox:
+            styleContactShadow.isHidden = false
+            styleContactShadow.fillColor = UIColor(red: 0.04, green: 0.08, blue: 0.16, alpha: 0.48)
+        case .cardboard:
+            styleContactShadow.isHidden = false
+            styleContactShadow.fillColor = UIColor(red: 0.22, green: 0.15, blue: 0.09, alpha: 0.42)
         }
     }
 
@@ -746,6 +784,15 @@ public final class PlayerNode: SKNode {
         let safeDt = max(0, dt)
         position = controller.position
         updateWaterClip(controller)
+        // Dynamic contact shadow tracks ground contact accurately: crisp on roof, softer when airborne.
+        if !styleContactShadow.isHidden {
+            let grounded = controller.isOnFloor && !controller.isDead && !controller.isFlying
+            let targetAlpha: CGFloat = grounded ? 1.0 : (controller.isFlying ? 0.0 : 0.28)
+            let targetScale: CGFloat = grounded ? (controller.isSliding ? 1.18 : 1.0) : 0.58
+            styleContactShadow.alpha += (targetAlpha - styleContactShadow.alpha) * min(1, CGFloat(safeDt) * 18)
+            styleContactShadow.xScale += (targetScale - styleContactShadow.xScale) * min(1, CGFloat(safeDt) * 18)
+            styleContactShadow.yScale = grounded ? 1.0 : 0.72
+        }
         // Ability size. The sprite grows from the feet so a giant runner still stands on the roof.
         let abilityScale = controller.isDead ? 1 : controller.abilityVisualScale
         if abs(xScale - abilityScale) > 0.001 {
@@ -1680,6 +1727,7 @@ public final class PlayerNode: SKNode {
         if force || safeIndex != currentFrameIndex || sprite.texture == nil {
             currentFrameIndex = safeIndex
             let texture = frames[safeIndex]
+            texture.filteringMode = ArtStyle.current == .classic ? .nearest : .linear
             texture.filteringMode = .nearest
             sprite.texture = texture
         }

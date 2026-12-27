@@ -627,6 +627,18 @@ public final class GameScene: SKScene {
         }
     }
 
+    public func applyArtStyle(_ style: ArtStyle) {
+        if hud.selectedArtStyle != style {
+            hud.selectedArtStyle = style
+        }
+        ArtStyle.current = style
+        parallax?.applyArtStyle(style)
+        playerNode.reloadArtStyle()
+        if hud.phase == .menu {
+            resetMenuBackdrop()
+        }
+    }
+
     public func applyTheme(_ theme: GameTheme) {
         if hud.selectedTheme != theme {
             hud.selectedTheme = theme

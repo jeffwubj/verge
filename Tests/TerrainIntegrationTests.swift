@@ -205,4 +205,17 @@ final class TerrainIntegrationTests: XCTestCase {
             }
         }
     }
+
+    func testNewYorkSpawnsSubwayAndSwimPromptlyAfterUnlock() {
+        var subwaySeen = 0
+        var swimSeen = 0
+        for seed in UInt64(1)...4 {
+            let builder = build(city: .newYork, seed: seed, mode: .endless, untilX: 38_000)
+            let kinds = Set(builder.chunks.compactMap(\.citySetPiece))
+            if kinds.contains(.nySubwayTheatre) { subwaySeen += 1 }
+            if kinds.contains(.grandDownhillToSwim) { swimSeen += 1 }
+        }
+        XCTAssertGreaterThanOrEqual(subwaySeen, 3, "New York should reliably spawn subway shortly after unlock by 3800m")
+        XCTAssertGreaterThanOrEqual(swimSeen, 3, "New York should reliably spawn swim shortly after unlock by 3800m")
+    }
 }

@@ -241,10 +241,9 @@ enum TowerCollapseRules {
         var depth = max(-state.offsetY, sink(state, at: state.elapsed))
         let rampDone = state.elapsed >= state.contactDelay + state.rampDuration
         if state.runnerLeft {
-            // Once the runner is gone the tower drops at its leave speed, whatever stage it was in.
-            let gone = max(0, state.elapsed - state.contactDelay)
-            let dropped = state.crossingSink * holdSettle + state.leaveSpeed * CGFloat(gone)
-            depth = max(depth, min(state.finalDepth, dropped))
+            // Once the runner clears the far edge, fall smoothly from the current depth by dt — never teleport!
+            let nextDepth = -state.offsetY + state.leaveSpeed * CGFloat(dt)
+            depth = max(depth, min(state.finalDepth, nextDepth))
         } else if rampDone, depth >= state.crossingSink - 0.01 {
             if runnerOnRoof {
                 // Early and middle roofs stop at the crossing sink while someone stands on them.

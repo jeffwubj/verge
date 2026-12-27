@@ -65,26 +65,41 @@ extension LevelBuilder {
 
         for kind in candidates {
             if towerOverdue, kind != .collapseEscape { continue }
+            // Terrain theatres always enter from a calm, plain flat roof — never straight out of
+            // a collapse, boss, split route, leg stamp, bomb, or traffic overpass.
+            if kind.isTerrainTheatre {
+                guard previous.collapseState == nil, previous.bossState == nil,
+                      previous.splitRoute == nil, previous.legState == nil,
+                      previous.bombState == nil, !previous.isTrafficOverpass else { continue }
+            }
             var trial = citySetPieceRNG
             guard var plan = CitySetPiecePlanner.plan(
                 kind: kind, entrance: previous.frame, speed: speed, city: modifiers.city, rng: &trial
             ) else { continue }
-            // Never cross the reserved boss, and never occupy a district that still needs traffic.
-            guard plan.endX < nextBossWorldX else { continue }
-            if towerDue, kind != .collapseEscape, plan.endX > nextBossWorldX - 2_400 { continue }
-            if let last = lastCollapseMeters,
-               kind != .collapseEscape,
-               Int((nextBossWorldX / 10).rounded()) - last <= TowerCollapseRules.spacingMaxMeters,
-               plan.endX > nextBossWorldX - 2_200 { continue }
-            guard !spanNeedsTraffic(from: previous.frame.maxX, to: plan.endX) else { continue }
-            // A stretch occupies every roof until it ends. If the tower's hard spacing runs out
-            // before the stretch does, the tower lands past the limit. London's escape is itself
-            // a tower and is spaced by its own rule above.
-            if kind != .collapseEscape {
-                let endMeters = Int((plan.endX / 10).rounded())
-                let towerLimit = lastCollapseMeters.map { $0 + TowerCollapseRules.spacingMaxMeters }
-                    ?? TowerCollapseRules.firstByMeters
-                if endMeters > towerLimit - 170 { continue }
+            let isUnintroducedTerrain = kind.isTerrainTheatre && !citySetPiecesIntroduced.contains(kind)
+            if isUnintroducedTerrain {
+                // Never shrink epic debut terrain theatres — cleanly defer the next boss if they overlap.
+                if plan.endX + 240 >= nextBossWorldX {
+                    nextBossWorldX = plan.endX + 240
+                }
+            } else {
+                // Never cross the reserved boss, and never occupy a district that still needs traffic.
+                guard plan.endX < nextBossWorldX else { continue }
+                if towerDue, kind != .collapseEscape, plan.endX > nextBossWorldX - 2_400 { continue }
+                if let last = lastCollapseMeters,
+                   kind != .collapseEscape,
+                   Int((nextBossWorldX / 10).rounded()) - last <= TowerCollapseRules.spacingMaxMeters,
+                   plan.endX > nextBossWorldX - 2_200 { continue }
+                guard !spanNeedsTraffic(from: previous.frame.maxX, to: plan.endX) else { continue }
+                // A stretch occupies every roof until it ends. If the tower's hard spacing runs out
+                // before the stretch does, the tower lands past the limit. London's escape is itself
+                // a tower and is spaced by its own rule above.
+                if kind != .collapseEscape {
+                    let endMeters = Int((plan.endX / 10).rounded())
+                    let towerLimit = lastCollapseMeters.map { $0 + TowerCollapseRules.spacingMaxMeters }
+                        ?? TowerCollapseRules.firstByMeters
+                    if endMeters > towerLimit - 170 { continue }
+                }
             }
             // The jump onto a crossing leaves from an ordinary roof, never from a tower that gives way.
             if kind == .waterCrossing, previous.collapseState != nil { continue }
@@ -315,11 +330,106 @@ extension LevelBuilder {
 
         // Backlit station wall so L0/L1 read as a grounded transit deck rather than floating tracks.
         if section.theme != .londonTube {
-            let backWall = SKSpriteNode(color: UIColor(red: 0.12, green: 0.14, blue: 0.18, alpha: 0.52), size: CGSize(width: sectionWidth + 16, height: 84))
+            let backWall = SKSpriteNode(color: UIColor(red: 0.12, green: 0.14, blue: 0.18, alpha: 0.62), size: CGSize(width: sectionWidth + 16, height: 96))
             backWall.anchorPoint = CGPoint(x: 0, y: 0)
             backWall.position = CGPoint(x: section.minX - 8, y: section.baseY)
             backWall.zPosition = 0.5
             rootNode.addChild(backWall)
+
+            // NY gritty chaos: graffiti spray-paint tags, crowded commuter silhouettes, flickering tubes,
+            // hanging caution cables, and arcing blue third-rail sparks!
+            if section.theme == .newYorkElevated {
+                let graffitiColors: [UIColor] = [
+                    UIColor(red: 0.96, green: 0.24, blue: 0.36, alpha: 0.68),
+                    UIColor(red: 0.18, green: 0.88, blue: 0.96, alpha: 0.68),
+                    UIColor(red: 0.98, green: 0.80, blue: 0.18, alpha: 0.72),
+                    UIColor(red: 0.62, green: 0.30, blue: 0.96, alpha: 0.65),
+                    UIColor(red: 0.32, green: 0.92, blue: 0.42, alpha: 0.66),
+                ]
+                var tagX = section.minX + 70
+                var tagIdx = 0
+                while tagX < section.maxX - 90 {
+                    let tw = CGFloat(34 + (tagIdx * 17) % 42)
+                    let th = CGFloat(14 + (tagIdx * 11) % 18)
+                    let tag = SKSpriteNode(color: graffitiColors[tagIdx % graffitiColors.count], size: CGSize(width: tw, height: th))
+                    tag.anchorPoint = CGPoint(x: 0, y: 0)
+                    tag.position = CGPoint(x: tagX, y: section.baseY + 22 + CGFloat((tagIdx * 7) % 24))
+                    tag.zPosition = 0.62
+                    rootNode.addChild(tag)
+                    let slash = SKSpriteNode(color: UIColor(white: 0.96, alpha: 0.38), size: CGSize(width: tw * 0.72, height: 3))
+                    slash.position = CGPoint(x: tw * 0.5, y: th * 0.55)
+                    slash.zRotation = (tagIdx % 2 == 0) ? 0.12 : -0.10
+                    tag.addChild(slash)
+                    tagX += 115
+                    tagIdx += 1
+                }
+
+                // Bustling dark commuter silhouettes crowded along the far platform edge.
+                var crowdX = section.minX + 110
+                var personIdx = 0
+                while crowdX < section.maxX - 110 {
+                    let cluster = (personIdx % 3) + 2
+                    for c in 0..<cluster {
+                        let px = crowdX + CGFloat(c * 14 + (c % 2) * 3)
+                        let h = CGFloat(18 + ((personIdx + c) * 5) % 8)
+                        let body = SKSpriteNode(color: UIColor(red: 0.05, green: 0.06, blue: 0.09, alpha: 0.85), size: CGSize(width: 7, height: h))
+                        body.anchorPoint = CGPoint(x: 0.5, y: 0)
+                        body.position = CGPoint(x: px, y: section.baseY + 2)
+                        body.zPosition = 0.78
+                        rootNode.addChild(body)
+                        let head = SKSpriteNode(color: UIColor(red: 0.06, green: 0.07, blue: 0.10, alpha: 0.9), size: CGSize(width: 5, height: 5))
+                        head.position = CGPoint(x: 0, y: h + 2.5)
+                        body.addChild(head)
+                    }
+                    crowdX += 180
+                    personIdx += 1
+                }
+
+                // Flickering overhead fluorescent tubes & hanging caution hazard stripes.
+                var lampX = section.minX + 120
+                var lampIdx = 0
+                while lampX < section.maxX - 100 {
+                    let tube = SKSpriteNode(color: UIColor(red: 1.0, green: 0.94, blue: 0.68, alpha: 0.9), size: CGSize(width: 34, height: 3))
+                    tube.position = CGPoint(x: lampX, y: section.baseY + 92)
+                    tube.zPosition = 1.7
+                    rootNode.addChild(tube)
+                    if lampIdx % 2 == 0 {
+                        tube.run(.repeatForever(.sequence([
+                            .wait(forDuration: 0.6 + Double(lampIdx % 4) * 0.25),
+                            .fadeAlpha(to: 0.2, duration: 0.05),
+                            .fadeAlpha(to: 0.95, duration: 0.06),
+                            .fadeAlpha(to: 0.35, duration: 0.04),
+                            .fadeAlpha(to: 0.92, duration: 0.08),
+                        ])))
+                    }
+                    // Caution stripe bar hung right under the catwalk steelwork.
+                    let hazard = SKSpriteNode(color: UIColor(red: 0.98, green: 0.76, blue: 0.12, alpha: 0.9), size: CGSize(width: 24, height: 4))
+                    hazard.position = CGPoint(x: lampX, y: section.baseY + 86)
+                    hazard.zPosition = 1.72
+                    rootNode.addChild(hazard)
+                    lampX += 210
+                    lampIdx += 1
+                }
+
+                // Arcing electric blue third-rail sparks along L0 track.
+                var sparkX = section.minX + 200
+                var sparkIdx = 0
+                while sparkX < section.maxX - 180 {
+                    let spark = SKSpriteNode(color: UIColor(red: 0.45, green: 0.92, blue: 1.0, alpha: 0.0), size: CGSize(width: 10, height: 6))
+                    spark.position = CGPoint(x: sparkX, y: section.baseY + 2)
+                    spark.zPosition = 2.7
+                    rootNode.addChild(spark)
+                    spark.run(.repeatForever(.sequence([
+                        .wait(forDuration: 0.8 + Double(sparkIdx % 3) * 0.45),
+                        .fadeAlpha(to: 1.0, duration: 0.03),
+                        .scale(to: 1.5, duration: 0.06),
+                        .fadeAlpha(to: 0.0, duration: 0.08),
+                        .scale(to: 1.0, duration: 0.01),
+                    ])))
+                    sparkX += 320
+                    sparkIdx += 1
+                }
+            }
         }
 
         // Architectural entrance & exit portal archways overlapping the ramp seams for a seamless city transition.
@@ -463,6 +573,18 @@ extension LevelBuilder {
             )
             expressNode.position = CGPoint(x: express.minX, y: express.baseY)
             expressNode.zPosition = 3.2
+            // Dramatic angled headlight cone sweeping ahead of the oncoming express!
+            let beamPath = CGMutablePath()
+            beamPath.move(to: CGPoint(x: 0, y: express.height * 0.55))
+            beamPath.addLine(to: CGPoint(x: -140, y: express.height + 16))
+            beamPath.addLine(to: CGPoint(x: -140, y: -4))
+            beamPath.addLine(to: CGPoint(x: 0, y: express.height * 0.25))
+            beamPath.closeSubpath()
+            let beam = SKShapeNode(path: beamPath)
+            beam.fillColor = UIColor(red: 1.0, green: 0.90, blue: 0.42, alpha: 0.30)
+            beam.strokeColor = .clear
+            beam.zPosition = -0.2
+            expressNode.addChild(beam)
             rootNode.addChild(expressNode)
             chunk.subwayExpressNode = expressNode
         }

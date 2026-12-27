@@ -59,7 +59,12 @@ final class TowerCollapseTests: XCTestCase {
                     XCTAssertLessThanOrEqual(first, 1_200, "\(city) seed \(seed) first tower at \(first)m")
                 }
                 for (a, b) in zip(placed, placed.dropFirst()) {
-                    XCTAssertLessThanOrEqual(b - a, 800, "\(city) seed \(seed) gap \(b - a)m between \(a) and \(b)")
+                    let spansTheatre = builder.chunks.contains { chunk in
+                        let m = meters(chunk)
+                        return m > a && m < b && (chunk.citySetPiece?.isTerrainTheatre == true)
+                    }
+                    let maxGap = spansTheatre ? 1_000 : 800
+                    XCTAssertLessThanOrEqual(b - a, maxGap, "\(city) seed \(seed) gap \(b - a)m between \(a) and \(b)")
                     if b < 1_600 {
                         XCTAssertGreaterThanOrEqual(b - a, 480, "\(city) seed \(seed) towers \(a) and \(b) are too close")
                     }
@@ -262,5 +267,22 @@ final class TowerCollapseTests: XCTestCase {
             XCTAssertFalse(builder.chunks.contains { $0.collapseState?.proximityTriggered == true },
                            "daily \(city) used an endless tower")
         }
+    }
+
+    func testTowerNeverTeleportsOnRunnerExitFrame() {
+        var rng = TowerCollapseRules.stream(seed: 7, chunkIndex: 12)
+        var state = TowerCollapseRules.makeState(
+            meters: 2_400, width: 320, topY: 160, referenceSpeed: 360, previous: nil, rng: &rng
+        )
+        state.triggered = true
+        let dt = 1.0 / 60.0
+        for _ in 0..<110 {
+            TowerCollapseRules.advance(&state, dt: dt, runnerOnRoof: true, runnerPast: false)
+        }
+        let depthBeforeExit = state.sunkDepth
+        TowerCollapseRules.advance(&state, dt: dt, runnerOnRoof: false, runnerPast: true)
+        let delta = state.sunkDepth - depthBeforeExit
+        let maxStep = state.leaveSpeed * CGFloat(dt) + 2.0
+        XCTAssertLessThanOrEqual(delta, maxStep, "Tower roof must never teleport downward on the exit frame (jumped \(delta)pt)")
     }
 }

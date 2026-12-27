@@ -155,9 +155,9 @@ enum CitySetPiecePlanner {
     static let earliestMeters = 700
     /// Subway theatres & grand slope rollercoasters unlock AFTER the boss (1600m), city character (1800m),
     /// and chasing boss (2100m) have all been introduced.
-    static let subwayAndSlopeUnlockMeters = 2_300
-    /// Swimmable water theatres unlock last for a true long-run climax arc.
-    static let swimUnlockMeters = 2_600
+    static let subwayAndSlopeUnlockMeters = 2_200
+    /// Swimmable water theatres unlock right after subway/slopes so players see both before the 3000m boss.
+    static let swimUnlockMeters = 2_450
     /// Long-run variety: rare guest terrain wildcards & lap escalation kick in here.
     static let wildcardStartMeters = 3_400
     static let wildcardChance = 0.16
@@ -236,7 +236,7 @@ enum CitySetPiecePlanner {
     /// The city's common pieces, in the order they are introduced.
     static func catalog(for city: GameCity) -> [CitySetPieceKind] {
         switch city {
-        case .newYork: return [.grandDownhillToSwim, .nySubwayTheatre, .rollerCoasterHills, .wideRoofs]
+        case .newYork: return [.nySubwayTheatre, .grandDownhillToSwim, .rollerCoasterHills, .wideRoofs]
         case .losAngeles: return [.laInfinityPools, .rollerCoasterHills, .carRoofs, .brokenBridge]
         case .sanFrancisco: return [.rollerCoasterHills, .longDownhill, .stairDescent, .brokenBridge]
         case .tokyo: return [.tokyoExpressSubway, .grandUphillClimb, .longCorridor, .shortRoofs]
@@ -282,6 +282,8 @@ enum CitySetPiecePlanner {
         let common = catalog(for: city)
         let eligible = common.filter { meters >= unlockMeters(for: $0) }
         guard !eligible.isEmpty else { return nil }
+        // Prioritize newly unlocked, unintroduced terrain theatres right after their unlock meters
+        // so players reliably experience subway & swim before the 3000m boss.
         if let unintroduced = eligible.first(where: { !introduced.contains($0) }) {
             return unintroduced
         }
@@ -433,10 +435,10 @@ enum CitySetPiecePlanner {
         case .rollerCoasterHills: steps = rollerCoasterHills(entrance: entrance, speed: vx, rng: &rng)
         case .waveSlopes: steps = waveSlopes(entrance: entrance, speed: vx, rng: &rng)
         case .grandUphillClimb: steps = grandUphillClimb(entrance: entrance, speed: vx, rng: &rng)
-        case .nySubwayTheatre: steps = subwayTheatre(entrance: entrance, speed: vx, theme: .newYorkElevated, lengthRange: 2_160...2_640, finishUphill: false, rng: &rng)
-        case .londonTube: steps = subwayTheatre(entrance: entrance, speed: vx, theme: .londonTube, lengthRange: 2_100...2_560, finishUphill: false, rng: &rng)
+        case .nySubwayTheatre: steps = subwayTheatre(entrance: entrance, speed: vx, theme: .newYorkElevated, lengthRange: 2_200...2_680, finishUphill: false, rng: &rng)
+        case .londonTube: steps = subwayTheatre(entrance: entrance, speed: vx, theme: .londonTube, lengthRange: 2_100...2_580, finishUphill: false, rng: &rng)
         case .tokyoExpressSubway: steps = subwayTheatre(entrance: entrance, speed: vx, theme: .tokyoExpress, lengthRange: 2_160...2_640, finishUphill: true, rng: &rng)
-        case .bangkokBTSSubway: steps = subwayTheatre(entrance: entrance, speed: vx, theme: .bangkokBTS, lengthRange: 2_100...2_520, finishUphill: false, rng: &rng)
+        case .bangkokBTSSubway: steps = subwayTheatre(entrance: entrance, speed: vx, theme: .bangkokBTS, lengthRange: 2_100...2_560, finishUphill: false, rng: &rng)
         case .bangkokCanalSwim: steps = bangkokCanalSwim(entrance: entrance, speed: vx, rng: &rng)
         case .laInfinityPools: steps = laInfinityPools(entrance: entrance, speed: vx, rng: &rng)
         }
@@ -780,11 +782,11 @@ enum CitySetPiecePlanner {
         let drop = floor(rng.cgFloat(in: 120...165))
         let valleyY = max(-36, entryTop - drop)
         // Longer downhill lead-in and significantly longer swim stretch so the water feels rich and unhurried.
-        let downW = floor(rng.cgFloat(in: 860...1_040))
-        let swimW = floor(rng.cgFloat(in: 960...1_260))
+        let downW = floor(rng.cgFloat(in: 800...960))
+        let swimW = floor(rng.cgFloat(in: 960...1_240))
         let climb = floor(rng.cgFloat(in: 110...150))
         let exitTop = clampedRoofY(valleyY + climb)
-        let upW = floor(rng.cgFloat(in: 460...580))
+        let upW = floor(rng.cgFloat(in: 460...560))
         let exitW = floor(rng.cgFloat(in: 240...300))
 
         let entryGap = max(40, min(80, floor(safeReach(speed: speed, rise: entryTop - entrance.maxY) * 0.42)))

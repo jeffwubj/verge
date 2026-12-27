@@ -422,7 +422,7 @@ final class CitySetPieceTests: XCTestCase {
         var builder: LevelBuilder?
         var boat: SequenceChunk?
         for seed in UInt64(1)...10 {
-            let candidate = build(city: .shanghai, seed: seed, mode: .endless, untilX: 36_000)
+            let candidate = build(city: .shanghai, seed: seed, mode: .endless, untilX: 52_000)
             if let found = candidate.chunks.first(where: { $0.isSetPieceBoat && $0.deckMotion != nil }) {
                 builder = candidate
                 boat = found

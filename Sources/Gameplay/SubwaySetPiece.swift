@@ -284,8 +284,8 @@ public struct SubwaySection: Equatable, Sendable {
             )
         }
 
-        // Oncoming express train hazard (long theatres recycle for a thrilling 2nd wave).
-        let expressSpeed = max(280, abs(referenceSpeed) * 0.92)
+        // Oncoming express train hazard (long theatres recycle for a thrilling 2nd faster wave).
+        let expressSpeed = max(300, abs(referenceSpeed) * (theme == .newYorkElevated ? 0.98 : 0.92))
         let expressWidth: CGFloat = 240
         let oncomingExpress = SubwayCar(
             id: 900,

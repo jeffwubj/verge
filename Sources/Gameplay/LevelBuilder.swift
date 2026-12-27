@@ -245,7 +245,7 @@ public final class LevelBuilder {
 
     // Minimum Y coordinate buildings extend downward to so tall displays never see cutoffs.
     private static let buildingFloorBottomY: CGFloat = -280
-    private static let recycleBehindMargin: CGFloat = 240
+    private static let recycleBehindMargin: CGFloat = 480
     private static let spawnAheadMargin: CGFloat = 460
     /// Half-width of the REJECT stamp face that crushes anyone beneath it (sprite is 128 wide).
     private static let stampCrushHalfWidth: CGFloat = 56
@@ -2037,9 +2037,10 @@ public final class LevelBuilder {
                 attachSubwayVisuals(section: section, to: chunk, rootNode: rootNode, seed: currentSeed &+ UInt64(curIndex))
 
                 // L0 track barriers give real tension on the floor while L1 car roofs & L2 catwalks offer high lines.
-                // Past 3400m (intensityTier >= 1), barriers tighten slightly so repeated subways feel faster.
+                // NY elevated feels extra chaotic & dangerous; past 3400m barriers tighten further.
                 let subwayMeters = max(0, Int((section.minX / 10).rounded()))
-                let barrierStride: CGFloat = CitySetPiecePlanner.intensityTier(forMeters: subwayMeters) >= 1 ? 350 : 420
+                let baseStride: CGFloat = section.theme == .newYorkElevated ? 340 : 420
+                let barrierStride: CGFloat = CitySetPiecePlanner.intensityTier(forMeters: subwayMeters) >= 1 ? min(320, baseStride - 40) : baseStride
                 var barrierX = section.minX + 260
                 while barrierX < section.maxX - 240 {
                     let clearOfGrates = section.steamGrates.allSatisfy { barrierX > $0.maxX + 68 || barrierX + 28 < $0.minX - 68 }
@@ -2052,18 +2053,22 @@ public final class LevelBuilder {
                         barrierX += 110
                     }
                 }
-                // Mid-track overhead slide beam on long subways for jump-vs-slide variety.
+                // Overhead slide beams inside long subways for jump-vs-slide tension.
                 if section.maxX - section.minX >= 1_900 {
-                    let beamX = section.minX + (section.maxX - section.minX) * 0.52
-                    let beam = ObstacleNodeBuilder.makeOverheadObstacle(
-                        originX: beamX,
-                        roofY: section.baseY,
-                        width: 56,
-                        ceilingY: section.baseY + 120,
-                        theme: theme
-                    )
-                    rootNode.addChild(beam.node)
-                    chunk.obstacles.append(beam)
+                    let span = section.maxX - section.minX
+                    let fractions: [CGFloat] = section.theme == .newYorkElevated ? [0.36, 0.68] : [0.52]
+                    for frac in fractions {
+                        let beamX = section.minX + span * frac
+                        let beam = ObstacleNodeBuilder.makeOverheadObstacle(
+                            originX: beamX,
+                            roofY: section.baseY,
+                            width: 56,
+                            ceilingY: section.baseY + 120,
+                            theme: theme
+                        )
+                        rootNode.addChild(beam.node)
+                        chunk.obstacles.append(beam)
+                    }
                 }
                 // High-reward dollar lines along upper L2 steel catwalks.
                 let subwayDollarFrames = AssetManifest.shared.sliceHorizontalSheet(named: "dollar-pickup", frameWidth: 16, frameHeight: 16)
@@ -2113,7 +2118,12 @@ public final class LevelBuilder {
                 citySetPiecePlan = nil
                 citySetPieceStepIndex = 0
                 let meters = max(0, Int((chunkFrame.maxX / 10).rounded()))
-                citySetPieceCooldown = CitySetPiecePlanner.roofsBetween(meters: meters, rng: &citySetPieceRNG)
+                let hasPendingTerrain = CitySetPiecePlanner.catalog(for: modifiers.city).contains {
+                    $0.isTerrainTheatre && meters >= CitySetPiecePlanner.unlockMeters(for: $0) && !citySetPiecesIntroduced.contains($0)
+                }
+                citySetPieceCooldown = hasPendingTerrain
+                    ? CitySetPiecePlanner.ordinaryRoofsBetweenIntro
+                    : CitySetPiecePlanner.roofsBetween(meters: meters, rng: &citySetPieceRNG)
             }
             if !plan.kind.isTerrainTheatre {
                 CitySetPieceVisuals.addArt(
@@ -2123,6 +2133,13 @@ public final class LevelBuilder {
             }
         } else if generationMode == .endless, citySetPieceCooldown > 0 {
             citySetPieceCooldown -= 1
+            let meters = max(0, Int((chunkFrame.maxX / 10).rounded()))
+            let hasPendingTerrain = CitySetPiecePlanner.catalog(for: modifiers.city).contains {
+                $0.isTerrainTheatre && meters >= CitySetPiecePlanner.unlockMeters(for: $0) && !citySetPiecesIntroduced.contains($0)
+            }
+            if hasPendingTerrain && citySetPieceCooldown > CitySetPiecePlanner.ordinaryRoofsBetweenIntro {
+                citySetPieceCooldown = CitySetPiecePlanner.ordinaryRoofsBetweenIntro
+            }
         }
 
         if let kind = splitKind, !isTrafficChunk {

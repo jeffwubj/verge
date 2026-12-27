@@ -279,16 +279,78 @@ extension LevelBuilder {
         case .tokyoExpress:    deckColor = UIColor(red: 0.30, green: 0.32, blue: 0.36, alpha: 1)
         case .bangkokBTS:      deckColor = UIColor(red: 0.28, green: 0.30, blue: 0.30, alpha: 1)
         }
-        let foundation = SKSpriteNode(color: deckColor, size: CGSize(width: sectionWidth + 10, height: 340))
+        let foundation = SKSpriteNode(color: deckColor, size: CGSize(width: sectionWidth + 24, height: 340))
         foundation.anchorPoint = CGPoint(x: 0, y: 1)
-        foundation.position = CGPoint(x: section.minX, y: section.baseY)
+        foundation.position = CGPoint(x: section.minX - 12, y: section.baseY)
         foundation.zPosition = 1
         rootNode.addChild(foundation)
 
+        // Concrete girder flange & riveted support piers tying the station into the city skyline.
+        let girder = SKSpriteNode(color: UIColor(red: 0.14, green: 0.15, blue: 0.18, alpha: 1), size: CGSize(width: sectionWidth + 24, height: 12))
+        girder.anchorPoint = CGPoint(x: 0, y: 1)
+        girder.position = CGPoint(x: section.minX - 12, y: section.baseY - 8)
+        girder.zPosition = 1.5
+        rootNode.addChild(girder)
+
+        var pierX = section.minX + 64
+        while pierX < section.maxX - 32 {
+            let pier = SKSpriteNode(color: UIColor(red: 0.12, green: 0.13, blue: 0.16, alpha: 0.95), size: CGSize(width: 18, height: 320))
+            pier.anchorPoint = CGPoint(x: 0.5, y: 1)
+            pier.position = CGPoint(x: pierX, y: section.baseY - 18)
+            pier.zPosition = 1.2
+            rootNode.addChild(pier)
+            pierX += 160
+        }
+
+        // Backlit station wall so L0/L1 read as a grounded transit deck rather than floating tracks.
+        if section.theme != .londonTube {
+            let backWall = SKSpriteNode(color: UIColor(red: 0.12, green: 0.14, blue: 0.18, alpha: 0.52), size: CGSize(width: sectionWidth + 16, height: 84))
+            backWall.anchorPoint = CGPoint(x: 0, y: 0)
+            backWall.position = CGPoint(x: section.minX - 8, y: section.baseY)
+            backWall.zPosition = 0.5
+            rootNode.addChild(backWall)
+        }
+
+        // Architectural entrance & exit portal archways overlapping the ramp seams for a seamless city transition.
+        let accentBarColor: UIColor
+        switch section.theme {
+        case .newYorkElevated: accentBarColor = UIColor(red: 0.14, green: 0.54, blue: 0.30, alpha: 1) // classic MTA green
+        case .londonTube:      accentBarColor = UIColor(red: 0.82, green: 0.18, blue: 0.18, alpha: 1) // Underground red
+        case .tokyoExpress:    accentBarColor = UIColor(red: 0.16, green: 0.62, blue: 0.90, alpha: 1)
+        case .bangkokBTS:      accentBarColor = UIColor(red: 0.20, green: 0.72, blue: 0.42, alpha: 1)
+        }
+        for portalX in [section.minX, section.maxX] {
+            // Open steel gantry archway so the transition reads clearly without obscuring trains.
+            for side: CGFloat in [-20, 20] {
+                let leg = SKSpriteNode(color: UIColor(red: 0.15, green: 0.17, blue: 0.20, alpha: 1), size: CGSize(width: 8, height: 156))
+                leg.anchorPoint = CGPoint(x: 0.5, y: 0)
+                leg.position = CGPoint(x: portalX + side, y: section.baseY)
+                leg.zPosition = 2.1
+                rootNode.addChild(leg)
+            }
+            let beamCap = SKSpriteNode(color: UIColor(red: 0.10, green: 0.12, blue: 0.15, alpha: 1), size: CGSize(width: 58, height: 22))
+            beamCap.anchorPoint = CGPoint(x: 0.5, y: 0)
+            beamCap.position = CGPoint(x: portalX, y: section.baseY + 148)
+            beamCap.zPosition = 3.8
+            rootNode.addChild(beamCap)
+
+            let stripe = SKSpriteNode(color: accentBarColor, size: CGSize(width: 54, height: 6))
+            stripe.anchorPoint = CGPoint(x: 0.5, y: 0)
+            stripe.position = CGPoint(x: portalX, y: section.baseY + 152)
+            stripe.zPosition = 3.9
+            rootNode.addChild(stripe)
+
+            let apron = SKSpriteNode(color: UIColor(white: 0.46, alpha: 1), size: CGSize(width: 56, height: 10))
+            apron.anchorPoint = CGPoint(x: 0.5, y: 1)
+            apron.position = CGPoint(x: portalX, y: section.baseY + 2)
+            apron.zPosition = 2.9
+            rootNode.addChild(apron)
+        }
+
         // Crisp steel rail cap line at L0.
-        let railLine = SKSpriteNode(color: UIColor(white: 0.72, alpha: 0.9), size: CGSize(width: sectionWidth + 10, height: 3))
+        let railLine = SKSpriteNode(color: UIColor(white: 0.72, alpha: 0.9), size: CGSize(width: sectionWidth + 24, height: 3))
         railLine.anchorPoint = CGPoint(x: 0, y: 1)
-        railLine.position = CGPoint(x: section.minX, y: section.baseY)
+        railLine.position = CGPoint(x: section.minX - 12, y: section.baseY)
         railLine.zPosition = 1.6
         rootNode.addChild(railLine)
 

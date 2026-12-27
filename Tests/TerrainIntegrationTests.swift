@@ -97,4 +97,36 @@ final class TerrainIntegrationTests: XCTestCase {
         XCTAssertFalse(controller.isOnFloor)
         XCTAssertGreaterThanOrEqual(controller.velocity.y, 520)
     }
+
+    func testNewYorkGrandDownhillPlungesDirectlyIntoSwimWaterWithZeroInput() {
+        let builder = build(city: .newYork, seed: 2, mode: .endless, untilX: 16_000)
+        guard let slopeChunk = builder.chunks.first(where: { $0.citySetPiece == .grandDownhillToSwim && $0.slopeSurface != nil }),
+              let slope = slopeChunk.slopeSurface,
+              let swimChunk = builder.chunks.first(where: { $0.citySetPiece == .grandDownhillToSwim && $0.swimWater != nil }),
+              let swim = swimChunk.swimWater else {
+            XCTFail("Expected New York grandDownhillToSwim with slope and swim water")
+            return
+        }
+        let controller = PlayerController()
+        controller.reset(at: CGPoint(x: slope.minX + 12, y: slope.surfaceY(atX: slope.minX + 12) + 12))
+        var enteredWater = false
+        controller.onTerrainEvent = { event in
+            if case .enteredWater = event { enteredWater = true }
+        }
+        let noInput = PlayerInput()
+        for _ in 0..<260 {
+            controller.setSlopeSurfaces(builder.slopeSurfaces(nearX: controller.position.x))
+            controller.setSwimWaters(builder.swimWaters(nearX: controller.position.x))
+            _ = controller.advance(
+                dt: 1.0 / 60.0,
+                input: noInput,
+                solidRects: builder.solidRects(nearX: controller.position.x),
+                isNearTakeoffEdge: false
+            )
+            if controller.isSwimming { break }
+            if controller.position.x > swim.maxX { break }
+        }
+        XCTAssertTrue(enteredWater, "Runner coasting down grandDownhillToSwim must plunge straight into swim water without selecting a route")
+        XCTAssertTrue(controller.isSwimming)
+    }
 }

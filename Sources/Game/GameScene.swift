@@ -3096,11 +3096,13 @@ public final class GameScene: SKScene {
         case .apexLaunch:
             TerrainSynth.shared.play(.apexLaunch)
             lightHaptic.impactOccurred()
-        case .enteredWater:
+        case .enteredWater(let impactSpeed):
             TerrainSynth.shared.play(.waterPlunge)
             let surfaceY = controller.activeSwimWater?.surfaceY ?? controller.position.y
-            splashIntoWater(at: CGPoint(x: controller.position.x, y: surfaceY))
-            lightHaptic.impactOccurred()
+            let intensity = min(1.8, max(0.8, impactSpeed / 220))
+            splashIntoWater(at: CGPoint(x: controller.position.x, y: surfaceY), intensity: intensity)
+            quakeIntensity = max(quakeIntensity, min(0.055, 0.025 * intensity))
+            mediumHaptic.impactOccurred()
         case .exitedWater:
             TerrainSynth.shared.play(.waterExit)
         case .dolphinLeaped:
@@ -3148,29 +3150,38 @@ public final class GameScene: SKScene {
         }
     }
 
-    /// Splash at the canal surface: a ring and a few drops. Not the dust of a roof fall.
-    private func splashIntoWater(at surface: CGPoint) {
-        let ring = SKShapeNode(circleOfRadius: 6)
-        ring.strokeColor = UIColor(white: 0.92, alpha: 0.9)
-        ring.lineWidth = 1.5
-        ring.fillColor = .clear
+    /// Splash at the canal or swim surface: expanding crown rings, droplets, and rising bubbles.
+    private func splashIntoWater(at surface: CGPoint, intensity: CGFloat = 1.0) {
+        let clamped = max(0.8, min(1.8, intensity))
+        let ring = SKShapeNode(circleOfRadius: 6 * clamped)
+        ring.strokeColor = UIColor(red: 0.85, green: 0.98, blue: 1.0, alpha: 0.95)
+        ring.lineWidth = 1.8
+        ring.fillColor = UIColor(red: 0.45, green: 0.92, blue: 1.0, alpha: 0.22)
         ring.position = surface
-        ring.zPosition = GameConfig.playerZ + 1
+        ring.zPosition = GameConfig.playerZ + 2
         worldLayer.addChild(ring)
         ring.run(.sequence([
-            .group([.scale(to: 3.2, duration: 0.28), .fadeOut(withDuration: 0.28)]),
+            .group([.scale(to: 3.4 * clamped, duration: 0.30), .fadeOut(withDuration: 0.30)]),
             .removeFromParent()
         ]))
-        for index in 0..<7 {
-            let drop = SKSpriteNode(color: UIColor(red: 0.62, green: 0.82, blue: 0.92, alpha: 1), size: CGSize(width: 2, height: 3))
+        let dropCount = clamped > 1.05 ? 14 : 7
+        for index in 0..<dropCount {
+            let spread = CGFloat(index) - CGFloat(dropCount - 1) * 0.5
+            let drop = SKSpriteNode(
+                color: index % 2 == 0
+                    ? UIColor(red: 0.92, green: 0.99, blue: 1.0, alpha: 1)
+                    : UIColor(red: 0.40, green: 0.88, blue: 0.98, alpha: 1),
+                size: CGSize(width: 2.5, height: 3.5)
+            )
             drop.position = surface
-            drop.zPosition = GameConfig.playerZ + 1
+            drop.zPosition = GameConfig.playerZ + 2
             worldLayer.addChild(drop)
-            let dx = CGFloat(index - 3) * 7
+            let dx = spread * (clamped > 1.05 ? 5.5 : 7)
+            let dy = (18 + CGFloat(index % 4) * 5) * clamped
             drop.run(.sequence([
                 .group([
-                    .moveBy(x: dx, y: 16 + CGFloat(index % 3) * 4, duration: 0.18),
-                    .fadeOut(withDuration: 0.32)
+                    .moveBy(x: dx, y: dy, duration: 0.22),
+                    .fadeOut(withDuration: 0.36)
                 ]),
                 .removeFromParent()
             ]))

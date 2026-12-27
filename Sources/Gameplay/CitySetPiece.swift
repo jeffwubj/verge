@@ -174,7 +174,7 @@ enum CitySetPiecePlanner {
     /// The city's common pieces, in the order they are introduced.
     static func catalog(for city: GameCity) -> [CitySetPieceKind] {
         switch city {
-        case .newYork: return [.nySubwayTheatre, .grandDownhillToSwim, .rollerCoasterHills, .wideRoofs]
+        case .newYork: return [.grandDownhillToSwim, .nySubwayTheatre, .rollerCoasterHills, .wideRoofs]
         case .losAngeles: return [.laInfinityPools, .rollerCoasterHills, .carRoofs, .brokenBridge]
         case .sanFrancisco: return [.rollerCoasterHills, .longDownhill, .stairDescent, .brokenBridge]
         case .tokyo: return [.tokyoExpressSubway, .grandUphillClimb, .longCorridor, .shortRoofs]
@@ -686,16 +686,19 @@ enum CitySetPiecePlanner {
         let upW = floor(rng.cgFloat(in: 420...560))
         let exitW = floor(rng.cgFloat(in: 240...300))
 
-        let entryGap = max(48, min(96, floor(safeReach(speed: speed, rise: entryTop - entrance.maxY) * 0.5)))
+        let entryGap = max(40, min(80, floor(safeReach(speed: speed, rise: entryTop - entrance.maxY) * 0.42)))
         let x0 = entrance.maxX + entryGap
-        let down = slopeStep(minX: x0, maxX: x0 + downW, startY: entryTop, endY: valleyY,
-                             profile: .grandDownhill(kickerAngleRadians: 0.24))
+        // Zero kicker before the pool so the runner plunges straight into the water instead of skipping over it!
+        let plungeY = valleyY - 10
+        let surfaceY = valleyY + 14
+        let down = slopeStep(minX: x0, maxX: x0 + downW, startY: entryTop, endY: plungeY,
+                             profile: .grandDownhill(kickerAngleRadians: 0))
         let swimX = down.originX + down.width
         let swim = swimStep(id: Int(swimX.rounded()), minX: swimX, maxX: swimX + swimW,
-                            surfaceY: valleyY + 8, bedY: valleyY - 56, currentBoostX: 28,
-                            exitRampSpan: 76, exitTopY: valleyY + 8)
+                            surfaceY: surfaceY, bedY: valleyY - 56, currentBoostX: 34,
+                            exitRampSpan: 84, exitTopY: surfaceY)
         let upX = swim.originX + swim.width
-        let up = slopeStep(minX: upX, maxX: upX + upW, startY: valleyY + 8, endY: exitTop, profile: .grandUphill)
+        let up = slopeStep(minX: upX, maxX: upX + upW, startY: surfaceY, endY: exitTop, profile: .grandUphill)
         let exitX = up.originX + up.width
         return [down, swim, up, step(.exit, x: exitX, top: exitTop, width: exitW)]
     }
@@ -802,10 +805,11 @@ enum CitySetPiecePlanner {
         let exitW = floor(rng.cgFloat(in: 240...300))
 
         var steps: [CitySetPieceStep] = []
-        var cursor = entrance.maxX + 64
+        // Connect seamlessly right from the city rooftop edge so there is no awkward floating gap before the station ramp.
+        var cursor = entrance.maxX
 
         if theme != .bangkokBTS {
-            let entryRampW: CGFloat = 220
+            let entryRampW: CGFloat = 240
             steps.append(slopeStep(minX: cursor, maxX: cursor + entryRampW, startY: entryTop, endY: baseY, profile: .ramp))
             cursor += entryRampW
         }
@@ -821,7 +825,7 @@ enum CitySetPiecePlanner {
             steps.append(slopeStep(minX: cursor, maxX: cursor + upW, startY: baseY, endY: exitTop, profile: .grandUphill))
             cursor += upW
         } else if theme != .bangkokBTS {
-            let exitRampW: CGFloat = 220
+            let exitRampW: CGFloat = 240
             steps.append(slopeStep(minX: cursor, maxX: cursor + exitRampW, startY: baseY, endY: exitTop, profile: .ramp))
             cursor += exitRampW
         }

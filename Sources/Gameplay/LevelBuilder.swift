@@ -2025,10 +2025,12 @@ public final class LevelBuilder {
                 let meters = max(0, Int((chunkFrame.maxX / 10).rounded()))
                 citySetPieceCooldown = CitySetPiecePlanner.roofsBetween(meters: meters)
             }
-            CitySetPieceVisuals.addArt(
-                to: rootNode, kind: plan.kind, city: modifiers.city, roof: chunkFrame,
-                seed: currentSeed &+ UInt64(curIndex)
-            )
+            if !plan.kind.isTerrainTheatre {
+                CitySetPieceVisuals.addArt(
+                    to: rootNode, kind: plan.kind, city: modifiers.city, roof: chunkFrame,
+                    seed: currentSeed &+ UInt64(curIndex)
+                )
+            }
         } else if generationMode == .endless, citySetPieceCooldown > 0 {
             citySetPieceCooldown -= 1
         }

@@ -38,9 +38,19 @@ public final class PlayerNode: SKNode {
 
     private static let afterimageInterval: TimeInterval = 0.024
     private static let slideSparkInterval: TimeInterval = 0.040
-    private static let flipDuration: TimeInterval = 0.28
-    private static let landSquashDuration: TimeInterval = 0.12
-    private static let jumpStretchDuration: TimeInterval = 0.13
+    private static let flipDuration: TimeInterval = 0.22
+    private static let landSquashDuration: TimeInterval = 0.10
+    private static let jumpStretchDuration: TimeInterval = 0.11
+
+    /// Shortest-angle interpolation so rotations never unwind backwards across ±2π.
+    private static func lerpAngle(from current: CGFloat, to target: CGFloat, t: CGFloat) -> CGFloat {
+        let diff = atan2(sin(target - current), cos(target - current))
+        return current + diff * t
+    }
+
+    private static func normalizedAngle(_ angle: CGFloat) -> CGFloat {
+        atan2(sin(angle), cos(angle))
+    }
 
     private static let prismColors: [UIColor] = [
         UIColor(red: 0.00, green: 0.96, blue: 1.00, alpha: 1.0), // cyan
@@ -117,6 +127,7 @@ public final class PlayerNode: SKNode {
     private var flightFlameTimer: TimeInterval = 0
     private var flightFlameIndex: Int = 0
     private var flipRemaining: TimeInterval = 0
+    private var flipStartRotation: CGFloat = 0
     private var lastDoubleJumpCounter: Int = 0
     private var lastDashCounter: Int = 0
     private var lastFlightCounter: Int = 0
@@ -327,6 +338,7 @@ public final class PlayerNode: SKNode {
         flightFlameTimer = 0
         flightFlameIndex = 0
         flipRemaining = 0
+        flipStartRotation = 0
         lastDoubleJumpCounter = 0
         lastDashCounter = 0
         lastFlightCounter = 0
@@ -441,19 +453,40 @@ public final class PlayerNode: SKNode {
             wasOnFloor = controller.isOnFloor
         }
 
-        // Detect double-jump trigger for sharper tuck flip + concentric wind ring + puff.
+        // Detect double-jump trigger: snappy single forward tuck flip (never reverses direction!)
+        // with dual shockwave rings, crisp kick streaks, and puff.
         if controller.doubleJumpCounter != lastDoubleJumpCounter {
             lastDoubleJumpCounter = controller.doubleJumpCounter
+            flipStartRotation = Self.normalizedAngle(sprite.zRotation)
             flipRemaining = Self.flipDuration
             if controller.activeAbility == .tripleJump {
                 abilityRig.triggerTripleJumpFlap()
             }
-            triggerSquash(xScale: 0.86, yScale: 1.16, duration: Self.jumpStretchDuration)
+            triggerSquash(xScale: 0.84, yScale: 1.18, duration: Self.jumpStretchDuration)
             if let parent {
                 let feetPoint = CGPoint(x: position.x, y: position.y - controller.size.height * 0.5)
-                spawnJumpRing(at: feetPoint, in: parent, color: theme.accent)
+                spawnJumpRing(at: feetPoint, in: parent, color: .white.withAlphaComponent(0.92))
                 spawnDoubleJumpWindRing(at: feetPoint, in: parent, color: theme.accent)
-                spawnDustPuff(at: feetPoint, count: 6, in: parent, color: theme.accent.withAlphaComponent(0.9))
+                spawnDustPuff(at: feetPoint, count: 8, in: parent, color: theme.accent.withAlphaComponent(0.92))
+                if MotionEffectsPolicy.allowsSpeedLines {
+                    for dx: CGFloat in [-8, 0, 8] {
+                        let streak = SKSpriteNode(
+                            color: UIColor.white.withAlphaComponent(0.85),
+                            size: CGSize(width: 1.5, height: 9)
+                        )
+                        streak.position = CGPoint(x: feetPoint.x + dx, y: feetPoint.y + 1)
+                        streak.zRotation = dx * -0.04
+                        streak.zPosition = GameConfig.playerZ - 1
+                        parent.addChild(streak)
+                        streak.run(.sequence([
+                            .group([
+                                .moveBy(x: dx * 0.4, y: -12, duration: 0.16),
+                                .fadeOut(withDuration: 0.16)
+                            ]),
+                            .removeFromParent()
+                        ]))
+                    }
+                }
             }
         }
 
@@ -486,27 +519,34 @@ public final class PlayerNode: SKNode {
 
         // Cancel flip when grounded, dashing, or flying.
         if controller.isOnFloor || controller.isDashing || controller.isFlying {
-            flipRemaining = 0
+            if flipRemaining > 0 {
+                flipRemaining = 0
+                sprite.zRotation = 0
+            }
         }
 
         // Landing squash + subtle landing dust when touching down.
         if controller.isOnFloor && !wasOnFloor {
             if !controller.isDead && !controller.isFlying && !controller.isDashing && !controller.isSliding {
-                triggerSquash(xScale: 1.18, yScale: 0.84, duration: Self.landSquashDuration)
+                triggerSquash(xScale: 1.22, yScale: 0.80, duration: Self.landSquashDuration)
             }
             if let parent {
                 let feetPoint = CGPoint(x: position.x, y: position.y - controller.size.height * 0.5)
                 spawnDustPuff(
                     at: feetPoint,
-                    count: controller.isStumbling ? 8 : 4,
+                    count: controller.isStumbling ? 8 : 5,
                     in: parent,
                     color: UIColor(white: 0.92, alpha: 0.85)
                 )
             }
         } else if !controller.isOnFloor && wasOnFloor && controller.velocity.y > 60 {
-            // Crisp vertical takeoff stretch when leaving the roof on a jump.
+            // Crisp vertical takeoff stretch + faint upward air streak on a regular jump.
             if !controller.isDead && !controller.isFlying && !controller.isDashing {
-                triggerSquash(xScale: 0.86, yScale: 1.16, duration: Self.jumpStretchDuration)
+                triggerSquash(xScale: 0.84, yScale: 1.22, duration: Self.jumpStretchDuration)
+                if let parent, MotionEffectsPolicy.allowsSpeedLines {
+                    let feetPoint = CGPoint(x: position.x, y: position.y - controller.size.height * 0.5)
+                    spawnDustPuff(at: feetPoint, count: 4, in: parent, color: UIColor(white: 0.95, alpha: 0.72))
+                }
             }
         }
         wasOnFloor = controller.isOnFloor
@@ -591,18 +631,27 @@ public final class PlayerNode: SKNode {
                 if flipRemaining > 0 {
                     flipRemaining = max(0, flipRemaining - safeDt)
                     if MotionEffectsPolicy.allowsFullBodySpin {
-                        let progress = CGFloat(1.0 - (flipRemaining / Self.flipDuration))
-                        let eased = 1.0 - (1.0 - progress) * (1.0 - progress)
-                        sprite.zRotation = -eased * .pi * 2.0
+                        if flipRemaining <= 0 {
+                            // Snap cleanly to upright 0 — NEVER let a -2π angle lerp backwards!
+                            sprite.zRotation = 0
+                        } else {
+                            let progress = CGFloat(1.0 - (flipRemaining / Self.flipDuration))
+                            let inv = 1.0 - progress
+                            let eased = 1.0 - inv * inv * inv
+                            sprite.zRotation = flipStartRotation - eased * .pi * 2.0
+                            let tuck = sin(progress * .pi)
+                            sprite.xScale = squashX * (1.0 - tuck * 0.10)
+                            sprite.yScale = squashY * (1.0 + tuck * 0.04)
+                        }
                     } else {
                         // Keep a short tuck so the double-jump still reads without a 360 spin.
                         sprite.zRotation = 0
-                        sprite.xScale = 0.92
+                        sprite.xScale = 0.90
                         sprite.yScale = 1.08
                         sprite.position = Self.standingSpriteOffset
                     }
                 } else if controller.isFastFalling {
-                    sprite.zRotation = -0.22
+                    sprite.zRotation = Self.lerpAngle(from: sprite.zRotation, to: -0.22, t: min(1, CGFloat(safeDt) * 16))
                     sprite.xScale = 0.90
                     sprite.yScale = 1.12
                     sprite.position = Self.standingSpriteOffset
@@ -621,25 +670,28 @@ public final class PlayerNode: SKNode {
                     sprite.position = Self.standingSpriteOffset
                     sprite.zRotation += CGFloat(safeDt) * -6.5
                 } else if controller.isSwimming {
-                    sprite.color = UIColor(red: 0.25, green: 0.85, blue: 0.95, alpha: 1)
-                    sprite.colorBlendFactor = controller.isDiving ? 0.38 : 0.20
-                    let targetAngle: CGFloat = controller.isDiving ? -0.35 : -0.10
-                    sprite.zRotation += (targetAngle - sprite.zRotation) * min(1, CGFloat(safeDt) * 12)
-                    if let parent, !MotionEffectsPolicy.prefersReducedMotion, Int(animTime * 20) % 7 == 0 {
-                        let bubble = SKShapeNode(circleOfRadius: 1.4)
-                        bubble.strokeColor = UIColor(white: 1.0, alpha: 0.8)
-                        bubble.fillColor = UIColor(red: 0.72, green: 0.96, blue: 1.0, alpha: 0.45)
-                        bubble.lineWidth = 0.6
+                    sprite.color = UIColor(red: 0.25, green: 0.88, blue: 0.98, alpha: 1)
+                    sprite.colorBlendFactor = controller.isDiving ? 0.44 : 0.24
+                    let bob = controller.isDiving ? CGFloat(0) : sin(CGFloat(animTime) * 11) * 1.6
+                    sprite.position = CGPoint(x: Self.standingSpriteOffset.x, y: Self.standingSpriteOffset.y + bob)
+                    let targetAngle: CGFloat = controller.isDiving ? -0.42 : -0.18
+                    sprite.zRotation = Self.lerpAngle(from: sprite.zRotation, to: targetAngle, t: min(1, CGFloat(safeDt) * 12))
+                    if let parent, !MotionEffectsPolicy.prefersReducedMotion, Int(animTime * 30) % 4 == 0 {
+                        // Wake foam + rising bubbles make swimming unmistakably distinct from running.
+                        let bubble = SKShapeNode(circleOfRadius: controller.isDiving ? 1.8 : 1.5)
+                        bubble.strokeColor = UIColor(white: 1.0, alpha: 0.9)
+                        bubble.fillColor = UIColor(red: 0.72, green: 0.97, blue: 1.0, alpha: 0.52)
+                        bubble.lineWidth = 0.7
                         bubble.position = CGPoint(
-                            x: controller.position.x + CGFloat.random(in: -6...6),
-                            y: controller.position.y + 4
+                            x: controller.position.x + CGFloat.random(in: -10...2),
+                            y: controller.position.y + (controller.isDiving ? 4 : 2)
                         )
                         bubble.zPosition = GameConfig.playerZ + 1.5
                         parent.addChild(bubble)
                         bubble.run(.sequence([
                             .group([
-                                .moveBy(x: -4, y: 14, duration: 0.35),
-                                .fadeOut(withDuration: 0.35)
+                                .moveBy(x: -14, y: controller.isDiving ? 16 : 6, duration: 0.34),
+                                .fadeOut(withDuration: 0.34)
                             ]),
                             .removeFromParent()
                         ]))
@@ -647,10 +699,16 @@ public final class PlayerNode: SKNode {
                 } else if controller.isOnSlope {
                     applyPlayerTint()
                     let clampedSlope = max(-0.55, min(0.55, controller.currentSlopeAngle))
-                    sprite.zRotation += (clampedSlope - sprite.zRotation) * min(1, CGFloat(safeDt) * 14)
+                    sprite.zRotation = Self.lerpAngle(from: sprite.zRotation, to: clampedSlope, t: min(1, CGFloat(safeDt) * 14))
+                } else if !controller.isOnFloor {
+                    // Clean athletic pitch arc on regular jumps: slight lean rising, level at apex, prep tilt falling.
+                    applyPlayerTint()
+                    let normVy = max(-1.0, min(1.0, controller.velocity.y / max(1, GameConfig.maxJumpSpeed)))
+                    let pitch: CGFloat = normVy > 0 ? -0.14 * normVy : 0.08 * (-normVy)
+                    sprite.zRotation = Self.lerpAngle(from: sprite.zRotation, to: pitch, t: min(1, CGFloat(safeDt) * 12))
                 } else {
                     applyPlayerTint()
-                    sprite.zRotation += (0 - sprite.zRotation) * min(1, CGFloat(safeDt) * 14)
+                    sprite.zRotation = Self.lerpAngle(from: sprite.zRotation, to: 0, t: min(1, CGFloat(safeDt) * 16))
                 }
             }
         }

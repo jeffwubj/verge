@@ -18,8 +18,11 @@ public struct GameContainerView: View {
     public var body: some View {
         ZStack {
             // First paint matches the launch screen illustration before scene and audio I/O.
-            launchBackdrop
-                .ignoresSafeArea()
+            // Uses Color.overlay + clipped so scaledToFill never expands the root ZStack past the screen.
+            if holder == nil {
+                launchBackdrop
+                    .ignoresSafeArea()
+            }
 
             if let holder {
                 // Edge-to-edge live SpriteKit canvas with zero black bars.
@@ -90,12 +93,13 @@ public struct GameContainerView: View {
     }
 
     private var launchBackdrop: some View {
-        ZStack {
-            Color(red: 0.322, green: 0.518, blue: 0.655)
-            Image("LaunchBackground")
-                .resizable()
-                .scaledToFill()
-        }
+        Color(red: 0.322, green: 0.518, blue: 0.655)
+            .overlay {
+                Image("LaunchBackground")
+                    .resizable()
+                    .scaledToFill()
+            }
+            .clipped()
     }
 
     /// Lets SwiftUI commit the gradient frame, then builds the scene, then warms audio.

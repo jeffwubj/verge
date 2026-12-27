@@ -296,9 +296,11 @@ public final class PlayerAbilityRig: SKNode {
         blockTimer = max(0, blockTimer - safeDt)
 
         let (sleeve, sleeveHi) = Self.sleevePalette(for: outfitStage)
+        // Measured from player.png with standingSpriteOffset (1, 6):
+        // standing head top y≈17.2 (jump 19, fall 18.3), shoulder y≈9.5, waist y≈3, feet y≈-7.
         let shoulder = controller.isSliding
-            ? CGPoint(x: 1.5, y: 0.4)
-            : CGPoint(x: 2.8, y: 3.6)
+            ? CGPoint(x: 0.0, y: 3.0)
+            : CGPoint(x: 2.5, y: 9.5)
 
         switch ability {
         case .grow:
@@ -364,7 +366,9 @@ public final class PlayerAbilityRig: SKNode {
 
         growCrestSprite.texture = AbilitySpriteArt.growCrest()
         growCrestSprite.size = CGSize(width: 15, height: 7)
-        growCrestSprite.position = CGPoint(x: 2.0, y: 12.2)
+        // Anchor near the crown's lower band so it seats snugly on the runner's head top.
+        growCrestSprite.anchorPoint = CGPoint(x: 0.5, y: 0.14)
+        growCrestSprite.position = CGPoint(x: 3.5, y: 16.5)
         growRoot.addChild(growCrestSprite)
 
         growRibbonTop.strokeColor = Self.brass
@@ -422,12 +426,12 @@ public final class PlayerAbilityRig: SKNode {
         slowGlowRing.strokeColor = Self.slowBlue.withAlphaComponent(0.45)
         slowGlowRing.fillColor = Self.slowBlue.withAlphaComponent(0.08)
         slowGlowRing.lineWidth = 1.2
-        slowGlowRing.position = CGPoint(x: -10.5, y: 12.5)
+        slowGlowRing.position = CGPoint(x: -9.5, y: 14.5)
         slowRoot.addChild(slowGlowRing)
 
         slowWatchSprite.texture = AbilitySpriteArt.pocketWatch()
         slowWatchSprite.size = CGSize(width: 14, height: 13)
-        slowWatchSprite.position = CGPoint(x: -10.5, y: 12.5)
+        slowWatchSprite.position = CGPoint(x: -9.5, y: 14.5)
         slowRoot.addChild(slowWatchSprite)
 
         let handPath = CGMutablePath()
@@ -437,7 +441,7 @@ public final class PlayerAbilityRig: SKNode {
         slowHand.strokeColor = Self.ink
         slowHand.lineWidth = 1.2
         slowHand.lineCap = .round
-        slowHand.position = CGPoint(x: -10.5, y: 12.2)
+        slowHand.position = CGPoint(x: -9.5, y: 14.2)
         slowHand.zPosition = 0.2
         slowRoot.addChild(slowHand)
 
@@ -491,18 +495,18 @@ public final class PlayerAbilityRig: SKNode {
         wingUnderSprite.size = CGSize(width: 20, height: 15)
         wingUnderSprite.anchorPoint = CGPoint(x: 0.92, y: 0.35)
         wingUnderSprite.alpha = 0.65
-        wingUnderSprite.position = CGPoint(x: -1.8, y: 2.0)
+        wingUnderSprite.position = CGPoint(x: -1.8, y: 6.5)
         wingUnderSprite.zPosition = -0.1
         wingRoot.addChild(wingUnderSprite)
 
         wingSprite.texture = AbilitySpriteArt.wing(pose: .neutral)
         wingSprite.size = CGSize(width: 24, height: 18)
         wingSprite.anchorPoint = CGPoint(x: 0.92, y: 0.35)
-        wingSprite.position = CGPoint(x: -1.0, y: 4.5)
+        wingSprite.position = CGPoint(x: -1.0, y: 9.0)
         wingRoot.addChild(wingSprite)
 
         for (i, gem) in wingGems.enumerated() {
-            gem.position = CGPoint(x: i == 0 ? -4.5 : -0.5, y: -5.8)
+            gem.position = CGPoint(x: i == 0 ? -4.5 : -0.5, y: -1.2)
             wingRoot.addChild(gem)
         }
         addChild(wingRoot)
@@ -585,9 +589,9 @@ public final class PlayerAbilityRig: SKNode {
         rushRoot.zPosition = 0.9
 
         let conePath = CGMutablePath()
-        conePath.move(to: CGPoint(x: -4, y: 12.5))
-        conePath.addQuadCurve(to: CGPoint(x: 18.0, y: 1.5), control: CGPoint(x: 13.5, y: 10.0))
-        conePath.addQuadCurve(to: CGPoint(x: -3, y: -8.5), control: CGPoint(x: 14.5, y: -6.5))
+        conePath.move(to: CGPoint(x: -4, y: 19.5))
+        conePath.addQuadCurve(to: CGPoint(x: 18.0, y: 5.5), control: CGPoint(x: 13.5, y: 15.5))
+        conePath.addQuadCurve(to: CGPoint(x: -3, y: -7.5), control: CGPoint(x: 14.5, y: -4.5))
         rushConeOuter.path = conePath
         rushConeOuter.strokeColor = Self.rushOrange.withAlphaComponent(0.85)
         rushConeOuter.fillColor = .clear
@@ -650,26 +654,37 @@ public final class PlayerAbilityRig: SKNode {
         worldPos: CGPoint
     ) {
         let wave = reduced ? 0 : CGFloat(sin(rigTime * 16.0))
-        let crestPos = CGPoint(x: controller.isSliding ? 0.5 : 2.0, y: (controller.isSliding ? 5.6 : 12.2) + wave * 0.45)
+        let crestPos: CGPoint
+        if controller.isSliding {
+            crestPos = CGPoint(x: -7.0, y: 2.2 + wave * 0.30)
+        } else if !controller.isOnFloor {
+            if controller.velocity.y > 0 {
+                crestPos = CGPoint(x: 3.8, y: 18.0 + wave * 0.35)
+            } else {
+                crestPos = CGPoint(x: 1.8, y: 17.3 + wave * 0.35)
+            }
+        } else {
+            crestPos = CGPoint(x: 3.5, y: 16.5 + wave * 0.45)
+        }
         growCrestSprite.position = crestPos
         growCrestSprite.size = AbilitySpriteArt.growCrest().size()
         growCrestSprite.setScale(1.0 + wave * 0.04)
         growPlow.isHidden = !controller.isSliding
 
-        // Flowing heroic golden cloth ribbon tails whipping behind the giant runner's head.
+        // Flowing heroic golden cloth ribbon tails whipping behind the giant runner's crown band.
         let rTop = CGMutablePath()
-        rTop.move(to: CGPoint(x: crestPos.x - 4, y: crestPos.y - 1.5))
+        rTop.move(to: CGPoint(x: crestPos.x - 4, y: crestPos.y + 1.4))
         rTop.addQuadCurve(
-            to: CGPoint(x: crestPos.x - 21 - abs(wave) * 3, y: crestPos.y + 1.5 + wave * 3.0),
-            control: CGPoint(x: crestPos.x - 12, y: crestPos.y - 2.0 - wave * 1.5)
+            to: CGPoint(x: crestPos.x - 21 - abs(wave) * 3, y: crestPos.y + 4.0 + wave * 3.0),
+            control: CGPoint(x: crestPos.x - 12, y: crestPos.y + 0.8 - wave * 1.5)
         )
         growRibbonTop.path = rTop
 
         let rBot = CGMutablePath()
-        rBot.move(to: CGPoint(x: crestPos.x - 4, y: crestPos.y - 2.8))
+        rBot.move(to: CGPoint(x: crestPos.x - 4, y: crestPos.y + 0.2))
         rBot.addQuadCurve(
-            to: CGPoint(x: crestPos.x - 17 - abs(wave) * 2, y: crestPos.y - 4.0 - wave * 2.5),
-            control: CGPoint(x: crestPos.x - 10, y: crestPos.y - 1.0 + wave * 1.8)
+            to: CGPoint(x: crestPos.x - 17 - abs(wave) * 2, y: crestPos.y - 1.2 - wave * 2.5),
+            control: CGPoint(x: crestPos.x - 10, y: crestPos.y + 1.6 + wave * 1.8)
         )
         growRibbonBottom.path = rBot
 
@@ -678,8 +693,9 @@ public final class PlayerAbilityRig: SKNode {
             particleTimer += dt
             if particleTimer >= 0.16 {
                 particleTimer = 0
-                let feetY = worldPos.y - controller.size.height * 0.5
-                let origin = CGPoint(x: worldPos.x - 1, y: feetY + 1)
+                // Use controller.position (true physics center) so giant stomp rings stay planted on the roof.
+                let feetY = controller.position.y - controller.size.height * 0.5
+                let origin = CGPoint(x: controller.position.x - 1, y: feetY + 1)
 
                 let ring = SKShapeNode(ellipseOf: CGSize(width: 24, height: 7))
                 ring.strokeColor = Self.goldBright
@@ -733,18 +749,19 @@ public final class PlayerAbilityRig: SKNode {
         worldPos: CGPoint
     ) {
         let wave = reduced ? 0 : CGFloat(sin(rigTime * 18.0))
+        let centerY: CGFloat = controller.isSliding ? -1.5 : 6.0
         let ribbon = CGMutablePath()
-        ribbon.move(to: CGPoint(x: -4, y: 2.0))
+        ribbon.move(to: CGPoint(x: -4, y: centerY))
         ribbon.addQuadCurve(
-            to: CGPoint(x: -24, y: 2.5 + wave * 4.5),
-            control: CGPoint(x: -14, y: 1.0 - wave * 3.0)
+            to: CGPoint(x: -24, y: centerY + 0.5 + wave * 4.5),
+            control: CGPoint(x: -14, y: centerY - 1.0 - wave * 3.0)
         )
         shrinkRibbon.path = ribbon
 
         for (i, star) in shrinkStars.enumerated() {
             let angle = (reduced ? 0 : CGFloat(rigTime * 4.8)) + CGFloat(i) * (2.0 * .pi / 3.0)
             let radius: CGFloat = controller.isSliding ? 12.0 : 14.5
-            star.position = CGPoint(x: cos(angle) * radius, y: 2.0 + sin(angle) * (radius * 0.68))
+            star.position = CGPoint(x: cos(angle) * radius, y: centerY + sin(angle) * (radius * 0.68))
             star.zRotation = reduced ? 0 : CGFloat(rigTime * 3.0)
             star.alpha = reduced ? 0.85 : (0.65 + 0.35 * sin(angle))
         }
@@ -789,7 +806,7 @@ public final class PlayerAbilityRig: SKNode {
         worldPos: CGPoint
     ) {
         let bob = reduced ? 0 : CGFloat(sin(rigTime * 3.2)) * 1.4
-        let watchPos = CGPoint(x: -10.5, y: 12.5 + bob)
+        let watchPos = CGPoint(x: -9.5, y: 14.5 + bob)
         slowWatchSprite.position = watchPos
         slowGlowRing.position = watchPos
         slowHand.position = CGPoint(x: watchPos.x, y: watchPos.y - 0.5)
@@ -909,20 +926,20 @@ public final class PlayerAbilityRig: SKNode {
         let pose: AbilitySpriteArt.UmbrellaPose
 
         if controller.isSliding {
-            targetHand = CGPoint(x: -5.5, y: 2.0)
+            targetHand = CGPoint(x: -5.5, y: 3.5)
             targetRot = 0.94
             pose = .rising
         } else if isGliding {
             let sway = reduced ? 0 : CGFloat(sin(rigTime * 5.2)) * 0.08
-            targetHand = CGPoint(x: 4.5, y: 9.0)
+            targetHand = CGPoint(x: 5.8, y: 14.2)
             targetRot = 0.05 + sway
             pose = .glide
         } else if isRising {
-            targetHand = CGPoint(x: 5.5, y: 7.4)
+            targetHand = CGPoint(x: 6.5, y: 12.5)
             targetRot = -0.10
             pose = .rising
         } else {
-            targetHand = CGPoint(x: 6.2, y: 5.4 + bob)
+            targetHand = CGPoint(x: 7.0, y: 11.0 + bob)
             targetRot = -0.14 + (reduced ? 0 : CGFloat(sin(rigTime * 7.0)) * 0.04)
             pose = .open
         }
@@ -949,12 +966,12 @@ public final class PlayerAbilityRig: SKNode {
                 let wisp = SKShapeNode(rect: CGRect(x: -1, y: -5, width: 2, height: 10), cornerRadius: 1)
                 wisp.fillColor = .white.withAlphaComponent(0.75)
                 wisp.strokeColor = .clear
-                wisp.position = CGPoint(x: worldPos.x + side * 16, y: worldPos.y + 22)
+                wisp.position = CGPoint(x: worldPos.x + side * 16, y: worldPos.y + 28)
                 if MotionEffectsPolicy.attachTransient(wisp, to: parent) {
                     wisp.run(.sequence([.group([.moveBy(x: -6, y: 18, duration: 0.24), .fadeOut(withDuration: 0.24)]), .removeFromParent()]))
                 }
                 let drop = SKSpriteNode(color: UIColor(red: 0.78, green: 0.92, blue: 1.0, alpha: 0.85), size: CGSize(width: 2, height: 3))
-                drop.position = CGPoint(x: worldPos.x + side * CGFloat.random(in: 8...18), y: worldPos.y + 34)
+                drop.position = CGPoint(x: worldPos.x + side * CGFloat.random(in: 8...18), y: worldPos.y + 38)
                 if MotionEffectsPolicy.attachTransient(drop, to: parent) {
                     drop.run(.sequence([.group([.moveBy(x: side * 10 - 6, y: 6, duration: 0.16), .fadeOut(withDuration: 0.16)]), .removeFromParent()]))
                 }
@@ -1014,7 +1031,7 @@ public final class PlayerAbilityRig: SKNode {
                     f.fillColor = i.isMultiple(of: 2) ? Self.teal : Self.goldBright
                     f.strokeColor = Self.ink
                     f.lineWidth = 0.6
-                    f.position = CGPoint(x: worldPos.x - 6, y: worldPos.y + CGFloat.random(in: -2...8))
+                    f.position = CGPoint(x: worldPos.x - 6, y: worldPos.y + CGFloat.random(in: 3...13))
                     if MotionEffectsPolicy.attachTransient(f, to: parent) {
                         let move = SKAction.moveBy(x: -CGFloat.random(in: 16...32), y: -CGFloat.random(in: 8...22), duration: 0.36)
                         move.timingMode = .easeOut
@@ -1040,13 +1057,13 @@ public final class PlayerAbilityRig: SKNode {
         let baseHand: CGPoint
         let targetRot: CGFloat
         if controller.isSliding {
-            baseHand = CGPoint(x: 9.2, y: -0.5)
+            baseHand = CGPoint(x: 8.5, y: 1.0)
             targetRot = 0.26
         } else if !controller.isOnFloor {
-            baseHand = CGPoint(x: 10.6, y: 5.2)
+            baseHand = CGPoint(x: 10.2, y: 7.8)
             targetRot = -0.10
         } else {
-            baseHand = CGPoint(x: 10.2, y: 3.6 + bob)
+            baseHand = CGPoint(x: 9.5, y: 5.8 + bob)
             targetRot = -0.05
         }
 
@@ -1080,8 +1097,8 @@ public final class PlayerAbilityRig: SKNode {
     ) {
         let bob = (reduced || !controller.isOnFloor) ? 0 : CGFloat(sin(rigTime * 14.0)) * 0.8
         let hand = controller.isSliding
-            ? CGPoint(x: 7.4, y: 0.2)
-            : CGPoint(x: 8.4, y: 3.4 + bob)
+            ? CGPoint(x: 7.2, y: 1.8)
+            : CGPoint(x: 8.8, y: 7.8 + bob)
 
         magnetArm.pose(shoulder: shoulder, handTarget: hand, bendDown: true, sleeveColor: sleeve, hiColor: sleeveHi)
         magnetPivot.position = hand
@@ -1112,7 +1129,7 @@ public final class PlayerAbilityRig: SKNode {
                 mote.lineWidth = 0.7
                 mote.position = CGPoint(x: worldPos.x + 36, y: worldPos.y + offsetY)
                 if MotionEffectsPolicy.attachTransient(mote, to: parent) {
-                    let pull = SKAction.move(to: CGPoint(x: worldPos.x + 14, y: worldPos.y + 3), duration: 0.22)
+                    let pull = SKAction.move(to: CGPoint(x: worldPos.x + 16, y: worldPos.y + (controller.isSliding ? 2 : 8)), duration: 0.22)
                     pull.timingMode = .easeIn
                     mote.run(.sequence([.group([pull, .scale(to: 0.35, duration: 0.22), .fadeOut(withDuration: 0.22)]), .removeFromParent()]))
                 }
@@ -1132,7 +1149,7 @@ public final class PlayerAbilityRig: SKNode {
         rushConeOuter.position = CGPoint(x: flutter * 0.9, y: controller.isSliding ? -3.5 : 0)
         rushConeCore.position = rushConeOuter.position
 
-        let baseTopY: CGFloat = controller.isSliding ? 2.5 : 7.5
+        let baseTopY: CGFloat = controller.isSliding ? 4.5 : 13.5
         let topWave = CGMutablePath()
         topWave.move(to: CGPoint(x: -1, y: baseTopY))
         topWave.addQuadCurve(
@@ -1141,7 +1158,7 @@ public final class PlayerAbilityRig: SKNode {
         )
         rushRibbonTop.path = topWave
 
-        let midY: CGFloat = controller.isSliding ? -0.5 : 3.2
+        let midY: CGFloat = controller.isSliding ? 1.5 : 8.0
         let midWave = CGMutablePath()
         midWave.move(to: CGPoint(x: -2, y: midY))
         midWave.addQuadCurve(
@@ -1150,7 +1167,7 @@ public final class PlayerAbilityRig: SKNode {
         )
         rushRibbonMid.path = midWave
 
-        let botY: CGFloat = controller.isSliding ? -3.2 : -0.5
+        let botY: CGFloat = controller.isSliding ? -1.5 : 2.5
         let botWave = CGMutablePath()
         botWave.move(to: CGPoint(x: -2, y: botY))
         botWave.addQuadCurve(
@@ -1170,7 +1187,7 @@ public final class PlayerAbilityRig: SKNode {
                 let streak = SKShapeNode(rect: CGRect(x: -len, y: -1.1, width: len, height: 2.2), cornerRadius: 1.1)
                 streak.fillColor = (Bool.random() ? Self.rushOrange : Self.goldBright).withAlphaComponent(0.90)
                 streak.strokeColor = .clear
-                streak.position = CGPoint(x: worldPos.x - 8, y: worldPos.y + CGFloat.random(in: -7...10))
+                streak.position = CGPoint(x: worldPos.x - 8, y: worldPos.y + CGFloat.random(in: -5...16))
                 streak.zPosition = -0.5
                 if MotionEffectsPolicy.attachTransient(streak, to: parent) {
                     streak.run(.sequence([

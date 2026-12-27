@@ -76,6 +76,19 @@ public enum PlayerEvent: Equatable {
     case died(reason: DeathReason)
 }
 
+/// Discrete terrain interaction events emitted via `PlayerController.onTerrainEvent`.
+public enum TerrainEvent: Equatable {
+    case enteredSlope(uphill: Bool)
+    case kickerBoost
+    case apexLaunch
+    case enteredWater(impactSpeed: CGFloat)
+    case exitedWater
+    case dolphinLeaped
+    case diveStarted
+    case diveEnded
+    case hydroDash
+}
+
 /// Pure-simulation Verge player physics and moveset controller.
 ///
 /// Uses SpriteKit **Y-up** coordinates:
@@ -134,13 +147,30 @@ public final class PlayerController {
     public private(set) var isFlying: Bool = false
     public private(set) var isStumbling: Bool = false
     public private(set) var isDead: Bool = false
+    public private(set) var isOnSlope: Bool = false
+    public private(set) var currentSlopeAngle: CGFloat = 0
+    public private(set) var isSwimming: Bool = false
+    public private(set) var isDiving: Bool = false
+    public private(set) var activeSwimWater: SwimWaterVolume?
+    public private(set) var swimSubmergeDepth: CGFloat = 0
+    /// Optional callback for slope/swim terrain events without changing `PlayerEvent`.
+    public var onTerrainEvent: ((TerrainEvent) -> Void)?
     /// Set by the scene when the runner is on a crane surface to switch footstep SFX.
     public var onCrane: Bool = false
     private var cityRouteBoostTimer: TimeInterval = 0
     private var cityRouteMinSpeed: CGFloat = 0
     private var cityPlatforms: [CGRect] = []
+    private var slopeSurfaces: [SlopeSurface] = []
+    private var swimWaters: [SwimWaterVolume] = []
+    private var activeSlopeSurface: SlopeSurface?
+    private var slopeEntrySpeed: CGFloat = GameConfig.initialVelocityX
+    private var swimBaseSpeed: CGFloat = GameConfig.initialVelocityX
+    private var hydroDashTimer: TimeInterval = 0
+    private var dolphinLeapCooldown: TimeInterval = 0
 
     public func setCityPlatforms(_ platforms: [CGRect]) { cityPlatforms = platforms }
+    public func setSlopeSurfaces(_ surfaces: [SlopeSurface]) { slopeSurfaces = surfaces }
+    public func setSwimWaters(_ waters: [SwimWaterVolume]) { swimWaters = waters }
 
     /// Launches from a city route prop; the usual collision and abyss rules still apply.
     public func launchCityRoute(vertical: CGFloat, horizontalBoost: CGFloat, glide: TimeInterval) {
@@ -390,6 +420,12 @@ public final class PlayerController {
         isFlying = false
         isStumbling = false
         isDead = false
+        isOnSlope = false
+        currentSlopeAngle = 0
+        isSwimming = false
+        isDiving = false
+        activeSwimWater = nil
+        swimSubmergeDepth = 0
         forcedSlide = false
         onCrane = false
 
@@ -445,6 +481,13 @@ public final class PlayerController {
         consumingBounceSwipe = false
         canopyPads = []
         cityPlatforms = []
+        slopeSurfaces = []
+        swimWaters = []
+        activeSlopeSurface = nil
+        slopeEntrySpeed = initialVx
+        swimBaseSpeed = initialVx
+        hydroDashTimer = 0
+        dolphinLeapCooldown = 0
         cityRouteBoostTimer = 0
         cityRouteMinSpeed = 0
     }
@@ -713,6 +756,7 @@ public final class PlayerController {
 
         shedInvulnTimer = max(0, shedInvulnTimer - dt)
         shieldInvulnTimer = max(0, shieldInvulnTimer - dt)
+        dolphinLeapCooldown = max(0, dolphinLeapCooldown - dt)
 
         // Passive surge energy recharge when not dashing or flying.
         if !isDashing && !isFlying {
@@ -722,7 +766,21 @@ public final class PlayerController {
         // 1. Flight activation (100% energy). Takes priority over dash so a full meter
         // is not spent on a simultaneous surge.
         if input.flightJustPressed && !isFlying && energy >= GameConfig.flightMinEnergy {
+            if isSwimming {
+                exitSwimForFlight()
+            }
             beginFlight(events: &events)
+        }
+
+        if isSwimming && !isFlying {
+            stepSwim(dt: dt, input: input)
+            return events
+        }
+
+        // Check swim water entry before rooftop physics so plunging into water never triggers fall death.
+        if !isFlying && !isDead && tryEnterSwimWater(input: input) {
+            stepSwim(dt: dt, input: input)
+            return events
         }
 
         // A swipe has a 0.58s tail. Consume it across substeps until release so it
@@ -768,7 +826,13 @@ public final class PlayerController {
         // 4. Horizontal speed & active dash timer.
         if isDashing {
             dashTimer -= dt
-            velocity.y = 0
+            if isOnSlope, let slope = activeSlopeSurface {
+                let angle = slope.slopeAngle(atX: position.x)
+                currentSlopeAngle = angle
+                velocity.y = velocity.x * tan(angle)
+            } else {
+                velocity.y = 0
+            }
             if dashTimer <= 0 {
                 endDash()
             }
@@ -776,8 +840,27 @@ public final class PlayerController {
             dashHangTimer = max(0, dashHangTimer - dt)
             let speedMult = speedMultiplier
             let maxVx = effectiveMaxVelocityX
-            let accel = horizontalAcceleration(for: velocity.x / speedMult) * speedMult
-            velocity.x = min(maxVx, max(0, velocity.x + accel * fdt))
+            if isOnSlope, let slope = activeSlopeSurface {
+                let angle = slope.slopeAngle(atX: position.x)
+                currentSlopeAngle = angle
+                if angle < 0 {
+                    // Downhill tangent gravity with slide bonus and 1.22x overspeed cap.
+                    let slideFactor: CGFloat = isSliding ? 1.35 : 1.0
+                    let slopeAccel = -GameConfig.gravity * sin(angle) * 0.85 * slideFactor
+                    velocity.x = min(maxVx * 1.22, velocity.x + slopeAccel * fdt)
+                    if isSliding {
+                        addEnergy(0.14 * dt)
+                    }
+                } else if angle > 0 {
+                    // Gentle uphill deceleration floored so the player never stalls or slides backward.
+                    let slopeDecel = GameConfig.gravity * sin(angle) * 0.45
+                    let uphillFloor = max(210, slopeEntrySpeed * 0.64)
+                    velocity.x = max(min(velocity.x, uphillFloor), velocity.x - slopeDecel * fdt)
+                }
+            } else {
+                let accel = horizontalAcceleration(for: velocity.x / speedMult) * speedMult
+                velocity.x = min(maxVx, max(0, velocity.x + accel * fdt))
+            }
             if cityRouteBoostTimer > 0 {
                 cityRouteBoostTimer = max(0, cityRouteBoostTimer - dt)
                 velocity.x = max(velocity.x, cityRouteMinSpeed)
@@ -962,7 +1045,7 @@ public final class PlayerController {
             distanceMeters = meters
         }
 
-        if position.y < GameConfig.abyssY && !isDashing && !isFlying {
+        if position.y < GameConfig.abyssY && !isDashing && !isFlying && !isSwimming && !isAboveSwimWater() {
             if shieldCharges > 0 {
                 shieldCharges -= 1
                 lastGuardWasAbility = false
@@ -1007,6 +1090,11 @@ public final class PlayerController {
             let hitLeftFace = prevMaxX <= rect.minX + Self.sweptFaceTolerance
                 || (current.maxX - rect.minX) < (rect.maxY - current.minY)
             guard hitLeftFace else { continue }
+
+            // Suppress false wall deaths against geometry tucked beneath/along an active slope.
+            if isWallSuppressedBySlope(rect: rect) {
+                continue
+            }
 
             if isFlying || flightEndedThisStep {
                 // Flight ignores wall death. The ending frame also stays clear of a
@@ -1089,6 +1177,8 @@ public final class PlayerController {
         position.y += velocity.y * CGFloat(dt)
 
         var landedThisStep = false
+        var landedOnSlope = false
+        var landingSlope: SlopeSurface?
         var landingImpactSpeed: CGFloat = 0
 
         for rect in solidRects {
@@ -1109,6 +1199,32 @@ public final class PlayerController {
                 position.y = rect.minY - size.height * 0.5
                 velocity.y = 0
                 jumpHoldTimer = -1
+            }
+        }
+
+        // Continuous slope surface snapping (supports steep downhill follow up to 14pt/substep).
+        if let slope = slopeSurface(atX: position.x) {
+            let sy = slope.surfaceY(atX: position.x)
+            let feetY = hitbox.minY
+            let followSlopeWhileDashing = isDashing && isOnSlope && abs(feetY - sy) <= 18
+            let stayingOnSlope = isOnSlope && velocity.y <= 0 && feetY >= sy - 18 && feetY <= sy + 14
+            let landingOntoSlope = !isOnSlope && velocity.y <= 0 && prevMinY >= sy - 10 && feetY <= sy + 2
+            let steppingOntoSlope = wasOnFloor && !isOnSlope && velocity.y <= 0 && abs(prevMinY - sy) <= 10
+            if followSlopeWhileDashing || stayingOnSlope || landingOntoSlope || steppingOntoSlope {
+                let candidateImpact = abs(velocity.y)
+                if !landedThisStep || candidateImpact > landingImpactSpeed {
+                    landingImpactSpeed = candidateImpact
+                }
+                position.y = sy + size.height * 0.5
+                if isDashing {
+                    let angle = slope.slopeAngle(atX: position.x)
+                    velocity.y = velocity.x * tan(angle)
+                } else {
+                    velocity.y = 0
+                }
+                landedThisStep = true
+                landedOnSlope = true
+                landingSlope = slope
             }
         }
 
@@ -1162,6 +1278,20 @@ public final class PlayerController {
             coyoteTimer = GameConfig.coyoteTime
             coyotePerfectEligible = isNearTakeoffEdge
             flightGlideTimer = 0
+            if landedOnSlope, let slope = landingSlope {
+                let wasDifferentSlope = !isOnSlope || activeSlopeSurface != slope
+                isOnSlope = true
+                activeSlopeSurface = slope
+                currentSlopeAngle = slope.slopeAngle(atX: position.x)
+                if wasDifferentSlope {
+                    slopeEntrySpeed = max(velocity.x, GameConfig.initialVelocityX)
+                    onTerrainEvent?(.enteredSlope(uphill: slope.deltaY > 0))
+                }
+            } else {
+                isOnSlope = false
+                activeSlopeSurface = nil
+                currentSlopeAngle = 0
+            }
 
             // Spring shoes: every landing pops the runner back up unless they are sliding or diving.
             if !wasOnFloor, activeAbility?.bouncesOnLanding == true, !input.slideHeld, !isFastFalling,
@@ -1207,6 +1337,205 @@ public final class PlayerController {
             }
             isOnFloor = false
             onCrane = false
+            isOnSlope = false
+            activeSlopeSurface = nil
+            currentSlopeAngle = 0
+        }
+    }
+
+    // MARK: - Slope & Swim Helpers
+
+    private func slopeSurface(atX x: CGFloat) -> SlopeSurface? {
+        guard !slopeSurfaces.isEmpty else { return nil }
+        return slopeSurfaces.first { $0.contains(x: x) }
+    }
+
+    private func isWallSuppressedBySlope(rect: CGRect) -> Bool {
+        guard !slopeSurfaces.isEmpty else { return false }
+        let feetY = hitbox.minY
+        for slope in slopeSurfaces {
+            guard position.x >= slope.minX - 12 && position.x <= slope.maxX + 8 else { continue }
+            let clampedX = min(slope.maxX, max(slope.minX, position.x))
+            let sy = slope.surfaceY(atX: clampedX)
+            if rect.maxY <= sy + 6 && feetY >= sy - 18 {
+                return true
+            }
+        }
+        return false
+    }
+
+    private func isAboveSwimWater() -> Bool {
+        guard !swimWaters.isEmpty else { return false }
+        return swimWaters.contains { $0.contains(x: position.x) && hitbox.maxY >= $0.bedY - 24 }
+    }
+
+    private func tryEnterSwimWater(input: PlayerInput) -> Bool {
+        guard !swimWaters.isEmpty else { return false }
+        guard !(dolphinLeapCooldown > 0 && velocity.y > 0) else { return false }
+        guard let water = swimWaters.first(where: { $0.contains(x: position.x) && hitbox.minY <= $0.surfaceY }) else {
+            return false
+        }
+
+        let impactSpeed = abs(velocity.y)
+        if isDashing {
+            isDashing = false
+            dashTimer = 0
+            clearDashSmashRefund()
+        }
+        if isSliding {
+            let delta = standingHeight - size.height
+            if delta > 0 { position.y += delta * 0.5 }
+            size.height = standingHeight
+            isSliding = false
+            slideTimer = 0
+        }
+
+        isSwimming = true
+        activeSwimWater = water
+        isOnFloor = false
+        isOnSlope = false
+        activeSlopeSurface = nil
+        currentSlopeAngle = 0
+        isFastFalling = false
+        jumpHoldTimer = -1
+        coyoteTimer = 0
+        airJumpsRemaining = activeAbility?.airJumps ?? 1
+        hydroDashTimer = 0
+
+        let retainedVx = max(180, velocity.x * 0.88)
+        swimBaseSpeed = retainedVx
+        velocity.x = min(effectiveMaxVelocityX, retainedVx + water.currentBoostX)
+        velocity.y = min(-40, velocity.y * 0.48)
+        swimSubmergeDepth = max(0, water.surfaceY - hitbox.midY)
+
+        onTerrainEvent?(.enteredWater(impactSpeed: impactSpeed))
+        if input.slideHeld {
+            isDiving = true
+            onTerrainEvent?(.diveStarted)
+        } else {
+            isDiving = false
+        }
+        return true
+    }
+
+    private func exitSwimForFlight() {
+        isSwimming = false
+        isDiving = false
+        activeSwimWater = nil
+        swimSubmergeDepth = 0
+        hydroDashTimer = 0
+        onTerrainEvent?(.exitedWater)
+    }
+
+    private func stepSwim(dt: TimeInterval, input: PlayerInput) {
+        guard let water = activeSwimWater else {
+            isSwimming = false
+            isDiving = false
+            swimSubmergeDepth = 0
+            return
+        }
+        let fdt = CGFloat(dt)
+
+        // Hydro dash uses standard dash energy and grants a brief forward burst.
+        if input.dashJustPressed && hydroDashTimer <= 0 && energy >= GameConfig.dashMinEnergy {
+            addEnergy(-GameConfig.dashEnergyCost)
+            hydroDashTimer = 0.22
+            velocity.x = min(effectiveMaxVelocityX, velocity.x + 240)
+            dashCounter &+= 1
+            onTerrainEvent?(.hydroDash)
+        }
+
+        // Dolphin leap when pressing jump near the water surface.
+        if input.jumpJustPressed && hitbox.midY >= water.surfaceY - 22 {
+            velocity.y = max(velocity.y, GameConfig.maxJumpSpeed * 0.86)
+            velocity.x = min(effectiveMaxVelocityX, velocity.x + 28)
+            isSwimming = false
+            isDiving = false
+            activeSwimWater = nil
+            swimSubmergeDepth = 0
+            hydroDashTimer = 0
+            dolphinLeapCooldown = 0.25
+            isOnFloor = false
+            airJumpsRemaining = activeAbility?.airJumps ?? 1
+            onTerrainEvent?(.dolphinLeaped)
+            return
+        }
+
+        // Dive state follows slideHeld.
+        let wantsDive = input.slideHeld
+        if wantsDive && !isDiving {
+            isDiving = true
+            onTerrainEvent?(.diveStarted)
+        } else if !wantsDive && isDiving {
+            isDiving = false
+            onTerrainEvent?(.diveEnded)
+        }
+
+        // Horizontal cruise/dive speed + basin current boost.
+        if hydroDashTimer > 0 {
+            hydroDashTimer = max(0, hydroDashTimer - dt)
+        } else {
+            let minCruise = max(120, swimBaseSpeed * (isDiving ? 0.82 : 0.96)) + water.currentBoostX
+            let maxCruise = max(minCruise, swimBaseSpeed * (isDiving ? 0.86 : 1.10)) + water.currentBoostX
+            let targetVx = isDiving ? minCruise : min(maxCruise, max(minCruise, velocity.x))
+            velocity.x += (targetVx - velocity.x) * min(1, fdt * 4.0)
+            velocity.x = min(effectiveMaxVelocityX, max(minCruise * 0.95, velocity.x))
+        }
+
+        // Vertical buoyancy vs diving.
+        let bedY = water.effectiveBedY(atX: position.x)
+        if isDiving {
+            let diveTargetY = bedY + 8 + size.height * 0.5
+            let dy = diveTargetY - position.y
+            velocity.y += (dy * 8.0 - velocity.y * 5.0) * fdt
+        } else {
+            let surfaceCenterY = water.surfaceY - size.height * 0.25
+            if position.y < surfaceCenterY {
+                velocity.y += 780 * fdt
+            } else {
+                let above = position.y - surfaceCenterY
+                velocity.y -= above * 28.0 * fdt
+            }
+            velocity.y *= CGFloat(pow(0.08, dt))
+        }
+
+        position.x += velocity.x * fdt
+        position.y += velocity.y * fdt
+
+        // Follow basin bed and exit ramp upward so zero-input swims always exit cleanly.
+        let newBedY = water.effectiveBedY(atX: position.x)
+        let minCenterY = newBedY + size.height * 0.5
+        if position.y < minCenterY {
+            position.y = minCenterY
+            if velocity.y < 0 { velocity.y = 0 }
+        }
+        let maxCenterY = max(water.surfaceY + size.height * 0.2, minCenterY)
+        if position.y > maxCenterY {
+            position.y = maxCenterY
+            if velocity.y > 0 { velocity.y = 0 }
+        }
+
+        swimSubmergeDepth = max(0, water.surfaceY - hitbox.midY)
+
+        let meters = max(0, Int((position.x - startX) / Self.pixelsPerMeter))
+        if meters > distanceMeters {
+            distanceMeters = meters
+        }
+
+        // Seamless exit onto bank when reaching end of water volume or top of exit ramp.
+        let onRamp = position.x >= max(water.minX, water.maxX - water.exitRampSpan)
+        if position.x >= water.maxX || (onRamp && newBedY >= water.exitTopY - 0.5) {
+            position.y = max(position.y, water.exitTopY + size.height * 0.5)
+            velocity.y = max(0, velocity.y)
+            isSwimming = false
+            isDiving = false
+            activeSwimWater = nil
+            swimSubmergeDepth = 0
+            hydroDashTimer = 0
+            isOnFloor = true
+            coyoteTimer = GameConfig.coyoteTime
+            airJumpsRemaining = activeAbility?.airJumps ?? 1
+            onTerrainEvent?(.exitedWater)
         }
     }
 
@@ -1289,8 +1618,32 @@ public final class PlayerController {
             addEnergy(GameConfig.perfectEnergyGain * modifiers.energyGainScale)
         }
 
+        // Slope kicker & apex launch impulses.
+        if isOnSlope, let slope = activeSlopeSurface {
+            switch slope.profile {
+            case .grandDownhill(let kickerAngle) where kickerAngle > 0:
+                if let kickerMinX = slope.kickerMinX, position.x >= kickerMinX && position.x <= slope.maxX {
+                    velocity.y += velocity.x * sin(kickerAngle) * 0.55
+                    jumpHoldTimer = -1
+                    onTerrainEvent?(.kickerBoost)
+                }
+            case .grandUphill:
+                if let apexMinX = slope.apexMinX, position.x >= apexMinX && position.x <= slope.maxX {
+                    velocity.y = max(velocity.y, GameConfig.maxJumpSpeed * 1.12)
+                    flightGlideTimer = max(flightGlideTimer, 0.35)
+                    jumpHoldTimer = -1
+                    onTerrainEvent?(.apexLaunch)
+                }
+            case .grandDownhill, .ramp:
+                break
+            }
+        }
+
         lastJumpWasPerfect = isPerfect
         isOnFloor = false
+        isOnSlope = false
+        activeSlopeSurface = nil
+        currentSlopeAngle = 0
         isFastFalling = false
         isStumbling = false
         stumbleTimer = 0

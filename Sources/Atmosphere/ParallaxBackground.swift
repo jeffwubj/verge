@@ -624,15 +624,21 @@ public final class ParallaxBackground: SKNode {
 
     // MARK: - Frame Updates
 
+    private static func verticalParallaxOffsets(cameraY: CGFloat) -> (bg: CGFloat, mid: CGFloat) {
+        let delta = min(286, max(-36, cameraY)) - 140
+        let bg = max(-22, min(22, -delta * 0.12))
+        let mid = max(-50, min(50, -delta * 0.28))
+        return (bg, mid)
+    }
+
     private func updateParallaxPositions(cameraX: CGFloat, cameraY: CGFloat) {
         let w = viewportSize.width
         let h = viewportSize.height
         let halfW = w * 0.5
         let halfH = h * 0.5
 
-        // Gentle clamped vertical parallax keeps skyline anchored while adding depth on tall jumps.
-        let camYBg = max(-14, min(14, -cameraY * 0.04))
-        let camYMid = max(-24, min(24, -cameraY * 0.08))
+        // Clamped vertical parallax relative to neutral cameraY (140) keeps skirts covering the bottom at extreme depths/heights.
+        let (camYBg, camYMid) = Self.verticalParallaxOffsets(cameraY: cameraY)
 
         // Far easter eggs (0.015x)
         let eggPeriod = max(w + 480, 1120)
@@ -737,7 +743,8 @@ public final class ParallaxBackground: SKNode {
     private func updateSmokePlumes(dt: TimeInterval, cameraX: CGFloat, worldSpeedX: CGFloat) {
         guard !smokeFrames.isEmpty else { return }
         let period = max(viewportSize.width + 320, 960)
-        let bgBaselineY = -viewportSize.height * 0.5 + viewportSize.height * 0.32 + max(-14, min(14, -lastCameraY * 0.04))
+        let (camYBg, _) = Self.verticalParallaxOffsets(cameraY: lastCameraY)
+        let bgBaselineY = -viewportSize.height * 0.5 + viewportSize.height * 0.32 + camYBg
         let scroll = cameraX * ScrollFactor.background
 
         for i in smokePlumes.indices {

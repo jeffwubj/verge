@@ -409,6 +409,12 @@ public final class SequenceChunk {
     public var isSetPieceExit = false
     /// Iconic city character on this ordinary roof. Nil outside endless encounters.
     var cityCast: CityCastEncounter?
+    /// Optional continuous slope surface for downhill/uphill/ramp terrain chunks.
+    public var slopeSurface: SlopeSurface?
+    /// Optional swimmable water volume for river/canal/harbor swim chunks.
+    public var swimWater: SwimWaterVolume?
+    /// Optional camera framing hint for terrain-driven depth and zoom.
+    public var terrainCameraHint: TerrainCameraHint?
 
     // Internal bookkeeping for dynamic theme tinting and collapsing geometry.
     let baseFrame: CGRect

@@ -9,6 +9,8 @@ public struct GameContainerView: View {
     @State private var holder: SceneHolder?
     @State private var launchTheme = GameTheme.loadSaved()
     @State private var showSplash = Self.shouldShowSplashAtLaunch
+    @State private var switchingStyle: ArtStyle?
+    @State private var styleSwitchTask: Task<Void, Never>?
     /// Owned by the app; read here so the menu redraws when the pack is bought or refunded.
     private let cityPack: CityPackStore
 
@@ -50,7 +52,7 @@ public struct GameContainerView: View {
                         onStart: { holder.scene.startRun() },
                         onSelectTheme: { holder.scene.applyTheme($0) },
                         onSelectCity: { holder.scene.applyCity($0) },
-                        onSelectArtStyle: { holder.scene.applyArtStyle($0) },
+                        onSelectArtStyle: { switchArtStyle($0) },
                         onSelectTrack: { holder.scene.selectTrack($0) },
                         onToggleMute: { holder.scene.toggleMute() },
                         cityPack: cityPack
@@ -80,6 +82,12 @@ public struct GameContainerView: View {
                 }
             }
 
+            if let switchingStyle {
+                StyleTransitionOverlay(style: switchingStyle)
+                    .transition(.opacity)
+                    .zIndex(8)
+            }
+
             if showSplash {
                 SplashOverlayView(backdrop: launchBackdrop) {
                     dismissSplash()
@@ -89,6 +97,7 @@ public struct GameContainerView: View {
             }
         }
         .animation(.easeOut(duration: 0.2), value: holder?.hud.phase)
+        .animation(.easeOut(duration: 0.22), value: switchingStyle)
         .animation(.easeOut(duration: 0.25), value: showSplash)
         .task {
             await bootAfterFirstFrame()
@@ -129,6 +138,34 @@ public struct GameContainerView: View {
         guard showSplash else { return }
         withAnimation(.easeOut(duration: 0.25)) {
             showSplash = false
+        }
+    }
+
+    private func switchArtStyle(_ style: ArtStyle) {
+        guard let holder else { return }
+        guard holder.hud.selectedArtStyle != style || switchingStyle != nil else { return }
+
+        styleSwitchTask?.cancel()
+        withAnimation(.easeOut(duration: 0.14)) {
+            switchingStyle = style
+        }
+
+        styleSwitchTask = Task { @MainActor in
+            // Let SwiftUI render the loading overlay cleanly before synchronous texture generation.
+            await Task.yield()
+            try? await Task.sleep(for: .milliseconds(70))
+            guard !Task.isCancelled else { return }
+
+            holder.scene.applyArtStyle(style)
+
+            // Hold briefly so the transition animation reads as smooth and deliberate.
+            let holdMs = MotionEffectsPolicy.prefersReducedMotion ? 120 : 280
+            try? await Task.sleep(for: .milliseconds(holdMs))
+            guard !Task.isCancelled else { return }
+
+            withAnimation(.easeOut(duration: 0.24)) {
+                switchingStyle = nil
+            }
         }
     }
 
@@ -226,7 +263,13 @@ private struct SplashOverlayView<Backdrop: View>: View {
 
     @ViewBuilder
     private var brandLockup: some View {
-        VStack(spacing: 5) {
+        VStack(spacing: 6) {
+            HyperPurityLogoMark(goldTop: goldTop, goldBottom: goldBottom)
+                .frame(width: 44, height: 44)
+                .scaleEffect((appeared || MotionEffectsPolicy.prefersReducedMotion) ? 1.0 : 0.86)
+                .animation(.spring(response: 0.42, dampingFraction: 0.72), value: appeared)
+                .padding(.bottom, 2)
+
             if L10n.usesIdeographicTitle {
                 brandTitle
                 creditLine
@@ -278,6 +321,150 @@ private struct SplashOverlayView<Backdrop: View>: View {
                 .frame(width: 28, height: 1.5)
         }
         .shadow(color: Color.black.opacity(0.45), radius: 2, x: 0, y: 1)
+    }
+}
+
+/// Crisp geometric brand emblem for Hyper Purity Tech: a rounded diamond crystal badge
+/// with a four-point purity star inside, rendered cleanly as resolution-independent vector art.
+private struct HyperPurityLogoMark: View {
+    let goldTop: Color
+    let goldBottom: Color
+
+    var body: some View {
+        ZStack {
+            // Soft outer halo behind the emblem for crisp separation over the sky gradient.
+            RoundedRectangle(cornerRadius: 11, style: .continuous)
+                .fill(Color(red: 0.08, green: 0.13, blue: 0.22).opacity(0.68))
+                .frame(width: 34, height: 34)
+                .rotationEffect(.degrees(45))
+                .shadow(color: goldBottom.opacity(0.35), radius: 10, x: 0, y: 2)
+                .shadow(color: Color.black.opacity(0.55), radius: 5, x: 0, y: 2)
+
+            // Outer faceted gold border.
+            RoundedRectangle(cornerRadius: 11, style: .continuous)
+                .stroke(
+                    LinearGradient(
+                        colors: [goldTop, goldBottom],
+                        startPoint: .topLeading,
+                        endPoint: .bottomTrailing
+                    ),
+                    lineWidth: 2.2
+                )
+                .frame(width: 34, height: 34)
+                .rotationEffect(.degrees(45))
+
+            // Inner delicate chamfer ring for refined jewel-like depth.
+            RoundedRectangle(cornerRadius: 8, style: .continuous)
+                .stroke(goldTop.opacity(0.45), lineWidth: 0.9)
+                .frame(width: 26, height: 26)
+                .rotationEffect(.degrees(45))
+
+            // Four-point purity star at center.
+            PurityStarShape()
+                .fill(
+                    LinearGradient(
+                        colors: [.white, goldTop, goldBottom],
+                        startPoint: .top,
+                        endPoint: .bottom
+                    )
+                )
+                .frame(width: 17, height: 17)
+                .shadow(color: goldTop.opacity(0.6), radius: 3, x: 0, y: 0)
+        }
+        .accessibilityHidden(true)
+    }
+}
+
+private struct PurityStarShape: Shape {
+    func path(in rect: CGRect) -> Path {
+        let cx = rect.midX
+        let cy = rect.midY
+        let r = min(rect.width, rect.height) * 0.5
+        let waist = r * 0.22
+        var path = Path()
+        path.move(to: CGPoint(x: cx, y: cy - r))
+        path.addQuadCurve(to: CGPoint(x: cx + r, y: cy), control: CGPoint(x: cx + waist, y: cy - waist))
+        path.addQuadCurve(to: CGPoint(x: cx, y: cy + r), control: CGPoint(x: cx + waist, y: cy + waist))
+        path.addQuadCurve(to: CGPoint(x: cx - r, y: cy), control: CGPoint(x: cx - waist, y: cy + waist))
+        path.addQuadCurve(to: CGPoint(x: cx, y: cy - r), control: CGPoint(x: cx - waist, y: cy - waist))
+        path.closeSubpath()
+        return path
+    }
+}
+
+/// Smooth animated loading overlay displayed while rebuilding procedural textures for a new `ArtStyle`.
+private struct StyleTransitionOverlay: View {
+    let style: ArtStyle
+
+    @State private var spinning = false
+    @State private var pulsing = false
+
+    private var accent: Color {
+        let hex = style.accentHex
+        return Color(
+            red: Double((hex >> 16) & 0xFF) / 255.0,
+            green: Double((hex >> 8) & 0xFF) / 255.0,
+            blue: Double(hex & 0xFF) / 255.0
+        )
+    }
+
+    var body: some View {
+        ZStack {
+            Color(red: 0.05, green: 0.08, blue: 0.14)
+                .opacity(0.56)
+                .ignoresSafeArea()
+
+            VStack(spacing: 12) {
+                ZStack {
+                    Circle()
+                        .stroke(accent.opacity(0.22), lineWidth: 3)
+                        .frame(width: 52, height: 52)
+
+                    Circle()
+                        .trim(from: 0.0, to: 0.68)
+                        .stroke(
+                            AngularGradient(
+                                colors: [accent.opacity(0.15), accent],
+                                center: .center
+                            ),
+                            style: StrokeStyle(lineWidth: 3.2, lineCap: .round)
+                        )
+                        .frame(width: 52, height: 52)
+                        .rotationEffect(.degrees(spinning ? 360 : 0))
+
+                    Image(systemName: style.symbolName)
+                        .font(.system(size: 19, weight: .bold))
+                        .foregroundStyle(accent)
+                        .scaleEffect(pulsing ? 1.08 : 0.94)
+                }
+
+                Text(style.switchingLabel)
+                    .font(.system(size: 13.5, weight: .bold, design: .rounded))
+                    .foregroundStyle(.white.opacity(0.95))
+                    .tracking(0.4)
+            }
+            .padding(.horizontal, 26)
+            .padding(.vertical, 20)
+            .background(
+                RoundedRectangle(cornerRadius: 18, style: .continuous)
+                    .fill(Color(red: 0.09, green: 0.12, blue: 0.18).opacity(0.88))
+            )
+            .overlay(
+                RoundedRectangle(cornerRadius: 18, style: .continuous)
+                    .stroke(accent.opacity(0.45), lineWidth: 1)
+            )
+            .shadow(color: .black.opacity(0.42), radius: 22, x: 0, y: 10)
+        }
+        .allowsHitTesting(true)
+        .onAppear {
+            guard !MotionEffectsPolicy.prefersReducedMotion else { return }
+            withAnimation(.linear(duration: 0.85).repeatForever(autoreverses: false)) {
+                spinning = true
+            }
+            withAnimation(.easeInOut(duration: 0.55).repeatForever(autoreverses: true)) {
+                pulsing = true
+            }
+        }
     }
 }
 

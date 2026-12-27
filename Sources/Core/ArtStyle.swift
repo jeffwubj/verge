@@ -48,6 +48,29 @@ public enum ArtStyle: String, CaseIterable, Identifiable, Sendable {
         }
     }
 
+    /// SF Symbol representing this visual style in the transition indicator.
+    public var symbolName: String {
+        switch self {
+        case .classic:   return "square.grid.2x2.fill"
+        case .diorama:   return "book.pages.fill"
+        case .lightbox:  return "lamp.desk.fill"
+        case .cardboard: return "shippingbox.fill"
+        }
+    }
+
+    /// Localized short loading message shown while switching scenes.
+    public var switchingLabel: String {
+        let name = menuLabel
+        return L10n.pick(
+            zh: "正在切换 · \(name)",
+            ja: "切替中 · \(name)",
+            ko: "전환 중 · \(name)",
+            en: "Switching · \(name)",
+            fr: "Changement · \(name)",
+            es: "Cambiando · \(name)"
+        )
+    }
+
     /// Localized short label for the main menu scene selector.
     public var menuLabel: String {
         switch self {

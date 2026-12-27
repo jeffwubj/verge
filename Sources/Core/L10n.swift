@@ -117,6 +117,23 @@ public enum L10n {
         pick(LocalizedText(zh: zh, ja: ja, ko: ko, en: en, fr: fr, es: es))
     }
 
+    // MARK: - Splash
+
+    public static var splashBrandName: String {
+        "HYPER PURITY TECH"
+    }
+
+    public static var splashCreditLabel: String {
+        pick(
+            zh: "出 品",
+            ja: "製 作",
+            ko: "제 작",
+            en: "PRESENTED BY",
+            fr: "PRÉSENTÉ PAR",
+            es: "PRESENTADO POR"
+        )
+    }
+
     // MARK: - Menu
 
     public static var appTitle: String {

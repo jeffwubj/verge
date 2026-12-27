@@ -8,8 +8,21 @@ public struct GameContainerView: View {
     @Environment(\.scenePhase) private var scenePhase
     @State private var holder: SceneHolder?
     @State private var launchTheme = GameTheme.loadSaved()
+    @State private var showSplash = Self.shouldShowSplashAtLaunch
     /// Owned by the app; read here so the menu redraws when the pack is bought or refunded.
     private let cityPack: CityPackStore
+
+    private static var shouldShowSplashAtLaunch: Bool {
+        #if DEBUG
+        let args = ProcessInfo.processInfo.arguments
+        if args.contains("--skip-splash") || args.contains("--autostart") ||
+           args.contains("--show-drawer") || args.contains("--show-city-pack") ||
+           args.contains("--shop") {
+            return false
+        }
+        #endif
+        return true
+    }
 
     public init(cityPack: CityPackStore? = nil) {
         self.cityPack = cityPack ?? .shared
@@ -65,8 +78,17 @@ public struct GameContainerView: View {
                     .transition(.opacity)
                 }
             }
+
+            if showSplash {
+                SplashOverlayView(backdrop: launchBackdrop) {
+                    dismissSplash()
+                }
+                .transition(.opacity)
+                .zIndex(10)
+            }
         }
         .animation(.easeOut(duration: 0.2), value: holder?.hud.phase)
+        .animation(.easeOut(duration: 0.25), value: showSplash)
         .task {
             await bootAfterFirstFrame()
         }
@@ -102,9 +124,17 @@ public struct GameContainerView: View {
             .clipped()
     }
 
+    private func dismissSplash() {
+        guard showSplash else { return }
+        withAnimation(.easeOut(duration: 0.25)) {
+            showSplash = false
+        }
+    }
+
     /// Lets SwiftUI commit the gradient frame, then builds the scene, then warms audio.
     private func bootAfterFirstFrame() async {
         guard holder == nil else { return }
+        let splashStart = ContinuousClock.now
         await Task.yield()
         // Before the scene exists: creating it can start a run (--autostart), and a cleanup
         // queued after that would delete the new recording.
@@ -122,6 +152,131 @@ public struct GameContainerView: View {
         }
         await Task.yield()
         scene.warmAudioAfterFirstFrame()
+        if showSplash {
+            let elapsed = splashStart.duration(to: .now)
+            let target = Duration.milliseconds(750)
+            if elapsed < target {
+                try? await Task.sleep(for: target - elapsed)
+            }
+            dismissSplash()
+        }
+    }
+}
+
+/// Brief localized studio credit overlay rendered seamlessly over the pixel-art launch artwork.
+/// Tap anywhere to dismiss immediately.
+private struct SplashOverlayView<Backdrop: View>: View {
+    let backdrop: Backdrop
+    let onSkip: () -> Void
+
+    @State private var appeared = false
+
+    private var goldTop: Color { Color(red: 1.0, green: 0.96, blue: 0.84) }
+    private var goldBottom: Color { Color(red: 1.0, green: 0.84, blue: 0.44) }
+
+    var body: some View {
+        ZStack {
+            backdrop
+                .ignoresSafeArea()
+
+            // Subtle upper sky scrim keeps the studio credit crisp without darkening the runner or skyline.
+            LinearGradient(
+                colors: [
+                    Color(red: 0.08, green: 0.14, blue: 0.22).opacity(0.42),
+                    Color(red: 0.08, green: 0.14, blue: 0.22).opacity(0.16),
+                    Color.clear
+                ],
+                startPoint: .top,
+                endPoint: .center
+            )
+            .ignoresSafeArea()
+            .allowsHitTesting(false)
+
+            VStack(spacing: 0) {
+                brandLockup
+                    .padding(.top, 26)
+                Spacer(minLength: 0)
+            }
+            .padding(.horizontal, 24)
+            .opacity(appeared ? 1.0 : 0.0)
+            .offset(y: (appeared || MotionEffectsPolicy.prefersReducedMotion) ? 0 : 6)
+        }
+        .contentShape(Rectangle())
+        .onTapGesture {
+            onSkip()
+        }
+        .onAppear {
+            if MotionEffectsPolicy.prefersReducedMotion {
+                appeared = true
+            } else {
+                withAnimation(.easeOut(duration: 0.28)) {
+                    appeared = true
+                }
+            }
+        }
+        .accessibilityElement(children: .combine)
+        .accessibilityAddTraits(.isButton)
+        .accessibilityLabel(
+            L10n.usesIdeographicTitle
+                ? "\(L10n.splashBrandName) \(L10n.splashCreditLabel)"
+                : "\(L10n.splashCreditLabel) \(L10n.splashBrandName)"
+        )
+    }
+
+    @ViewBuilder
+    private var brandLockup: some View {
+        VStack(spacing: 5) {
+            if L10n.usesIdeographicTitle {
+                brandTitle
+                creditLine
+            } else {
+                creditLine
+                brandTitle
+            }
+            pixelDivider
+                .padding(.top, 3)
+        }
+    }
+
+    private var brandTitle: some View {
+        Text(L10n.splashBrandName)
+            .font(.system(size: 22, weight: .black, design: .rounded))
+            .tracking(3.0)
+            .foregroundStyle(
+                LinearGradient(
+                    colors: [goldTop, goldBottom],
+                    startPoint: .top,
+                    endPoint: .bottom
+                )
+            )
+            .shadow(color: Color(red: 0.06, green: 0.08, blue: 0.14).opacity(0.85), radius: 0, x: 0, y: 2)
+            .shadow(color: Color.black.opacity(0.45), radius: 8, x: 0, y: 3)
+            .lineLimit(1)
+            .minimumScaleFactor(0.75)
+    }
+
+    private var creditLine: some View {
+        Text(L10n.splashCreditLabel)
+            .font(.system(size: L10n.usesIdeographicTitle ? 13 : 11, weight: .bold, design: .rounded))
+            .tracking(L10n.usesIdeographicTitle ? 5.0 : 3.2)
+            .foregroundStyle(Color.white.opacity(0.92))
+            .shadow(color: Color.black.opacity(0.65), radius: 3, x: 0, y: 1)
+            .lineLimit(1)
+    }
+
+    private var pixelDivider: some View {
+        HStack(spacing: 6) {
+            Rectangle()
+                .fill(goldBottom.opacity(0.65))
+                .frame(width: 28, height: 1.5)
+            Rectangle()
+                .fill(goldTop)
+                .frame(width: 4, height: 4)
+            Rectangle()
+                .fill(goldBottom.opacity(0.65))
+                .frame(width: 28, height: 1.5)
+        }
+        .shadow(color: Color.black.opacity(0.45), radius: 2, x: 0, y: 1)
     }
 }
 

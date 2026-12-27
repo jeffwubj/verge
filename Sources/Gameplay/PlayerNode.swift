@@ -121,6 +121,8 @@ public final class PlayerNode: SKNode {
         return built
     }
 
+    private var prewarmToken: Int = 0
+
     private func buildStageFrames(stage: Int) -> [SKTexture] {
         let assets = AssetManifest.shared
         let style = ArtStyle.current
@@ -128,6 +130,22 @@ public final class PlayerNode: SKNode {
         let base = assets.playerFrames(stage: stage)
         base.forEach { $0.filteringMode = .nearest }
         return UnifiedRunnerStyleArt.frames(for: base, style: style, stageKey: "\(cityKey):s\(stage)")
+    }
+
+    /// Gently pre-warms remaining outfit stages (1...4) off the impact frame so hitting
+    /// an obstacle and shedding a coat never triggers a synchronous CoreGraphics stall.
+    private func scheduleStagePrewarm() {
+        prewarmToken &+= 1
+        let token = prewarmToken
+        let style = ArtStyle.current
+        guard style != .classic else { return }
+        for stage in 1...4 {
+            let delay = Double(stage) * 0.14
+            DispatchQueue.main.asyncAfter(deadline: .now() + delay) { [weak self] in
+                guard let self, self.prewarmToken == token, self.stageFrames[stage] == nil else { return }
+                self.stageFrames[stage] = self.buildStageFrames(stage: stage)
+            }
+        }
     }
 
     private var currentState: AnimState = .run(tier: 1)
@@ -369,6 +387,7 @@ public final class PlayerNode: SKNode {
 
         updateStyleContactShadowAppearance()
         applyFrame(index: currentFrameIndex, force: true)
+        scheduleStagePrewarm()
         switch outfitStage {
         case 3:
             flightOverlay.texture = paperPlaneTexture

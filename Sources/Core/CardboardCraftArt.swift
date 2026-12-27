@@ -552,9 +552,10 @@ public enum CardboardCraftArt {
         isCracked: Bool,
         isNight: Bool
     ) -> SKTexture {
-        let w = max(64, Int(ceil(size.width)))
-        let h = max(64, Int(ceil(size.height)))
-        let key = "bldg-\(w)x\(h)-\(seed % 997)-\(isHallway ? 1 : 0)-\(isCracked ? 1 : 0)-\(isNight ? 1 : 0)"
+        let w = min(640, max(64, Int((size.width / 64).rounded()) * 64))
+        let h = min(512, max(64, Int((size.height / 64).rounded()) * 64))
+        let bucket = seed % 3
+        let key = "bldg-\(w)x\(h)-\(bucket)-\(isHallway ? 1 : 0)-\(isCracked ? 1 : 0)-\(isNight ? 1 : 0)"
         return texture(named: key) {
             let renderer = makeRenderer(size: CGSize(width: w, height: h), scale: 1.0)
             return renderer.image { rc in

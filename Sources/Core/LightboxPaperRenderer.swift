@@ -981,9 +981,9 @@ public final class LightboxPaperRenderer {
 
     /// Seamless matte fibrous cardstock facade with recessed glowing die-cut windows.
     public func rooftopFacadeTexture(palette: LayerPalette, width: CGFloat, height: CGFloat, seed: UInt64) -> SKTexture {
-        let quantW = max(96, Int((width / 32).rounded()) * 32)
-        let quantH = max(96, Int((height / 32).rounded()) * 32)
-        let bucket = Int(seed % 4)
+        let quantW = min(640, max(96, Int((width / 64).rounded()) * 64))
+        let quantH = min(512, max(96, Int((height / 64).rounded()) * 64))
+        let bucket = Int(seed % 3)
         let key = "facade:\(palette.key):\(quantW)x\(quantH):\(bucket)"
         return cached(key: key, size: CGSize(width: quantW, height: quantH), opaque: true) { cg, sz in
             let rect = CGRect(origin: .zero, size: sz)

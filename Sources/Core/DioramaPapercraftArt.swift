@@ -561,11 +561,11 @@ public enum DioramaPapercraftArt {
         let corniceColor = Palette.corniceCream
             .dioramaBlended(with: theme.buildingTint, fraction: theme.weatherKind == .neon ? 0.30 : 0.05)
 
-        // Quantize width slightly so common widths share cache, or draw cleanly at 1.5x–2x.
-        let quantW = min(1024, max(48, (w / 16).rounded() * 16))
-        let quantH = min(512, max(48, (h / 16).rounded() * 16))
+        // Quantize width/height into coarse 64pt buckets so scrolling buildings reuse cached textures with zero mid-run hitches.
+        let quantW = min(640, max(64, (w / 64).rounded() * 64))
+        let quantH = min(512, max(64, (h / 64).rounded() * 64))
         let totalTexH = quantH + (isHallway ? 0 : roofDeckHeight)
-        let cacheKey = "fac:\(Int(quantW))x\(Int(quantH)):\(wallType % 4):\(windowType % 4):\(isCracked ? 1 : 0):\(isHallway ? 1 : 0):\(hexKey(baseWall))"
+        let cacheKey = "fac:\(Int(quantW))x\(Int(quantH)):\(abs(wallType) % 2):\(abs(windowType) % 2):\(isCracked ? 1 : 0):\(isHallway ? 1 : 0):\(hexKey(baseWall))"
 
         let texture: SKTexture
         if let cached = facadeCache[cacheKey] {

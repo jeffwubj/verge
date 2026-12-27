@@ -1986,6 +1986,34 @@ public final class LevelBuilder {
                 )
                 swimNode.zPosition = GameConfig.playerZ + 0.5
                 rootNode.addChild(swimNode)
+
+                // Place a waterline trail and deeper dive bonus trail inside swim volumes.
+                let dollarFrames = AssetManifest.shared.sliceHorizontalSheet(named: "dollar-pickup", frameWidth: 16, frameHeight: 16)
+                let itemSize = RoofCollectiblePlanner.itemSize
+                let startX = swim.minX + 120
+                let endX = swim.maxX - swim.exitRampSpan - 70
+                if endX > startX {
+                    var idx = 0
+                    var cx = startX
+                    while cx <= endX {
+                        let isDiveBonus = idx % 3 == 1
+                        let cy = isDiveBonus ? (swim.bedY + 24) : (swim.surfaceY + 12)
+                        let rect = CGRect(x: cx - itemSize * 0.5, y: cy - itemSize * 0.5, width: itemSize, height: itemSize)
+                        let tex = dollarFrames.isEmpty ? nil : dollarFrames[(isDiveBonus && dollarFrames.count > 1) ? 1 : 0]
+                        let node = RoofCollectibleVisualBuilder.make(texture: tex, at: CGPoint(x: rect.midX, y: rect.midY))
+                        node.zPosition = GameConfig.playerZ + 1
+                        chunk.rootNode.addChild(node)
+                        chunk.collectibles.append(RoofCollectible(
+                            kind: .money,
+                            itemIdentifier: "swim.\(swim.id).\(idx)",
+                            value: isDiveBonus ? 2 : 1,
+                            worldRect: rect,
+                            node: node
+                        ))
+                        cx += 96
+                        idx += 1
+                    }
+                }
             }
             if step.role == .subway, let subTheme = step.subwayTheme {
                 let section = SubwaySection.build(

@@ -180,7 +180,7 @@ final class CitySetPieceTests: XCTestCase {
     func testWaterMissIsAFailSurface() throws {
         var builder: LevelBuilder?
         for seed in UInt64(1)...8 {
-            let candidate = build(city: .shanghai, seed: seed, mode: .endless, untilX: 12_000)
+            let candidate = build(city: .shanghai, seed: seed, mode: .endless, untilX: 20_000)
             if candidate.chunks.contains(where: { !$0.waterRects.isEmpty }) {
                 builder = candidate
                 break

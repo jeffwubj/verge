@@ -1164,9 +1164,10 @@ public final class GameScene: SKScene {
             }
         }
 
-        // Decay combo timer.
+        // Decay combo timer (much slower while swimming so long pools never unfairly drop streaks).
         if combo > 0 && !controller.isDead {
-            comboTimer -= dt * activeModifiers.comboDecayScale
+            let swimDecayScale = controller.isSwimming ? 0.25 : 1.0
+            comboTimer -= dt * activeModifiers.comboDecayScale * swimDecayScale
             if comboTimer <= 0 {
                 combo = 0
                 comboTimer = 0

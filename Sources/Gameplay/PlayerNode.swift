@@ -19,6 +19,7 @@ public final class PlayerNode: SKNode {
         case slide
         case dash
         case fly
+        case swim
     }
 
     private static let runFrames = Array(0...15)
@@ -81,6 +82,10 @@ public final class PlayerNode: SKNode {
     private let dashSlashOuter: SKShapeNode
     private let dashSlashCore: SKShapeNode
     private let dashSlashWisps: SKShapeNode
+    private let swimRig = SKNode()
+    private let swimFrontArm = SKNode()
+    private let swimBackArm = SKNode()
+    private let swimWakeStrip = SKSpriteNode(color: UIColor(white: 0.96, alpha: 0.78), size: CGSize(width: 14, height: 2))
     private var coatWingTexture: SKTexture
     private var paperPlaneTexture: SKTexture
     private var jetChairTexture: SKTexture
@@ -274,6 +279,38 @@ public final class PlayerNode: SKNode {
         addChild(shieldRingNode)
         addChild(abilityRig)
         addChild(dashSlashNode)
+
+        // Dedicated freestyle swim arms & trailing wake overlay (shown only while swimming).
+        swimRig.name = "player.swimRig"
+        swimRig.zPosition = 0.8
+        swimRig.isHidden = true
+
+        func buildSwimArm(tint: UIColor) -> SKNode {
+            let pivot = SKNode()
+            let upper = SKSpriteNode(color: tint, size: CGSize(width: 10, height: 3))
+            upper.anchorPoint = CGPoint(x: 0.1, y: 0.5)
+            upper.position = .zero
+            pivot.addChild(upper)
+            let hand = SKSpriteNode(color: UIColor(red: 0.96, green: 0.82, blue: 0.70, alpha: 1), size: CGSize(width: 3, height: 3))
+            hand.position = CGPoint(x: 10, y: 0)
+            pivot.addChild(hand)
+            return pivot
+        }
+
+        swimBackArm.position = CGPoint(x: 3, y: 2)
+        swimBackArm.zPosition = -0.3
+        swimBackArm.addChild(buildSwimArm(tint: UIColor(red: 0.16, green: 0.42, blue: 0.62, alpha: 0.9)))
+        swimRig.addChild(swimBackArm)
+
+        swimFrontArm.position = CGPoint(x: 4, y: 2)
+        swimFrontArm.zPosition = 0.6
+        swimFrontArm.addChild(buildSwimArm(tint: UIColor(red: 0.24, green: 0.58, blue: 0.80, alpha: 1)))
+        swimRig.addChild(swimFrontArm)
+
+        swimWakeStrip.position = CGPoint(x: -16, y: 1)
+        swimWakeStrip.zPosition = -0.2
+        swimRig.addChild(swimWakeStrip)
+        addChild(swimRig)
     }
 
     @available(*, unavailable)
@@ -366,6 +403,9 @@ public final class PlayerNode: SKNode {
         dashSlashNode.setScale(1.0)
         dashSlashNode.alpha = 1.0
         dashSlashNode.position = CGPoint(x: 5, y: 1)
+        swimRig.isHidden = true
+        swimFrontArm.zRotation = 0
+        swimBackArm.zRotation = .pi
 
         sprite.xScale = 1.0
         sprite.yScale = 1.0
@@ -586,6 +626,7 @@ public final class PlayerNode: SKNode {
             : 1.0
 
         if controller.isFlying {
+            swimRig.isHidden = true
             dashSlashNode.isHidden = true
             dashSlashTime = 0
             updateFlightVisuals(controller: controller, dt: safeDt, theme: theme, parent: parent)
@@ -593,6 +634,7 @@ public final class PlayerNode: SKNode {
             flightOverlay.isHidden = true
             flightFlame.isHidden = true
             flightTrailTimer = 0
+            swimRig.isHidden = !controller.isSwimming || controller.isDead
             if controller.isDashing {
                 let dashTint = dashSlashTint(theme: theme)
                 let impactFlash = dashImpactFlashTimer > 0
@@ -670,28 +712,44 @@ public final class PlayerNode: SKNode {
                     sprite.position = Self.standingSpriteOffset
                     sprite.zRotation += CGFloat(safeDt) * -6.5
                 } else if controller.isSwimming {
+                    // Dedicated horizontal freestyle swimming pose: head forward, streamlined body,
+                    // alternating arm strokes around the shoulder, and kick bubbles trailing behind the feet.
                     sprite.color = UIColor(red: 0.25, green: 0.88, blue: 0.98, alpha: 1)
-                    sprite.colorBlendFactor = controller.isDiving ? 0.44 : 0.24
-                    let bob = controller.isDiving ? CGFloat(0) : sin(CGFloat(animTime) * 11) * 1.6
-                    sprite.position = CGPoint(x: Self.standingSpriteOffset.x, y: Self.standingSpriteOffset.y + bob)
-                    let targetAngle: CGFloat = controller.isDiving ? -0.42 : -0.18
-                    sprite.zRotation = Self.lerpAngle(from: sprite.zRotation, to: targetAngle, t: min(1, CGFloat(safeDt) * 12))
-                    if let parent, !MotionEffectsPolicy.prefersReducedMotion, Int(animTime * 30) % 4 == 0 {
-                        // Wake foam + rising bubbles make swimming unmistakably distinct from running.
-                        let bubble = SKShapeNode(circleOfRadius: controller.isDiving ? 1.8 : 1.5)
-                        bubble.strokeColor = UIColor(white: 1.0, alpha: 0.9)
-                        bubble.fillColor = UIColor(red: 0.72, green: 0.97, blue: 1.0, alpha: 0.52)
+                    sprite.colorBlendFactor = controller.isDiving ? 0.42 : 0.22
+                    let bob = controller.isDiving ? CGFloat(0) : sin(CGFloat(animTime) * 9.5) * 1.8
+                    sprite.position = CGPoint(x: Self.standingSpriteOffset.x + 1, y: (controller.isDiving ? 2.5 : 4.0) + bob)
+                    sprite.xScale = 0.92
+                    sprite.yScale = 1.08
+                    let targetAngle: CGFloat = controller.isDiving ? -1.48 : -1.22
+                    sprite.zRotation = Self.lerpAngle(from: sprite.zRotation, to: targetAngle, t: min(1, CGFloat(safeDt) * 14))
+
+                    let strokeRate = max(7.5, min(16.0, controller.velocity.x * 0.042))
+                    let strokePhase = CGFloat(animTime) * strokeRate
+                    swimRig.position = CGPoint(x: 0, y: bob)
+                    // Rotate forward (clockwise) freestyle arms 180° out of phase.
+                    swimFrontArm.zRotation = -strokePhase
+                    swimBackArm.zRotation = -(strokePhase + .pi)
+                    let wakePulse = 0.75 + 0.35 * sin(CGFloat(animTime) * 16.0)
+                    swimWakeStrip.isHidden = controller.isDiving
+                    swimWakeStrip.xScale = wakePulse
+                    swimWakeStrip.alpha = 0.68 + 0.22 * sin(CGFloat(animTime) * 14.0)
+
+                    if let parent, !MotionEffectsPolicy.prefersReducedMotion, Int(animTime * 30) % 3 == 0 {
+                        // Kick bubbles & white surface spray trailing behind the runner's feet.
+                        let bubble = SKShapeNode(circleOfRadius: controller.isDiving ? 1.9 : 1.5)
+                        bubble.strokeColor = UIColor(white: 1.0, alpha: 0.92)
+                        bubble.fillColor = UIColor(red: 0.72, green: 0.97, blue: 1.0, alpha: 0.56)
                         bubble.lineWidth = 0.7
                         bubble.position = CGPoint(
-                            x: controller.position.x + CGFloat.random(in: -10...2),
-                            y: controller.position.y + (controller.isDiving ? 4 : 2)
+                            x: controller.position.x - CGFloat.random(in: 10...18),
+                            y: controller.position.y + CGFloat.random(in: -3...3)
                         )
                         bubble.zPosition = GameConfig.playerZ + 1.5
                         parent.addChild(bubble)
                         bubble.run(.sequence([
                             .group([
-                                .moveBy(x: -14, y: controller.isDiving ? 16 : 6, duration: 0.34),
-                                .fadeOut(withDuration: 0.34)
+                                .moveBy(x: -16, y: controller.isDiving ? 14 : 5, duration: 0.36),
+                                .fadeOut(withDuration: 0.36)
                             ]),
                             .removeFromParent()
                         ]))
@@ -1008,6 +1066,9 @@ public final class PlayerNode: SKNode {
         if controller.isFlying {
             return .fly
         }
+        if controller.isSwimming {
+            return .swim
+        }
         if controller.isDashing {
             return .dash
         }
@@ -1069,6 +1130,11 @@ public final class PlayerNode: SKNode {
 
         case .dash:
             return Self.runFastFrames[Int(elapsed * 32.0) % Self.runFastFrames.count]
+
+        case .swim:
+            // Rhythmic flutter-kick leg cycle paired with horizontal orientation & freestyle arms.
+            let kickFrames = [2, 6, 10, 14]
+            return kickFrames[Int(elapsed * 10.0) % kickFrames.count]
 
         case .fly:
             if outfitStage == 2 {

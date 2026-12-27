@@ -148,4 +148,52 @@ final class SwimPhysicsTests: XCTestCase {
         XCTAssertFalse(player.isDead)
         XCTAssertTrue(player.isSwimming)
     }
+
+    func testSwimDragDiveSpeedEnergyAndExitMomentumRestore() {
+        let water = SwimWaterVolume(
+            id: 5,
+            minX: 400,
+            maxX: 1400,
+            surfaceY: 40,
+            bedY: -30,
+            currentBoostX: 0,
+            exitRampSpan: 80,
+            exitTopY: 40
+        )
+        let runway = CGRect(x: -50, y: 0, width: 450, height: 40)
+        let player = PlayerController(startPosition: CGPoint(x: 10, y: 50))
+        player.setSwimWaters([water])
+
+        // Sprint up to high speed on dry ground before plunging into the pool.
+        for _ in 0..<90 {
+            player.advance(dt: dt, input: PlayerInput(), solidRects: [runway], isNearTakeoffEdge: false)
+            if player.position.x >= water.minX { break }
+        }
+        let preSwimVx = player.velocity.x
+        let energyBefore = player.energy
+
+        // Cruise settles noticeably below pre-swim sprint speed while recovering energy.
+        for _ in 0..<70 {
+            player.advance(dt: dt, input: PlayerInput(), solidRects: [runway], isNearTakeoffEdge: false)
+        }
+        let cruiseVx = player.velocity.x
+        XCTAssertTrue(player.isSwimming)
+        XCTAssertLessThan(cruiseVx, preSwimVx, "Water drag should slow sprint speed down to a readable swim pace")
+        XCTAssertGreaterThan(player.energy, energyBefore, "Swimming should gently recover stroke energy")
+
+        // Diving is slower and heavier than surface cruising.
+        for _ in 0..<60 {
+            player.advance(dt: dt, input: PlayerInput(slideHeld: true), solidRects: [runway], isNearTakeoffEdge: false)
+        }
+        let diveVx = player.velocity.x
+        XCTAssertLessThan(diveVx, cruiseVx, "Diving underwater should feel heavier and slower than surface cruising")
+
+        // Exiting onto the bank restores pre-swim momentum for the following uphill.
+        for _ in 0..<600 {
+            player.advance(dt: dt, input: PlayerInput(), solidRects: [runway], isNearTakeoffEdge: false)
+            if !player.isSwimming { break }
+        }
+        XCTAssertFalse(player.isSwimming)
+        XCTAssertGreaterThanOrEqual(player.velocity.x, preSwimVx * 0.88, "Exiting water should restore most pre-swim momentum")
+    }
 }

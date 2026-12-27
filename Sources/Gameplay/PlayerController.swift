@@ -165,6 +165,7 @@ public final class PlayerController {
     private var activeSlopeSurface: SlopeSurface?
     private var slopeEntrySpeed: CGFloat = GameConfig.initialVelocityX
     private var swimBaseSpeed: CGFloat = GameConfig.initialVelocityX
+    private var preSwimSpeed: CGFloat = GameConfig.initialVelocityX
     private var hydroDashTimer: TimeInterval = 0
     private var dolphinLeapCooldown: TimeInterval = 0
 
@@ -521,6 +522,7 @@ public final class PlayerController {
         activeSlopeSurface = nil
         slopeEntrySpeed = initialVx
         swimBaseSpeed = initialVx
+        preSwimSpeed = initialVx
         hydroDashTimer = 0
         dolphinLeapCooldown = 0
         cityRouteBoostTimer = 0
@@ -1437,9 +1439,11 @@ public final class PlayerController {
         airJumpsRemaining = activeAbility?.airJumps ?? 1
         hydroDashTimer = 0
 
-        let retainedVx = max(180, velocity.x * 0.88)
-        swimBaseSpeed = retainedVx
-        velocity.x = min(effectiveMaxVelocityX, retainedVx + water.currentBoostX)
+        preSwimSpeed = max(GameConfig.initialVelocityX, velocity.x)
+        swimBaseSpeed = preSwimSpeed
+        // Realistic water splash drag on entry: noticeably slower than rooftop sprinting while preserving momentum for exit.
+        let entryVx = max(150, min(preSwimSpeed * 0.76, 390)) + water.currentBoostX
+        velocity.x = min(effectiveMaxVelocityX, entryVx)
         velocity.y = min(-40, velocity.y * 0.48)
         swimSubmergeDepth = max(0, water.surfaceY - hitbox.midY)
 
@@ -1480,10 +1484,10 @@ public final class PlayerController {
             onTerrainEvent?(.hydroDash)
         }
 
-        // Dolphin leap when pressing jump near the water surface.
+        // Dolphin leap when pressing jump near the water surface — active burst rewards rhythmic skipping.
         if input.jumpJustPressed && hitbox.midY >= water.surfaceY - 22 {
-            velocity.y = max(velocity.y, GameConfig.maxJumpSpeed * 0.86)
-            velocity.x = min(effectiveMaxVelocityX, velocity.x + 28)
+            velocity.y = max(velocity.y, GameConfig.maxJumpSpeed * 0.88)
+            velocity.x = min(effectiveMaxVelocityX, velocity.x + 45)
             isSwimming = false
             isDiving = false
             activeSwimWater = nil
@@ -1506,15 +1510,20 @@ public final class PlayerController {
             onTerrainEvent?(.diveEnded)
         }
 
-        // Horizontal cruise/dive speed + basin current boost.
+        // Passive stroke energy recovery so long swims reward diving & hydro-dashing.
+        addEnergy((isDiving ? 0.10 : 0.06) * dt)
+
+        // Realistic water drag: calm, readable swim cruise (capped so high-speed runs still savor the water)
+        // and noticeably heavier speed while submerged diving.
         if hydroDashTimer > 0 {
             hydroDashTimer = max(0, hydroDashTimer - dt)
         } else {
-            let minCruise = max(120, swimBaseSpeed * (isDiving ? 0.82 : 0.96)) + water.currentBoostX
-            let maxCruise = max(minCruise, swimBaseSpeed * (isDiving ? 0.86 : 1.10)) + water.currentBoostX
-            let targetVx = isDiving ? minCruise : min(maxCruise, max(minCruise, velocity.x))
-            velocity.x += (targetVx - velocity.x) * min(1, fdt * 4.0)
-            velocity.x = min(effectiveMaxVelocityX, max(minCruise * 0.95, velocity.x))
+            let cruiseBase = max(170, min(swimBaseSpeed * 0.72, 340)) + water.currentBoostX
+            let diveBase = max(140, min(swimBaseSpeed * 0.56, 265)) + water.currentBoostX
+            let targetVx = isDiving ? diveBase : cruiseBase
+            let dragRate: CGFloat = velocity.x > targetVx ? 3.2 : 4.2
+            velocity.x += (targetVx - velocity.x) * min(1, fdt * dragRate)
+            velocity.x = min(effectiveMaxVelocityX, max(110, velocity.x))
         }
 
         // Vertical buoyancy vs diving.
@@ -1562,6 +1571,8 @@ public final class PlayerController {
         if position.x >= water.maxX || (onRamp && newBedY >= water.exitTopY - 0.5) {
             position.y = max(position.y, water.exitTopY + size.height * 0.5)
             velocity.y = max(0, velocity.y)
+            // Restore most of the pre-swim run speed so the runner enters the exit bank / uphill with momentum.
+            velocity.x = min(effectiveMaxVelocityX, max(velocity.x, preSwimSpeed * 0.90))
             isSwimming = false
             isDiving = false
             activeSwimWater = nil

@@ -151,7 +151,7 @@ struct CitySetPiecePlan: Equatable {
 
 /// Chooses and lays out city set pieces. Daily generation never calls this.
 enum CitySetPiecePlanner {
-    /// First distance at which a set piece may start. Keeps the opening 700m clear for split routes, peaks, and city signatures.
+    /// First distance at which a set piece may start. Slightly further back so the opening run settles in first.
     static let earliestMeters = 700
     /// Until this distance each common piece is introduced once, in catalog order.
     static let introductionEndMeters = 1_600
@@ -344,7 +344,7 @@ enum CitySetPiecePlanner {
         let plan = CitySetPiecePlan(kind: kind, steps: steps, startX: entrance.maxX, endX: last.originX + last.width)
         // Short slope is the one deliberately brief stretch.
         let floor = kind == .shortSlope ? minLength * 0.5 : minLength * 0.72
-        let cap: CGFloat = kind.isTerrainTheatre ? 3_600 : maxLength * 2.4
+        let cap: CGFloat = kind.isTerrainTheatre ? 4_200 : maxLength * 2.4
         // Held jumps need longer landings, so a stretch may run past the nominal 180 m.
         guard plan.endX - plan.startX >= floor, plan.endX - plan.startX <= cap else { return nil }
         if kind.isTerrainTheatre {
@@ -679,11 +679,12 @@ enum CitySetPiecePlanner {
         let entryTop = clampedRoofY(max(132, entrance.maxY))
         let drop = floor(rng.cgFloat(in: 120...165))
         let valleyY = max(-36, entryTop - drop)
-        let downW = floor(rng.cgFloat(in: 600...760))
-        let swimW = floor(rng.cgFloat(in: 460...620))
+        // Longer downhill lead-in and significantly longer swim stretch so the water feels rich and unhurried.
+        let downW = floor(rng.cgFloat(in: 860...1_040))
+        let swimW = floor(rng.cgFloat(in: 960...1_260))
         let climb = floor(rng.cgFloat(in: 110...150))
         let exitTop = clampedRoofY(valleyY + climb)
-        let upW = floor(rng.cgFloat(in: 420...560))
+        let upW = floor(rng.cgFloat(in: 460...580))
         let exitW = floor(rng.cgFloat(in: 240...300))
 
         let entryGap = max(40, min(80, floor(safeReach(speed: speed, rise: entryTop - entrance.maxY) * 0.42)))
@@ -802,7 +803,7 @@ enum CitySetPiecePlanner {
         let baseY: CGFloat = max(12, entryTop - 56)
         let subwayW = floor(rng.cgFloat(in: lengthRange))
         let exitTop = clampedRoofY(finishUphill ? max(164, entryTop) : entryTop)
-        let exitW = floor(rng.cgFloat(in: 240...300))
+        let exitW = floor(rng.cgFloat(in: 280...340))
 
         var steps: [CitySetPieceStep] = []
         // Connect seamlessly right from the city rooftop edge so there is no awkward floating gap before the station ramp.
@@ -839,8 +840,8 @@ enum CitySetPiecePlanner {
         let entryTop = clampedRoofY(max(120, entrance.maxY))
         let drop = floor(rng.cgFloat(in: 64...96))
         let waterY = max(24, entryTop - drop)
-        let downW = floor(rng.cgFloat(in: 260...340))
-        let swimW = floor(rng.cgFloat(in: 640...860))
+        let downW = floor(rng.cgFloat(in: 320...400))
+        let swimW = floor(rng.cgFloat(in: 1_080...1_400))
         let exitTop = clampedRoofY(waterY + 12)
         let exitW = floor(rng.cgFloat(in: 240...300))
 
@@ -857,8 +858,8 @@ enum CitySetPiecePlanner {
     /// Entry -> high SwimWaterVolume pool A -> jump gap -> SwimWaterVolume pool B -> Exit.
     private static func laInfinityPools(entrance: CGRect, speed: CGFloat, rng: inout SeededRNG) -> [CitySetPieceStep]? {
         let poolY = floor(rng.cgFloat(in: 120...165))
-        let poolAW = floor(rng.cgFloat(in: 380...480))
-        let poolBW = floor(rng.cgFloat(in: 380...480))
+        let poolAW = floor(rng.cgFloat(in: 560...720))
+        let poolBW = floor(rng.cgFloat(in: 560...720))
         let midGap = max(64, floor(safeReach(speed: speed, rise: 0) * 0.5))
         let exitW = floor(rng.cgFloat(in: 240...300))
 

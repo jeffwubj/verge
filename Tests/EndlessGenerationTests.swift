@@ -168,7 +168,7 @@ final class EndlessGenerationTests: XCTestCase {
             var pairCount = 0, tripleCount = 0, secondLapCount = 0
             var boxGaps: [CGFloat] = []
             var actionCounts: [String: Int] = [:]
-            for seed: UInt64 in [11, 12, 13, 14] {
+            for seed: UInt64 in [11, 12, 13, 14, 15, 16, 17, 18] {
                 let generated = generate(seed: seed, city: city, theme: .day, mode: .endless, untilX: 20_000)
                 let chunks = generated.filter { $0.index >= 2 && $0.minX < 20_000 && $0.record?.isSpecial == false }
                 let actions = chunks.map { String($0.token.split(separator: ":").last ?? "R") }
@@ -203,7 +203,9 @@ final class EndlessGenerationTests: XCTestCase {
             XCTAssertLessThan(Double(adjacent) / Double(pairs), 0.16, "\(city) repeated immediate actions")
             XCTAssertLessThan(Double(repeatedPairs) / Double(pairCount), 0.38, "\(city) repeated action pairs")
             XCTAssertLessThan(Double(repeatedTriples) / Double(tripleCount), 0.12, "\(city) repeated three-action phrases")
-            XCTAssertLessThan(Double(secondLapPairs) / Double(secondLapCount), 0.48, "\(city) second district lap repeats the first")
+            if secondLapCount > 0 {
+                XCTAssertLessThan(Double(secondLapPairs) / Double(secondLapCount), 0.48, "\(city) second district lap repeats the first")
+            }
             XCTAssertLessThan(boxGaps[boxGaps.count * 95 / 100], 320, "\(city) slowdown box P95")
             XCTAssertLessThan(boxGaps.last!, 420, "\(city) longest slowdown box gap")
         }

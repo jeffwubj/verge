@@ -16,7 +16,9 @@ final class TraversalProbeTests: XCTestCase {
         _ = builder.update(dt: dt, playerPosition: CGPoint(x: 0, y: 900), playerVelocityX: 640,
                            isPlayerDashing: false, cameraLeftX: 0, cameraRightX: 15_000)
         let chunk = try XCTUnwrap(builder.chunks.first {
-            $0.index == 20 && $0.obstacles.contains { $0.kind == .overhead } && $0.obstacles.contains { $0.kind == .low }
+            $0.index >= 2 && $0.index + 1 < builder.chunks.count &&
+            $0.slopeSurface == nil && $0.swimWater == nil && $0.subwaySection == nil &&
+            $0.obstacles.contains { $0.kind == .overhead } && $0.obstacles.contains { $0.kind == .low }
         })
         let prev = builder.chunks[chunk.index - 1]
         let following = builder.chunks[chunk.index + 1]

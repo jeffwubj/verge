@@ -290,4 +290,52 @@ final class TerrainIntegrationTests: XCTestCase {
         }
         XCTAssertGreaterThan(checked, 0, "Expected to verify at least one subway entry ramp seam")
     }
+
+    func testDistinctDeathPhysicsAcrossAllScenarios() {
+        let dt = 1.0 / 60.0
+
+        // 1. Subway express punt: brief hang, then strong backward-upward launch.
+        let express = PlayerController()
+        express.reset(at: CGPoint(x: 200, y: 110))
+        _ = express.applySubwayExpressHit(liftY: 160)
+        XCTAssertEqual(express.deathVisualCause, .subwayExpress)
+        XCTAssertLessThan(express.velocity.x, -200)
+        XCTAssertGreaterThan(express.velocity.y, 250)
+        let startExpressX = express.position.x
+        for _ in 0..<2 { _ = express.advance(dt: dt, input: PlayerInput(), solidRects: [], isNearTakeoffEdge: false) }
+        XCTAssertEqual(express.position.x, startExpressX, accuracy: 0.01, "Express impact should hold briefly")
+        for _ in 0..<10 { _ = express.advance(dt: dt, input: PlayerInput(), solidRects: [], isNearTakeoffEdge: false) }
+        XCTAssertLessThan(express.position.x, startExpressX - 10)
+
+        // 2. Third-rail electrocution: 0.34s freeze-jolt in place, then hop & collapse.
+        let rail = PlayerController()
+        rail.reset(at: CGPoint(x: 200, y: 110))
+        _ = rail.applySubwayShock()
+        XCTAssertEqual(rail.deathVisualCause, .thirdRail)
+        let railStart = rail.position
+        for _ in 0..<15 { _ = rail.advance(dt: dt, input: PlayerInput(), solidRects: [], isNearTakeoffEdge: false) }
+        XCTAssertEqual(rail.position.x, railStart.x, accuracy: 0.01)
+        XCTAssertEqual(rail.position.y, railStart.y, accuracy: 0.01)
+        for _ in 0..<15 { _ = rail.advance(dt: dt, input: PlayerInput(), solidRects: [], isNearTakeoffEdge: false) }
+        XCTAssertNotEqual(rail.position.y, railStart.y, "Runner should collapse after the jolt window")
+
+        // 3. Boss catch: stays in place with zero launch.
+        let caught = PlayerController()
+        caught.reset(at: CGPoint(x: 200, y: 110))
+        _ = caught.kill(reason: .bossCatch)
+        let caughtStart = caught.position
+        for _ in 0..<20 { _ = caught.advance(dt: dt, input: PlayerInput(), solidRects: [], isNearTakeoffEdge: false) }
+        XCTAssertEqual(caught.position, caughtStart)
+        XCTAssertEqual(caught.velocity, .zero)
+
+        // 4. Projectile, bomb, cityCast all knock back ballistically instead of freezing.
+        for reason in [DeathReason.bomb, .bossProjectile, .cityCast] {
+            let runner = PlayerController()
+            runner.reset(at: CGPoint(x: 200, y: 110))
+            _ = runner.kill(reason: reason)
+            let startX = runner.position.x
+            for _ in 0..<12 { _ = runner.advance(dt: dt, input: PlayerInput(), solidRects: [], isNearTakeoffEdge: false) }
+            XCTAssertLessThan(runner.position.x, startX - 10, "\(reason) should knock the runner backward")
+        }
+    }
 }

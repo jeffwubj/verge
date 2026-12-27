@@ -137,6 +137,7 @@ public final class PlayerNode: SKNode {
     private var lastDashCounter: Int = 0
     private var lastFlightCounter: Int = 0
     private var wasOnFloor: Bool = true
+    private var wasDead: Bool = false
     private var hasSynced: Bool = false
 
     // MARK: - Initialization
@@ -380,6 +381,7 @@ public final class PlayerNode: SKNode {
         lastDashCounter = 0
         lastFlightCounter = 0
         wasOnFloor = true
+        wasDead = false
         hasSynced = false
         outfitStage = 0
 
@@ -417,6 +419,253 @@ public final class PlayerNode: SKNode {
         waterMask.size = CGSize(width: 120, height: 240)
         waterMask.position = .zero
         applyFrame(index: 0, force: true)
+    }
+
+    // MARK: - Scenario Death Choreography
+
+    private func applyDeathPose(controller: PlayerController, dt: TimeInterval) {
+        let cause = controller.deathVisualCause ?? controller.deathReason.map(DeathVisualCause.from) ?? .fall
+        let t = controller.deathElapsed
+        let fdt = CGFloat(dt)
+        sprite.xScale = 1.0
+        sprite.yScale = 1.0
+        sprite.position = Self.standingSpriteOffset
+        sprite.alpha = 0.96
+
+        switch cause {
+        case .wall:
+            if t < 0.09 {
+                // Brief impact flatten against the concrete wall.
+                sprite.xScale = 0.72
+                sprite.yScale = 1.24
+                sprite.color = .white
+                sprite.colorBlendFactor = 0.75
+                sprite.zRotation = 0.14
+            } else {
+                applyPlayerTint()
+                sprite.zRotation += fdt * -8.0
+            }
+        case .fall:
+            applyPlayerTint()
+            sprite.zRotation += fdt * -9.5
+            sprite.alpha = max(0.35, 1.0 - CGFloat(t) * 0.9)
+        case .bomb:
+            if t < 0.10 {
+                sprite.xScale = 1.22
+                sprite.yScale = 0.84
+                sprite.color = UIColor(red: 1.0, green: 0.76, blue: 0.25, alpha: 1)
+                sprite.colorBlendFactor = 0.90
+            } else {
+                sprite.color = UIColor(red: 0.16, green: 0.14, blue: 0.14, alpha: 1)
+                sprite.colorBlendFactor = 0.62
+            }
+            sprite.zRotation += fdt * 11.0
+        case .water:
+            let sinkBob = sin(CGFloat(t) * 5.2) * 1.4
+            let targetAngle: CGFloat = min(-0.85, -0.85 - CGFloat(t) * 0.42)
+            sprite.zRotation = max(-1.22, targetAngle)
+            sprite.position = CGPoint(x: Self.standingSpriteOffset.x, y: Self.standingSpriteOffset.y + sinkBob)
+            sprite.color = UIColor(red: 0.35, green: 0.62, blue: 0.78, alpha: 1)
+            sprite.colorBlendFactor = 0.45
+            sprite.alpha = 1.0
+        case .bossProjectile:
+            if t < 0.09 {
+                sprite.color = .white
+                sprite.colorBlendFactor = 0.82
+                sprite.xScale = 0.86
+                sprite.yScale = 1.14
+            } else {
+                applyPlayerTint()
+            }
+            sprite.zRotation += fdt * 7.6
+        case .cityCast:
+            if t < 0.09 {
+                sprite.color = UIColor(red: 1.0, green: 0.92, blue: 0.68, alpha: 1)
+                sprite.colorBlendFactor = 0.75
+                sprite.xScale = 1.16
+                sprite.yScale = 0.86
+            } else {
+                applyPlayerTint()
+            }
+            sprite.zRotation += fdt * 8.2
+        case .bossCatch:
+            // Caught by the boss: zero spinning! Slump forward defeated with a brief shock flash.
+            if t < 0.10 {
+                sprite.color = .white
+                sprite.colorBlendFactor = 0.70
+                sprite.xScale = 1.10
+                sprite.yScale = 0.92
+            } else {
+                sprite.color = UIColor(red: 0.42, green: 0.44, blue: 0.50, alpha: 1)
+                sprite.colorBlendFactor = 0.38
+                sprite.xScale = 1.06
+                sprite.yScale = 0.86
+            }
+            let shake: CGFloat = (t < 0.25 && !MotionEffectsPolicy.prefersReducedMotion) ? sin(CGFloat(t) * 65.0) * 1.4 : 0
+            sprite.position = CGPoint(x: Self.standingSpriteOffset.x + shake, y: Self.standingSpriteOffset.y - CGFloat(min(4.0, t * 8.0)))
+            sprite.zRotation = Self.lerpAngle(from: sprite.zRotation, to: 0.28, t: min(1.0, fdt * 10.0))
+        case .subwayExpress:
+            if t < 0.11 {
+                sprite.color = UIColor(red: 1.0, green: 0.95, blue: 0.60, alpha: 1)
+                sprite.colorBlendFactor = 0.92
+                sprite.xScale = 0.70
+                sprite.yScale = 1.32
+            } else {
+                applyPlayerTint()
+            }
+            sprite.zRotation += fdt * -12.5
+        case .thirdRail:
+            if t < 0.34 {
+                // High-voltage strobe X-ray flicker + violent micro-jitter on the rail.
+                let phase = Int(t * 25.0) % 3
+                if phase == 0 {
+                    sprite.color = UIColor(red: 0.62, green: 0.98, blue: 1.0, alpha: 1)
+                    sprite.colorBlendFactor = 0.95
+                } else if phase == 1 {
+                    sprite.color = .white
+                    sprite.colorBlendFactor = 0.92
+                } else {
+                    sprite.color = UIColor(red: 0.08, green: 0.10, blue: 0.14, alpha: 1)
+                    sprite.colorBlendFactor = 0.88
+                }
+                let jitterX: CGFloat = MotionEffectsPolicy.prefersReducedMotion ? 0 : sin(CGFloat(t) * 90.0) * 2.4
+                let jitterY: CGFloat = MotionEffectsPolicy.prefersReducedMotion ? 0 : cos(CGFloat(t) * 110.0) * 1.8
+                sprite.position = CGPoint(x: Self.standingSpriteOffset.x + jitterX, y: Self.standingSpriteOffset.y + jitterY)
+                sprite.xScale = phase == 1 ? 1.12 : 0.94
+                sprite.yScale = phase == 1 ? 0.92 : 1.08
+                sprite.zRotation = phase == 0 ? 0.10 : -0.10
+            } else {
+                // Charred collapse.
+                sprite.color = UIColor(red: 0.14, green: 0.14, blue: 0.16, alpha: 1)
+                sprite.colorBlendFactor = 0.68
+                sprite.zRotation = Self.lerpAngle(from: sprite.zRotation, to: -1.45, t: min(1.0, fdt * 9.0))
+            }
+        }
+    }
+
+    private func spawnDeathBurst(cause: DeathVisualCause, at origin: CGPoint, in parent: SKNode) {
+        let reduced = MotionEffectsPolicy.prefersReducedMotion
+        switch cause {
+        case .wall:
+            spawnDustPuff(at: origin, count: MotionEffectsPolicy.scaledParticleCount(12), in: parent, color: UIColor(white: 0.90, alpha: 0.92))
+            if !reduced {
+                for i in 0..<6 {
+                    let chip = SKSpriteNode(color: i.isMultiple(of: 2) ? UIColor(white: 0.36, alpha: 1) : UIColor(white: 0.72, alpha: 1), size: CGSize(width: 4, height: 4))
+                    chip.position = CGPoint(x: origin.x + 6, y: origin.y + CGFloat.random(in: -6...10))
+                    chip.zPosition = zPosition + 1.5
+                    if MotionEffectsPolicy.attachTransient(chip, to: parent) {
+                        let out = SKAction.moveBy(x: -CGFloat.random(in: 24...56), y: CGFloat.random(in: 18...44), duration: 0.24)
+                        out.timingMode = .easeOut
+                        let drop = SKAction.moveBy(x: -18, y: -58, duration: 0.30)
+                        drop.timingMode = .easeIn
+                        chip.run(.sequence([.group([.sequence([out, drop]), .rotate(byAngle: 4.5, duration: 0.54)]), .fadeOut(withDuration: 0.12), .removeFromParent()]))
+                    }
+                }
+            }
+        case .fall:
+            if !reduced {
+                for _ in 0..<5 {
+                    let line = SKShapeNode(rect: CGRect(x: -1, y: -12, width: 2, height: 24), cornerRadius: 1)
+                    line.fillColor = UIColor(white: 1.0, alpha: 0.65)
+                    line.strokeColor = .clear
+                    line.position = CGPoint(x: origin.x + CGFloat.random(in: -14...14), y: origin.y + 12)
+                    line.zPosition = zPosition - 0.5
+                    if MotionEffectsPolicy.attachTransient(line, to: parent) {
+                        line.run(.sequence([.group([.moveBy(x: 0, y: 54, duration: 0.32), .fadeOut(withDuration: 0.32)]), .removeFromParent()]))
+                    }
+                }
+            }
+        case .bomb:
+            spawnJumpRing(at: origin, in: parent, color: UIColor(red: 1.0, green: 0.65, blue: 0.16, alpha: 1))
+            spawnDustPuff(at: origin, count: MotionEffectsPolicy.scaledParticleCount(16), in: parent, color: UIColor(red: 0.22, green: 0.20, blue: 0.20, alpha: 0.95))
+            if !reduced {
+                for i in 0..<8 {
+                    let angle = CGFloat(i) * (.pi / 4.0)
+                    let ember = SKSpriteNode(color: i.isMultiple(of: 2) ? UIColor(red: 1.0, green: 0.85, blue: 0.25, alpha: 1) : UIColor(red: 1.0, green: 0.38, blue: 0.12, alpha: 1), size: CGSize(width: 6, height: 3))
+                    ember.position = origin
+                    ember.zRotation = angle
+                    ember.zPosition = zPosition + 1.6
+                    if MotionEffectsPolicy.attachTransient(ember, to: parent) {
+                        ember.run(.sequence([.group([.moveBy(x: cos(angle) * 58, y: sin(angle) * 58, duration: 0.34), .fadeOut(withDuration: 0.34)]), .removeFromParent()]))
+                    }
+                }
+            }
+        case .water:
+            if !reduced {
+                for i in 0..<7 {
+                    let b = SKShapeNode(circleOfRadius: CGFloat.random(in: 2.0...3.8))
+                    b.strokeColor = .white
+                    b.fillColor = UIColor(red: 0.72, green: 0.94, blue: 1.0, alpha: 0.40)
+                    b.lineWidth = 1.0
+                    b.position = CGPoint(x: origin.x + CGFloat.random(in: -12...12), y: origin.y - 6)
+                    b.zPosition = zPosition + 1.2
+                    if MotionEffectsPolicy.attachTransient(b, to: parent) {
+                        let delay = SKAction.wait(forDuration: Double(i) * 0.06)
+                        b.run(.sequence([delay, .group([.moveBy(x: CGFloat.random(in: -6...6), y: 28, duration: 0.48), .fadeOut(withDuration: 0.48)]), .removeFromParent()]))
+                    }
+                }
+            }
+        case .bossProjectile:
+            spawnJumpRing(at: origin, in: parent, color: .white)
+            if !reduced {
+                // Scattering white office paper sheets on hit!
+                for _ in 0..<6 {
+                    let sheet = SKSpriteNode(color: UIColor(white: 0.98, alpha: 0.95), size: CGSize(width: 7, height: 5))
+                    sheet.position = origin
+                    sheet.zPosition = zPosition + 1.5
+                    if MotionEffectsPolicy.attachTransient(sheet, to: parent) {
+                        let move = SKAction.moveBy(x: CGFloat.random(in: -48...22), y: CGFloat.random(in: 18...52), duration: 0.48)
+                        move.timingMode = .easeOut
+                        sheet.run(.sequence([.group([move, .rotate(byAngle: CGFloat.random(in: -5...5), duration: 0.48), .fadeOut(withDuration: 0.48)]), .removeFromParent()]))
+                    }
+                }
+            }
+        case .cityCast:
+            spawnJumpRing(at: origin, in: parent, color: UIColor(red: 1.0, green: 0.88, blue: 0.45, alpha: 1))
+            spawnDustPuff(at: origin, count: MotionEffectsPolicy.scaledParticleCount(12), in: parent, color: UIColor(white: 0.94, alpha: 0.90))
+        case .bossCatch:
+            if !reduced {
+                let mark = SKShapeNode(rect: CGRect(x: -2, y: -6, width: 4, height: 12), cornerRadius: 2)
+                mark.fillColor = UIColor(red: 1.0, green: 0.28, blue: 0.22, alpha: 1)
+                mark.strokeColor = .white
+                mark.lineWidth = 1.0
+                mark.position = CGPoint(x: origin.x + 2, y: origin.y + 24)
+                mark.zPosition = zPosition + 2.0
+                if MotionEffectsPolicy.attachTransient(mark, to: parent) {
+                    mark.run(.sequence([.group([.moveBy(x: 0, y: 14, duration: 0.36), .scale(to: 1.35, duration: 0.16), .fadeOut(withDuration: 0.36)]), .removeFromParent()]))
+                }
+            }
+        case .subwayExpress:
+            spawnJumpRing(at: origin, in: parent, color: UIColor(red: 1.0, green: 0.88, blue: 0.22, alpha: 1))
+            if !reduced {
+                for _ in 0..<12 {
+                    let spark = SKSpriteNode(color: Bool.random() ? .white : UIColor(red: 1.0, green: 0.72, blue: 0.14, alpha: 1), size: CGSize(width: 9, height: 2.5))
+                    spark.position = origin
+                    let angle = CGFloat.random(in: (.pi * 0.62)...(.pi * 1.18))
+                    spark.zRotation = angle
+                    spark.zPosition = zPosition + 1.8
+                    if MotionEffectsPolicy.attachTransient(spark, to: parent) {
+                        spark.run(.sequence([.group([.moveBy(x: cos(angle) * CGFloat.random(in: 45...95), y: sin(angle) * CGFloat.random(in: 35...75), duration: 0.36), .fadeOut(withDuration: 0.36)]), .removeFromParent()]))
+                    }
+                }
+            }
+        case .thirdRail:
+            spawnJumpRing(at: origin, in: parent, color: UIColor(red: 0.45, green: 0.96, blue: 1.0, alpha: 1))
+            spawnDustPuff(at: origin, count: MotionEffectsPolicy.scaledParticleCount(10), in: parent, color: UIColor(red: 0.22, green: 0.24, blue: 0.28, alpha: 0.88))
+            if !reduced {
+                for i in 0..<10 {
+                    let arc = SKSpriteNode(color: i.isMultiple(of: 2) ? .white : UIColor(red: 0.42, green: 0.96, blue: 1.0, alpha: 1), size: CGSize(width: 11, height: 2.2))
+                    let angle = CGFloat(i) * (.pi / 5.0)
+                    arc.position = origin
+                    arc.zRotation = angle + 0.35
+                    arc.zPosition = zPosition + 1.9
+                    if MotionEffectsPolicy.attachTransient(arc, to: parent) {
+                        let blink = SKAction.sequence([.fadeAlpha(to: 0.1, duration: 0.05), .fadeAlpha(to: 1.0, duration: 0.05)])
+                        arc.run(.sequence([.group([.moveBy(x: cos(angle) * 34, y: sin(angle) * 34, duration: 0.32), .repeat(blink, count: 3)]), .fadeOut(withDuration: 0.08), .removeFromParent()]))
+                    }
+                }
+            }
+        }
     }
 
     /// Hides whatever part of the runner has gone under the canal or translucent swim water.
@@ -615,6 +864,13 @@ public final class PlayerNode: SKNode {
             dashImpactFlashTimer = max(0, dashImpactFlashTimer - safeDt)
         }
 
+        // Trigger a one-shot scenario-specific death VFX burst on the frame the runner dies.
+        if controller.isDead && !wasDead, let parent {
+            let cause = controller.deathVisualCause ?? controller.deathReason.map(DeathVisualCause.from) ?? .fall
+            spawnDeathBurst(cause: cause, at: controller.position, in: parent)
+        }
+        wasDead = controller.isDead
+
         // Determine target animation state.
         let targetState = resolvedState(for: controller)
         if targetState != currentState {
@@ -705,20 +961,8 @@ public final class PlayerNode: SKNode {
                     sprite.xScale = 0.90
                     sprite.yScale = 1.12
                     sprite.position = Self.standingSpriteOffset
-                } else if controller.isDead, controller.deathReason == .water {
-                    // Soaked and tipping into the canal, not spinning away like a fall off the roof.
-                    sprite.zRotation = -0.85
-                    sprite.xScale = 1.0
-                    sprite.yScale = 1.0
-                    sprite.position = Self.standingSpriteOffset
-                    sprite.color = UIColor(red: 0.35, green: 0.62, blue: 0.78, alpha: 1)
-                    sprite.colorBlendFactor = 0.42
-                    sprite.alpha = 1
                 } else if controller.isDead {
-                    sprite.xScale = 1.0
-                    sprite.yScale = 1.0
-                    sprite.position = Self.standingSpriteOffset
-                    sprite.zRotation += CGFloat(safeDt) * -6.5
+                    applyDeathPose(controller: controller, dt: safeDt)
                 } else if controller.isSwimming {
                     // Dedicated horizontal freestyle swimming pose + explosive aqua-jet torpedo VFX on hydro dash.
                     let hydro = controller.isHydroDashing

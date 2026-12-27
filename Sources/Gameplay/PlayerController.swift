@@ -14,6 +14,32 @@ public enum DeathReason: String, Equatable {
     case water
 }
 
+/// Fine-grained visual/physics death choreography key so subway hits and electrocution
+/// get unmistakable outros while preserving `DeathReason` localization and telemetry.
+public enum DeathVisualCause: String, Equatable {
+    case wall
+    case fall
+    case bomb
+    case water
+    case bossProjectile
+    case cityCast
+    case bossCatch
+    case subwayExpress
+    case thirdRail
+
+    public static func from(_ reason: DeathReason) -> DeathVisualCause {
+        switch reason {
+        case .wall:           return .wall
+        case .fall:           return .fall
+        case .bomb:           return .bomb
+        case .water:          return .water
+        case .bossProjectile: return .bossProjectile
+        case .cityCast:       return .cityCast
+        case .bossCatch:      return .bossCatch
+        }
+    }
+}
+
 /// Per-frame player control snapshot fed into `PlayerController.advance(...)`.
 public struct PlayerInput: Equatable {
     public var jumpHeld: Bool
@@ -236,7 +262,7 @@ public final class PlayerController {
             airJumpsRemaining = max(airJumpsRemaining, 1)
             return [.shieldSaved]
         }
-        return kill(reason: .wall)
+        return kill(reason: .wall, visualCause: .subwayExpress)
     }
 
     /// Lethal live third-rail shock on L0: shield or briefcase guard absorbs & pops upward;
@@ -257,7 +283,7 @@ public final class PlayerController {
             airJumpsRemaining = max(airJumpsRemaining, 1)
             return [.shieldSaved]
         }
-        return kill(reason: .wall)
+        return kill(reason: .wall, visualCause: .thirdRail)
     }
 
     /// Launches from a city route prop; the usual collision and abyss rules still apply.
@@ -287,6 +313,9 @@ public final class PlayerController {
     // MARK: - Additional Exposed State for Visuals / Audio
 
     public private(set) var deathReason: DeathReason?
+    public private(set) var deathVisualCause: DeathVisualCause?
+    public private(set) var deathElapsed: TimeInterval = 0
+    private var thirdRailCollapseTriggered: Bool = false
     /// Water surface the runner sank under. Nil unless the death was a canal miss.
     public private(set) var waterSurfaceY: CGFloat?
     /// 0 at the splash, 1 once the body has sunk under the canal.
@@ -527,6 +556,9 @@ public final class PlayerController {
         epitaphKey = DeathReason.fall.rawValue
 
         deathReason = nil
+        deathVisualCause = nil
+        deathElapsed = 0
+        thirdRailCollapseTriggered = false
         waterSurfaceY = nil
         stumbleTimer = 0
         jumpHoldTimer = -1
@@ -755,11 +787,15 @@ public final class PlayerController {
 
     /// Terminates the current run with the given reason and contextual epitaph key.
     @discardableResult
-    public func kill(reason: DeathReason) -> [PlayerEvent] {
+    public func kill(reason: DeathReason, visualCause: DeathVisualCause? = nil) -> [PlayerEvent] {
         guard !isDead else { return [] }
 
+        let cause = visualCause ?? DeathVisualCause.from(reason)
         isDead = true
         deathReason = reason
+        deathVisualCause = cause
+        deathElapsed = 0
+        thirdRailCollapseTriggered = false
         epitaphKey = reason.rawValue
         isDashing = false
         isFlying = false
@@ -774,13 +810,35 @@ public final class PlayerController {
         jumpBufferTimer = 0
         coyoteTimer = 0
 
-        if reason == .wall || reason == .bomb {
-            velocity.x = 0
-        }
-        if reason == .water {
+        switch cause {
+        case .wall:
+            velocity.x = -65
+            velocity.y = 115
+        case .fall:
+            velocity.x *= 0.45
+            velocity.y = min(velocity.y, -120)
+        case .bomb:
+            velocity.x = -155
+            velocity.y = 260
+        case .water:
             // The canal takes the run. Horizontal speed dies in the water, and the body sinks.
             velocity.x *= 0.35
             velocity.y = -70
+        case .bossProjectile:
+            velocity.x = -110
+            velocity.y = 185
+        case .cityCast:
+            velocity.x = -125
+            velocity.y = 210
+        case .bossCatch:
+            velocity.x = 0
+            velocity.y = 0
+        case .subwayExpress:
+            velocity.x = -230
+            velocity.y = 320
+        case .thirdRail:
+            velocity.x = 0
+            velocity.y = 0
         }
 
         return [.died(reason: reason)]
@@ -790,21 +848,22 @@ public final class PlayerController {
     @discardableResult
     public func drown(surfaceY: CGFloat) -> [PlayerEvent] {
         waterSurfaceY = surfaceY
-        return kill(reason: .water)
+        return kill(reason: .water, visualCause: .water)
     }
 
     // MARK: - Single Sub-step
 
     private func stepDead(dt: TimeInterval) {
-        // Mirror original Canabalt: wall/bomb deaths drop vertically off screen under gravity.
-        if deathReason == .wall || deathReason == .bomb {
-            velocity.y = max(velocity.y - GameConfig.gravity * CGFloat(dt), -Self.deathMaxFallSpeed)
-            position.y += velocity.y * CGFloat(dt)
-        } else if deathReason == .water {
+        let fdt = CGFloat(dt)
+        deathElapsed += dt
+        let cause = deathVisualCause ?? deathReason.map(DeathVisualCause.from) ?? .fall
+
+        switch cause {
+        case .water:
             // Sink under the surface and stop. A canal death does not keep falling like a gap.
             velocity.x *= CGFloat(pow(0.08, dt))
-            position.x += velocity.x * CGFloat(dt)
-            position.y += velocity.y * CGFloat(dt)
+            position.x += velocity.x * fdt
+            position.y += velocity.y * fdt
             if let surface = waterSurfaceY {
                 let submerged = Self.waterRestY(surface: surface)
                 if position.y < submerged {
@@ -812,6 +871,39 @@ public final class PlayerController {
                     velocity.y = 0
                 }
             }
+        case .bossCatch:
+            // Caught by the boss: slump in place instead of spinning away.
+            velocity = .zero
+        case .thirdRail:
+            // Brief electric freeze-jolt on the rail, then hop and collapse.
+            if deathElapsed < 0.34 {
+                return
+            }
+            if !thirdRailCollapseTriggered {
+                thirdRailCollapseTriggered = true
+                velocity.x = -42
+                velocity.y = 125
+            }
+            velocity.y = max(velocity.y - GameConfig.gravity * fdt, -Self.deathMaxFallSpeed)
+            position.x += velocity.x * fdt
+            position.y += velocity.y * fdt
+        case .wall, .subwayExpress:
+            // Crisp impact hang frame before ballistic recoil and drop.
+            if deathElapsed < 0.055 {
+                return
+            }
+            velocity.y = max(velocity.y - GameConfig.gravity * fdt, -Self.deathMaxFallSpeed)
+            position.x += velocity.x * fdt
+            position.y += velocity.y * fdt
+        case .bomb, .bossProjectile, .cityCast:
+            velocity.y = max(velocity.y - GameConfig.gravity * fdt, -Self.deathMaxFallSpeed)
+            position.x += velocity.x * fdt
+            position.y += velocity.y * fdt
+        case .fall:
+            velocity.x *= CGFloat(pow(0.35, dt))
+            velocity.y = max(velocity.y - GameConfig.gravity * fdt, -Self.deathMaxFallSpeed)
+            position.x += velocity.x * fdt
+            position.y += velocity.y * fdt
         }
     }
 
@@ -1906,6 +1998,24 @@ public final class PlayerController {
         return target
     }
 
+    /// Returns `true` when `rect` extends above the flight ceiling (e.g. a hallway upper facade)
+    /// and there is clear corridor space underneath it to slip through.
+    private func hasOpenCorridorUnder(_ rect: CGRect, in solidRects: [CGRect]) -> Bool {
+        guard rect.maxY + size.height * 0.5 > GameConfig.flightMaxY + 0.01 else { return false }
+        let neededHeight = size.height + 4
+        let corridorTop = rect.minY
+        guard corridorTop - neededHeight >= 0 else { return false }
+        let corridor = CGRect(
+            x: rect.minX + 2,
+            y: corridorTop - neededHeight,
+            width: min(max(12, rect.width - 4), 48),
+            height: neededHeight - 0.5
+        )
+        return !solidRects.contains { other in
+            other != rect && other.intersects(corridor)
+        }
+    }
+
     private func resolveFlightHorizontal(
         dt: CGFloat,
         solidRects: [CGRect],
@@ -1918,6 +2028,7 @@ public final class PlayerController {
         let descent = max(0, -velocity.y * dt)
 
         var blockedX: CGFloat?
+        var blockedRect: CGRect?
         var wallHitThisStep = false
         var edgeRoof: CGRect?
         let wasSlidingUpWall = flightWallBumpCooldownActive
@@ -1969,7 +2080,10 @@ public final class PlayerController {
             }
 
             let clearX = rect.minX - size.width * 0.5
-            blockedX = min(blockedX ?? clearX, clearX)
+            if blockedX == nil || clearX < blockedX! {
+                blockedX = clearX
+                blockedRect = rect
+            }
             wallHitThisStep = true
         }
 
@@ -1982,14 +2096,23 @@ public final class PlayerController {
                 flightWallHeldSpeed = velocity.x
             }
             velocity.x = 0
-            // After the finger has steered, an unheld contact keeps the steered speed, so a
-            // released finger can drop along the face and pick a way under instead of being
-            // shoved back up. Any other contact slides up the face. The climb builds at the
-            // steering acceleration rather than snapping to full climb speed, and the runner
-            // stays on the near side.
-            let steeringDown = !climbing && flightSteeredSinceTakeoff
-            if !steeringDown {
-                velocity.y = min(GameConfig.flightClimbSpeed, max(velocity.y, 0) + GameConfig.flightSteerAccel * dt)
+            // Hallway upper facades rise to y=480+, well past `flightMaxY`. Pressing UP against
+            // one would otherwise pin the runner dead forever at the sky cap. Guide them cleanly
+            // downward into the open glass corridor underneath so flight never soft-locks.
+            if let blockedRect,
+               hasOpenCorridorUnder(blockedRect, in: solidRects),
+               (climbing || position.y >= GameConfig.flightMaxY - 14) {
+                velocity.y = -GameConfig.flightDescendSpeed
+            } else {
+                // After the finger has steered, an unheld contact keeps the steered speed, so a
+                // released finger can drop along the face and pick a way under instead of being
+                // shoved back up. Any other contact slides up the face. The climb builds at the
+                // steering acceleration rather than snapping to full climb speed, and the runner
+                // stays on the near side.
+                let steeringDown = !climbing && flightSteeredSinceTakeoff
+                if !steeringDown {
+                    velocity.y = min(GameConfig.flightClimbSpeed, max(velocity.y, 0) + GameConfig.flightSteerAccel * dt)
+                }
             }
         } else {
             if flightWallHeldSpeed > 0 {

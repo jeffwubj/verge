@@ -1333,13 +1333,20 @@ public final class GameScene: SKScene {
         let tAfterBG = CACurrentMediaTime()
         #endif
 
-        // Delayed transition into gameOver card so fall/impact reads dramatically.
+        // Delayed transition into gameOver card so each scenario's death outro plays cleanly.
         if controller.isDead {
             if deathDelayTimer < 0 {
-                switch controller.deathReason {
-                case .fall: deathDelayTimer = 0.35
-                case .water: deathDelayTimer = 0.95
-                default: deathDelayTimer = 0.62
+                let cause = controller.deathVisualCause ?? controller.deathReason.map(DeathVisualCause.from) ?? .fall
+                switch cause {
+                case .fall:           deathDelayTimer = 0.55
+                case .wall:           deathDelayTimer = 0.78
+                case .bomb:           deathDelayTimer = 0.85
+                case .water:          deathDelayTimer = 0.95
+                case .bossProjectile: deathDelayTimer = 0.78
+                case .cityCast:       deathDelayTimer = 0.78
+                case .bossCatch:      deathDelayTimer = 0.85
+                case .subwayExpress:  deathDelayTimer = 0.90
+                case .thirdRail:      deathDelayTimer = 0.95
                 }
             } else {
                 deathDelayTimer -= dt
@@ -1658,17 +1665,39 @@ public final class GameScene: SKScene {
                 let cause = HighlightDeathCause(rawValue: reason.rawValue) ?? (reason == .water ? .fall : .wall)
                 highlights.noteDeath(cause: cause)
                 clearInputs()
-                if reason == .wall {
+                let visualCause = controller.deathVisualCause ?? DeathVisualCause.from(reason)
+                switch visualCause {
+                case .subwayExpress:
                     audio.playWallHit()
+                    hitstopTimer = max(hitstopTimer, 0.055)
+                    flashAlpha = max(flashAlpha, 0.55)
+                    quake(0.12)
+                case .thirdRail:
+                    audio.playWallHit()
+                    flashAlpha = max(flashAlpha, 0.48)
+                    quake(0.09)
+                case .wall:
+                    audio.playWallHit()
+                    hitstopTimer = max(hitstopTimer, 0.035)
                     quake(0.065)
-                } else if reason == .bomb {
+                case .bomb:
                     audio.playBombHit()
-                    quake(0.085)
-                    flashAlpha = max(flashAlpha, 0.42)
-                } else if reason == .water {
+                    hitstopTimer = max(hitstopTimer, 0.04)
+                    quake(0.09)
+                    flashAlpha = max(flashAlpha, 0.45)
+                case .bossProjectile:
+                    audio.playWallHit()
+                    quake(0.055)
+                case .cityCast:
+                    audio.playWallHit()
+                    quake(0.06)
+                case .bossCatch:
+                    audio.playWallHit()
+                    quake(0.07)
+                case .water:
                     // The splash is the impact. A fall off the building keeps the short drop.
                     quake(0.02)
-                } else {
+                case .fall:
                     quake(0.03)
                 }
                 rigidHaptic.impactOccurred()

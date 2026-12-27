@@ -609,4 +609,34 @@ final class PlayerControllerFlightTests: XCTestCase {
         XCTAssertGreaterThan(speedBeforeBump, 200)
         XCTAssertTrue(restored)
     }
+
+    func testHallwayUpperFacadeGuidesFlyerDownUnderOverhangInsteadOfSticking() {
+        let dt = 1.0 / 60.0
+        let floor = CGRect(x: 80, y: 0, width: 280, height: 100)       // top 100
+        let ceiling = CGRect(x: 80, y: 165, width: 280, height: 320)   // overhang 165...485 (above flightMaxY)
+        let solids = [floor, ceiling]
+        let controller = flying(at: 60, start: CGPoint(x: 0, y: 230), solids: solids)
+
+        var enteredCorridor = false
+        var speedRestored = false
+        for _ in 0..<180 where controller.isFlying {
+            controller.advance(
+                dt: dt,
+                input: PlayerInput(jumpHeld: true), // holding UP into the hallway facade!
+                solidRects: solids,
+                isNearTakeoffEdge: false
+            )
+            XCTAssertFalse(controller.isDead)
+            XCTAssertFalse(controller.hitbox.intersects(ceiling))
+            if controller.hitbox.minX > ceiling.minX && controller.hitbox.maxY <= ceiling.minY + 1 {
+                enteredCorridor = true
+                if controller.velocity.x > 200 {
+                    speedRestored = true
+                    break
+                }
+            }
+        }
+        XCTAssertTrue(enteredCorridor, "Flyer pressing UP against a hallway upper facade must guide under into the corridor instead of sticking")
+        XCTAssertTrue(speedRestored, "Forward flight speed must restore once clear beneath the hallway overhang")
+    }
 }

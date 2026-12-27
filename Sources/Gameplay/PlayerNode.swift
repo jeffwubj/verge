@@ -1321,12 +1321,26 @@ public final class PlayerNode: SKNode {
     }
 
     /// Spawns an expanding theme-tinted ring shockwave at `position` inside `parent`.
+    private static let cachedJumpRingTexture: SKTexture = {
+        let size = CGSize(width: 40, height: 40)
+        let renderer = UIGraphicsImageRenderer(size: size)
+        let image = renderer.image { rc in
+            let ctx = rc.cgContext
+            let rect = CGRect(x: 4, y: 4, width: 32, height: 32)
+            ctx.setStrokeColor(UIColor.white.cgColor)
+            ctx.setLineWidth(4.0)
+            ctx.strokeEllipse(in: rect)
+        }
+        let tex = SKTexture(image: image)
+        tex.filteringMode = .linear
+        return tex
+    }()
+
     public func spawnJumpRing(at position: CGPoint, in parent: SKNode, color: UIColor) {
-        let ring = SKShapeNode(circleOfRadius: 8)
+        let ring = SKSpriteNode(texture: Self.cachedJumpRingTexture, size: CGSize(width: 20, height: 20))
+        ring.color = color
+        ring.colorBlendFactor = 1.0
         ring.position = position
-        ring.strokeColor = color
-        ring.fillColor = .clear
-        ring.lineWidth = 2.0
         ring.alpha = 0.95
         ring.zPosition = max(zPosition - 0.5, 0)
         if MotionEffectsPolicy.allowsExpandingRings {

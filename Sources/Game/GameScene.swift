@@ -1491,6 +1491,8 @@ public final class GameScene: SKScene {
                     quake(0.018)
                     mediumHaptic.impactOccurred()
                     mediumHaptic.prepare()
+                } else {
+                    lightHaptic.prepare()
                 }
 
             case .springBounced:
@@ -1498,6 +1500,7 @@ public final class GameScene: SKScene {
                 playerNode.triggerSpringBounce()
                 RoofCollectibleVisualBuilder.playAbilityTakeoff(at: feet, spring: true, in: abilityEffectsLayer)
                 lightHaptic.impactOccurred()
+                lightHaptic.prepare()
 
             case .footstep(let onCrane):
                 audio.playFootstep(onCrane: onCrane)
@@ -1562,8 +1565,7 @@ public final class GameScene: SKScene {
                     in: foregroundLayer,
                     color: palette.accent
                 )
-                hitstopTimer = 0.016
-                quake(0.024)
+                quake(0.028)
                 incrementCombo()
                 hud.missions.recordDashSmash()
                 awardBonus(GameConfig.smashPay * combo)
@@ -1613,6 +1615,7 @@ public final class GameScene: SKScene {
                 quake(0.032)
                 flashAlpha = max(flashAlpha, 0.16)
                 rigidHaptic.impactOccurred()
+                rigidHaptic.prepare()
                 let bumpOrigin = CGPoint(x: controller.hitbox.maxX + 2, y: controller.position.y)
                 playerNode.spawnDustPuff(at: bumpOrigin, count: 10, in: foregroundLayer, color: UIColor(red: 1.0, green: 0.72, blue: 0.34, alpha: 0.95))
                 playerNode.spawnJumpRing(at: bumpOrigin, in: foregroundLayer, color: UIColor(red: 1.0, green: 0.48, blue: 0.24, alpha: 1.0))
@@ -1681,7 +1684,6 @@ public final class GameScene: SKScene {
                 switch visualCause {
                 case .subwayExpress:
                     audio.playWallHit()
-                    hitstopTimer = max(hitstopTimer, 0.055)
                     flashAlpha = max(flashAlpha, 0.55)
                     quake(0.12)
                 case .thirdRail:
@@ -1690,11 +1692,9 @@ public final class GameScene: SKScene {
                     quake(0.09)
                 case .wall:
                     audio.playWallHit()
-                    hitstopTimer = max(hitstopTimer, 0.035)
                     quake(0.065)
                 case .bomb:
                     audio.playBombHit()
-                    hitstopTimer = max(hitstopTimer, 0.04)
                     quake(0.09)
                     flashAlpha = max(flashAlpha, 0.45)
                 case .bossProjectile:

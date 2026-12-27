@@ -71,23 +71,21 @@ public final class HighlightRecorder: NSObject, @unchecked Sendable {
 
     private static let enabledKey = "verge.highlight.enabled"
 
-    /// Set once the player flips the title-screen switch. Until then the saved flag is not a choice.
-    private static let chosenKey = "verge.highlight.chosen"
+    /// Set once the player flips the title-screen switch. Until then recording stays opt-in
+    /// so background GPU frame readbacks (`texture(from:)`) never stall gameplay unexpectedly.
+    private static let chosenKey = "verge.highlight.chosen.v2"
 
-    /// Player setting from the title screen. On until the player turns it off.
-    /// A slow capture lowers the recording rate; it does not turn this setting off.
+    /// Player setting from the title screen. Off by default (opt-in via the camera button)
+    /// so gameplay keeps rock-solid 60fps with zero GPU readback stalls.
     public static var isEnabled: Bool {
         get {
             let defaults = UserDefaults.standard
-            // An earlier build stored "off" when capture was slow, using this same key.
-            // That was not the player turning recording off, so the first launch after
-            // the update turns it back on. A later choice is kept.
             if defaults.object(forKey: chosenKey) == nil {
                 defaults.set(true, forKey: chosenKey)
-                defaults.set(true, forKey: enabledKey)
-                return true
+                defaults.set(false, forKey: enabledKey)
+                return false
             }
-            if defaults.object(forKey: enabledKey) == nil { return true }
+            if defaults.object(forKey: enabledKey) == nil { return false }
             return defaults.bool(forKey: enabledKey)
         }
         set {

@@ -1565,7 +1565,8 @@ public final class GameScene: SKScene {
                     in: foregroundLayer,
                     color: palette.accent
                 )
-                quake(0.028)
+                hitstopTimer = 0.016
+                quake(0.024)
                 incrementCombo()
                 hud.missions.recordDashSmash()
                 awardBonus(GameConfig.smashPay * combo)
@@ -1684,6 +1685,7 @@ public final class GameScene: SKScene {
                 switch visualCause {
                 case .subwayExpress:
                     audio.playWallHit()
+                    hitstopTimer = max(hitstopTimer, 0.055)
                     flashAlpha = max(flashAlpha, 0.55)
                     quake(0.12)
                 case .thirdRail:
@@ -1692,9 +1694,11 @@ public final class GameScene: SKScene {
                     quake(0.09)
                 case .wall:
                     audio.playWallHit()
+                    hitstopTimer = max(hitstopTimer, 0.035)
                     quake(0.065)
                 case .bomb:
                     audio.playBombHit()
+                    hitstopTimer = max(hitstopTimer, 0.04)
                     quake(0.09)
                     flashAlpha = max(flashAlpha, 0.45)
                 case .bossProjectile:

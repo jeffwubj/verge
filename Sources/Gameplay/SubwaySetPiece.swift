@@ -125,7 +125,7 @@ public struct SubwaySection: Equatable, Sendable {
 
     public static let expressWarningDuration: TimeInterval = 1.15
     public static let minLength: CGFloat = 960
-    public static let maxLength: CGFloat = 1680
+    public static let maxLength: CGFloat = 2_800
     public static let defaultTrainHeight: CGFloat = 38
     public static let defaultCatwalkOffset: CGFloat = 78
     public static let deckQueryPadding: CGFloat = 120
@@ -154,6 +154,7 @@ public struct SubwaySection: Equatable, Sendable {
     private var nearMissObserved: Bool
     private var railClackTimer: TimeInterval
     private var grateCooldowns: [TimeInterval]
+    private var expressWavesRemaining: Int
 
     /// Deterministic SplitMix64 PRNG so identical seeds always generate identical sections.
     private struct SeededRNG {
@@ -198,8 +199,8 @@ public struct SubwaySection: Equatable, Sendable {
         let names = theme.stationNames
         let stationName = names[rng.nextInt(in: 0...(names.count - 1))]
 
-        // 3–4 same-direction graffiti/commuter cars separated by jumpable gaps (56...92 pt).
-        let carCount = rng.nextInt(in: 3...4)
+        // Scale car count with track length: 5–6 moving cars on long theatres, 3–4 on compact ones.
+        let carCount = clampedLength >= 1_900 ? rng.nextInt(in: 5...6) : rng.nextInt(in: 3...4)
         let carGap = rng.nextCGFloat(in: 56...92)
         let carSpeedFactor = rng.nextCGFloat(in: 0.35...0.52)
         let carSpeed = safeRefSpeed * carSpeedFactor
@@ -255,9 +256,22 @@ public struct SubwaySection: Equatable, Sendable {
                 )
             )
         }
+        if clampedLength >= 1_900 && cars.count >= 4 {
+            let laterGapStart = cars[cars.count - 2].maxX
+            let laterGapEnd = cars[cars.count - 1].minX
+            let laterCenter = (laterGapStart + laterGapEnd) * 0.5
+            steamGrates.append(
+                SteamGrate(
+                    minX: laterCenter - grateWidth * 0.5,
+                    maxX: laterCenter + grateWidth * 0.5,
+                    baseY: baseY,
+                    boostVelocityY: grateBoost
+                )
+            )
+        }
 
-        // 2–3 upper L2 steel catwalk decks at catwalkY.
-        let catwalkCount = rng.nextInt(in: 2...3)
+        // Upper L2 steel catwalk decks at catwalkY (4 on long theatres, 2–3 on compact ones).
+        let catwalkCount = clampedLength >= 1_900 ? 4 : rng.nextInt(in: 2...3)
         let catwalkSpacing = (clampedLength - 220) / CGFloat(catwalkCount)
         var catwalkRects: [CGRect] = []
         catwalkRects.reserveCapacity(catwalkCount)
@@ -270,8 +284,8 @@ public struct SubwaySection: Equatable, Sendable {
             )
         }
 
-        // Single oncoming express parked ahead off-screen right.
-        let expressSpeed = max(240, abs(referenceSpeed) * 0.85)
+        // Oncoming express train hazard (long theatres recycle for a thrilling 2nd wave).
+        let expressSpeed = max(280, abs(referenceSpeed) * 0.92)
         let expressWidth: CGFloat = 240
         let oncomingExpress = SubwayCar(
             id: 900,
@@ -289,6 +303,8 @@ public struct SubwaySection: Equatable, Sendable {
             active: false,
             warningProgress: 0
         )
+
+        let extraWaves = clampedLength >= 1_900 ? 1 : 0
 
         return SubwaySection(
             theme: theme,
@@ -309,7 +325,8 @@ public struct SubwaySection: Equatable, Sendable {
             hasEnteredSection: false,
             nearMissObserved: false,
             railClackTimer: 0,
-            grateCooldowns: Array(repeating: 0, count: steamGrates.count)
+            grateCooldowns: Array(repeating: 0, count: steamGrates.count),
+            expressWavesRemaining: extraWaves
         )
     }
 
@@ -372,6 +389,12 @@ public struct SubwaySection: Equatable, Sendable {
             if oncomingExpress != nil &&
                 runnerHitbox.midX >= triggerMinX &&
                 runnerHitbox.midX <= triggerMaxX {
+                if expressWavesRemaining > 0, var express = oncomingExpress {
+                    // Long theatres position wave 1 to roar past in the first half so wave 2 has room ahead.
+                    let idealMinX = runnerHitbox.midX + expressSpeed * CGFloat(Self.expressWarningDuration) + 180
+                    express.minX = min(express.minX, idealMinX)
+                    oncomingExpress = express
+                }
                 expressState = .warning(remaining: Self.expressWarningDuration)
                 signal.active = true
                 signal.warningProgress = 0
@@ -419,8 +442,18 @@ public struct SubwaySection: Equatable, Sendable {
             }
 
         case .passed, .hitResolved:
-            // Keep express rolling off-screen leftward without re-emitting pass/hit events.
-            if var express = oncomingExpress {
+            // Long theatres fire a thrilling 2nd oncoming express wave while plenty of track remains ahead.
+            if expressWavesRemaining > 0, var express = oncomingExpress, (maxX - runnerHitbox.midX) >= 480 {
+                expressWavesRemaining -= 1
+                express.minX = min(maxX + 180, runnerHitbox.midX + expressSpeed * CGFloat(Self.expressWarningDuration) + 180)
+                oncomingExpress = express
+                nearMissObserved = false
+                expressState = .warning(remaining: Self.expressWarningDuration)
+                signal.active = true
+                signal.warningProgress = 0
+                events.append(.expressWarningStarted(leadTime: Self.expressWarningDuration))
+            } else if var express = oncomingExpress {
+                // Keep express rolling off-screen leftward without re-emitting pass/hit events.
                 express.minX -= expressSpeed * CGFloat(clampedDt)
                 oncomingExpress = express
             }

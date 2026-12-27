@@ -1485,7 +1485,7 @@ public final class LevelBuilder {
                     // before that, the gallery would push the tower past the spacing limit.
                     let towerDueBy = lastCollapseMeters.map { $0 + TowerCollapseRules.spacingMaxMeters }
                         ?? TowerCollapseRules.firstByMeters
-                    let wouldDelayTower = endMeters > towerDueBy - 40
+                    let wouldDelayTower = endMeters > towerDueBy - 170
                     if !wouldDelayTraffic && !wouldDelayTower && LongSplitRoute.followingRoofsEndX(after: entryRoof) < nextBossWorldX {
                         splitKind = .gallery
                         startsLongSplit = true
@@ -2030,6 +2030,57 @@ public final class LevelBuilder {
                 chunk.subwaySection = section
                 chunk.terrainCameraHint = .subway(baseY: section.baseY)
                 attachSubwayVisuals(section: section, to: chunk, rootNode: rootNode, seed: currentSeed &+ UInt64(curIndex))
+
+                // L0 track barriers give real tension on the floor while L1 car roofs & L2 catwalks offer high lines.
+                var barrierX = section.minX + 260
+                while barrierX < section.maxX - 240 {
+                    let clearOfGrates = section.steamGrates.allSatisfy { barrierX > $0.maxX + 68 || barrierX + 28 < $0.minX - 68 }
+                    if clearOfGrates {
+                        let barrier = ObstacleNodeBuilder.makeLowObstacle(originX: barrierX, roofY: section.baseY, useAltSheet: true)
+                        rootNode.addChild(barrier.node)
+                        chunk.obstacles.append(barrier)
+                        barrierX += 420
+                    } else {
+                        barrierX += 110
+                    }
+                }
+                // Mid-track overhead slide beam on long subways for jump-vs-slide variety.
+                if section.maxX - section.minX >= 1_900 {
+                    let beamX = section.minX + (section.maxX - section.minX) * 0.52
+                    let beam = ObstacleNodeBuilder.makeOverheadObstacle(
+                        originX: beamX,
+                        roofY: section.baseY,
+                        width: 56,
+                        ceilingY: section.baseY + 120,
+                        theme: theme
+                    )
+                    rootNode.addChild(beam.node)
+                    chunk.obstacles.append(beam)
+                }
+                // High-reward dollar lines along upper L2 steel catwalks.
+                let subwayDollarFrames = AssetManifest.shared.sliceHorizontalSheet(named: "dollar-pickup", frameWidth: 16, frameHeight: 16)
+                let itemSize = RoofCollectiblePlanner.itemSize
+                var coinIdx = 0
+                for catwalk in section.catwalkRects {
+                    var cx = catwalk.minX + 28
+                    while cx <= catwalk.maxX - 24 {
+                        let cy = catwalk.maxY + 16
+                        let rect = CGRect(x: cx - itemSize * 0.5, y: cy - itemSize * 0.5, width: itemSize, height: itemSize)
+                        let tex = subwayDollarFrames.isEmpty ? nil : subwayDollarFrames[subwayDollarFrames.count > 1 ? 1 : 0]
+                        let node = RoofCollectibleVisualBuilder.make(texture: tex, at: CGPoint(x: rect.midX, y: rect.midY))
+                        node.zPosition = GameConfig.playerZ + 1
+                        rootNode.addChild(node)
+                        chunk.collectibles.append(RoofCollectible(
+                            kind: .money,
+                            itemIdentifier: "subway.\(curIndex).\(coinIdx)",
+                            value: 2,
+                            worldRect: rect,
+                            node: node
+                        ))
+                        cx += 64
+                        coinIdx += 1
+                    }
+                }
             }
             if chunk.forcesDownhillSlide {
                 CitySetPieceVisuals.addDownhillMarks(to: rootNode, roof: chunkFrame, theme: theme)

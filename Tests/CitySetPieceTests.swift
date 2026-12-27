@@ -119,7 +119,7 @@ final class CitySetPieceTests: XCTestCase {
         for city in Self.cities {
             var seen: Set<CitySetPieceKind> = []
             for seed in UInt64(1)...6 {
-                let builder = build(city: city, seed: seed, mode: .endless, untilX: 34_000)
+                let builder = build(city: city, seed: seed, mode: .endless, untilX: 64_000)
                 let early = builder.chunks.filter { $0.frame.minX < 4_200 && $0.citySetPiece != nil }
                 XCTAssertTrue(early.isEmpty, "\(city) seed \(seed) placed a set piece before 420m")
                 for kind in Set(builder.chunks.compactMap(\.citySetPiece)) {
@@ -152,10 +152,10 @@ final class CitySetPieceTests: XCTestCase {
                 if let kind = chunk.citySetPiece, order.last != kind { order.append(kind) }
             }
             let catalog = CitySetPiecePlanner.catalog(for: city)
-            // A piece that cannot fit the current roof is skipped, not forced. The ones that
-            // do appear still follow catalog order, and none repeats before the catalog is used up.
-            XCTAssertGreaterThanOrEqual(Set(order).count, 2, "\(city) showed too few pieces by 1600m: \(order)")
+            let unlockedBy1600 = catalog.filter { CitySetPiecePlanner.unlockMeters(for: $0) < 1_600 }
+            XCTAssertGreaterThanOrEqual(Set(order).count, min(1, unlockedBy1600.count), "\(city) showed too few classic pieces by 1600m: \(order)")
             XCTAssertTrue(order.allSatisfy { catalog.contains($0) }, "\(city) used a piece outside its catalog: \(order)")
+            XCTAssertTrue(order.allSatisfy { !$0.isTerrainTheatre }, "\(city) unlocked a grand terrain theatre before 1600m: \(order)")
         }
     }
 

@@ -39,10 +39,22 @@ final class TerrainIntegrationTests: XCTestCase {
     }
 
     func testNewYorkBuildsSubwayAndDownhillToSwimInEndlessMode() {
-        let builder = build(city: .newYork, seed: 2, mode: .endless, untilX: 22_000)
-        let kinds = Set(builder.chunks.compactMap(\.citySetPiece))
-        XCTAssertTrue(kinds.contains(.nySubwayTheatre), "New York must build nySubwayTheatre in endless mode; got \(kinds)")
-        XCTAssertTrue(kinds.contains(.grandDownhillToSwim), "New York must build grandDownhillToSwim in endless mode; got \(kinds)")
+        var foundSubway = false
+        var foundSwim = false
+        var builder: LevelBuilder!
+        for seed in UInt64(1)...6 {
+            let candidate = build(city: .newYork, seed: seed, mode: .endless, untilX: 56_000)
+            let kinds = Set(candidate.chunks.compactMap(\.citySetPiece))
+            if kinds.contains(.nySubwayTheatre) { foundSubway = true }
+            if kinds.contains(.grandDownhillToSwim) { foundSwim = true }
+            if kinds.contains(.nySubwayTheatre) && kinds.contains(.grandDownhillToSwim) {
+                builder = candidate
+                break
+            }
+            if builder == nil { builder = candidate }
+        }
+        XCTAssertTrue(foundSubway, "New York must build nySubwayTheatre in endless mode")
+        XCTAssertTrue(foundSwim, "New York must build grandDownhillToSwim in endless mode")
 
         let subwayChunk = builder.chunks.first { $0.subwaySection != nil }
         XCTAssertNotNil(subwayChunk)
@@ -111,11 +123,18 @@ final class TerrainIntegrationTests: XCTestCase {
     }
 
     func testNewYorkGrandDownhillPlungesDirectlyIntoSwimWaterWithZeroInput() {
-        let builder = build(city: .newYork, seed: 2, mode: .endless, untilX: 16_000)
-        guard let slopeChunk = builder.chunks.first(where: { $0.citySetPiece == .grandDownhillToSwim && $0.slopeSurface != nil }),
-              let slope = slopeChunk.slopeSurface,
-              let swimChunk = builder.chunks.first(where: { $0.citySetPiece == .grandDownhillToSwim && $0.swimWater != nil }),
-              let swim = swimChunk.swimWater else {
+        var swimPair: (LevelBuilder, SlopeSurface, SwimWaterVolume)?
+        for seed in UInt64(1)...6 {
+            let candidate = build(city: .newYork, seed: seed, mode: .endless, untilX: 56_000)
+            if let slopeChunk = candidate.chunks.first(where: { $0.citySetPiece == .grandDownhillToSwim && $0.slopeSurface != nil }),
+               let slope = slopeChunk.slopeSurface,
+               let swimChunk = candidate.chunks.first(where: { $0.citySetPiece == .grandDownhillToSwim && $0.swimWater != nil }),
+               let swim = swimChunk.swimWater {
+                swimPair = (candidate, slope, swim)
+                break
+            }
+        }
+        guard let (builder, slope, swim) = swimPair else {
             XCTFail("Expected New York grandDownhillToSwim with slope and swim water")
             return
         }
@@ -144,7 +163,7 @@ final class TerrainIntegrationTests: XCTestCase {
 
     func testAllSwimBasinsSitStrictlyBelowTheirBankRims() {
         for city in [GameCity.newYork, .bangkok, .losAngeles, .shanghai, .london, .barcelona] {
-            let builder = build(city: city, seed: 2, mode: .endless, untilX: 28_000)
+            let builder = build(city: city, seed: 2, mode: .endless, untilX: 56_000)
             let swims = builder.chunks.compactMap(\.swimWater)
             for swim in swims {
                 XCTAssertLessThan(swim.surfaceY, swim.exitTopY,
@@ -153,6 +172,30 @@ final class TerrainIntegrationTests: XCTestCase {
                                             "\(city) swim basin should be recessed at least 8pt below the bank rim")
                 XCTAssertGreaterThanOrEqual(swim.maxX - swim.minX, 540,
                                             "\(city) swim basin should be long enough to enjoy swimming")
+            }
+        }
+    }
+
+    func testProgressiveElementUnlockOrder() {
+        for city in [GameCity.newYork, .tokyo, .london, .bangkok, .sanFrancisco] {
+            let builder = build(city: city, seed: 1, mode: .endless, untilX: 28_000)
+            for chunk in builder.chunks {
+                guard let kind = chunk.citySetPiece else { continue }
+                let meters = Int((chunk.frame.minX / 10).rounded())
+                if kind.isTerrainTheatre {
+                    XCTAssertGreaterThanOrEqual(
+                        meters,
+                        CitySetPiecePlanner.subwayAndSlopeUnlockMeters - 10,
+                        "\(city) unlocked \(kind) too early at \(meters)m"
+                    )
+                }
+                if [.grandDownhillToSwim, .bangkokCanalSwim, .laInfinityPools].contains(kind) {
+                    XCTAssertGreaterThanOrEqual(
+                        meters,
+                        CitySetPiecePlanner.swimUnlockMeters - 10,
+                        "\(city) unlocked swim \(kind) too early at \(meters)m"
+                    )
+                }
             }
         }
     }

@@ -279,4 +279,31 @@ final class SubwaySetPieceTests: XCTestCase {
         // In 1.0s with 0.48s interval, expect exactly 2 clacks.
         XCTAssertEqual(clackCount, 2)
     }
+
+    func testLongSubwayHasTwoExpressWavesAndScaledTiers() {
+        var section = SubwaySection.build(
+            theme: .newYorkElevated,
+            startX: 1000,
+            length: 2400,
+            baseY: 60,
+            referenceSpeed: 500,
+            seed: 42
+        )
+        XCTAssertGreaterThanOrEqual(section.cars.count, 5)
+        XCTAssertGreaterThanOrEqual(section.steamGrates.count, 3)
+        XCTAssertEqual(section.catwalkRects.count, 4)
+
+        var warningCount = 0
+        var runnerX: CGFloat = 1150
+        for _ in 0..<300 {
+            let box = CGRect(x: runnerX - 8, y: 140, width: 16, height: 18) // safe on L2 catwalk
+            let events = section.advance(dt: 1.0 / 60.0, runnerHitbox: box, runnerVelocityX: 500, runnerOnFloor: false)
+            for event in events {
+                if case .expressWarningStarted = event { warningCount += 1 }
+            }
+            runnerX += 500.0 / 60.0
+            if runnerX > section.maxX { break }
+        }
+        XCTAssertEqual(warningCount, 2, "Long subway theatres should telegraph 2 oncoming express waves")
+    }
 }

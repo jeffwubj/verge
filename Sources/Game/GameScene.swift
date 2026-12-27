@@ -3117,6 +3117,8 @@ public final class GameScene: SKScene {
             break
         case .hydroDash:
             TerrainSynth.shared.play(.hydroDash)
+            dashZoomPunch = min(dashZoomPunch, -0.028)
+            quakeIntensity = max(quakeIntensity, 0.026)
             mediumHaptic.impactOccurred()
         }
     }

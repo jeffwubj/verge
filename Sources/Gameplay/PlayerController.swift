@@ -151,6 +151,7 @@ public final class PlayerController {
     public private(set) var currentSlopeAngle: CGFloat = 0
     public private(set) var isSwimming: Bool = false
     public private(set) var isDiving: Bool = false
+    public var isHydroDashing: Bool { hydroDashTimer > 0 && isSwimming }
     public private(set) var activeSwimWater: SwimWaterVolume?
     public private(set) var swimSubmergeDepth: CGFloat = 0
     /// Optional callback for slope/swim terrain events without changing `PlayerEvent`.

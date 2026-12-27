@@ -530,16 +530,24 @@ public final class PlayerNode: SKNode {
             }
         }
 
-        // Detect dash start burst VFX + attack slash pop.
+        // Detect dash start burst VFX + attack slash pop (distinct aqua torpedo burst when swimming).
         if controller.dashCounter != lastDashCounter {
             lastDashCounter = controller.dashCounter
             afterimageTimer = Self.afterimageInterval
             dashSlashTime = 0
             if let parent {
-                let dashTint = dashSlashTint(theme: theme)
-                spawnJumpRing(at: position, in: parent, color: theme.secondaryAccent)
-                spawnDashSlashWave(at: CGPoint(x: position.x + 10, y: position.y + 1), in: parent, color: dashTint)
-                spawnDustPuff(at: position, count: 8, in: parent, color: theme.accent)
+                if controller.isSwimming {
+                    let aqua = UIColor(red: 0.25, green: 0.94, blue: 1.0, alpha: 1.0)
+                    let foam = UIColor(red: 0.88, green: 0.99, blue: 1.0, alpha: 1.0)
+                    spawnJumpRing(at: position, in: parent, color: foam)
+                    spawnDashSlashWave(at: CGPoint(x: position.x + 12, y: position.y), in: parent, color: aqua)
+                    spawnDustPuff(at: CGPoint(x: position.x - 10, y: position.y), count: 10, in: parent, color: foam)
+                } else {
+                    let dashTint = dashSlashTint(theme: theme)
+                    spawnJumpRing(at: position, in: parent, color: theme.secondaryAccent)
+                    spawnDashSlashWave(at: CGPoint(x: position.x + 10, y: position.y + 1), in: parent, color: dashTint)
+                    spawnDustPuff(at: position, count: 8, in: parent, color: theme.accent)
+                }
             }
         }
 
@@ -712,47 +720,78 @@ public final class PlayerNode: SKNode {
                     sprite.position = Self.standingSpriteOffset
                     sprite.zRotation += CGFloat(safeDt) * -6.5
                 } else if controller.isSwimming {
-                    // Dedicated horizontal freestyle swimming pose: head forward, streamlined body,
-                    // alternating arm strokes around the shoulder, and kick bubbles trailing behind the feet.
-                    sprite.color = UIColor(red: 0.25, green: 0.88, blue: 0.98, alpha: 1)
-                    sprite.colorBlendFactor = controller.isDiving ? 0.42 : 0.22
-                    let bob = controller.isDiving ? CGFloat(0) : sin(CGFloat(animTime) * 9.5) * 1.8
-                    sprite.position = CGPoint(x: Self.standingSpriteOffset.x + 1, y: (controller.isDiving ? 2.5 : 4.0) + bob)
-                    sprite.xScale = 0.92
-                    sprite.yScale = 1.08
-                    let targetAngle: CGFloat = controller.isDiving ? -1.48 : -1.22
-                    sprite.zRotation = Self.lerpAngle(from: sprite.zRotation, to: targetAngle, t: min(1, CGFloat(safeDt) * 14))
+                    // Dedicated horizontal freestyle swimming pose + explosive aqua-jet torpedo VFX on hydro dash.
+                    let hydro = controller.isHydroDashing
+                    sprite.color = hydro
+                        ? UIColor(red: 0.65, green: 0.98, blue: 1.0, alpha: 1)
+                        : UIColor(red: 0.25, green: 0.88, blue: 0.98, alpha: 1)
+                    sprite.colorBlendFactor = hydro ? 0.56 : (controller.isDiving ? 0.42 : 0.22)
+                    let bob = (controller.isDiving || hydro) ? CGFloat(0) : sin(CGFloat(animTime) * 9.5) * 1.8
+                    sprite.position = CGPoint(x: Self.standingSpriteOffset.x + (hydro ? 2.5 : 1), y: (controller.isDiving ? 2.5 : 4.0) + bob)
+                    sprite.xScale = hydro ? 1.08 : 0.92
+                    sprite.yScale = hydro ? 0.88 : 1.08
+                    let targetAngle: CGFloat = controller.isDiving ? -1.48 : (hydro ? -1.42 : -1.22)
+                    sprite.zRotation = Self.lerpAngle(from: sprite.zRotation, to: targetAngle, t: min(1, CGFloat(safeDt) * 16))
 
-                    let strokeRate = max(7.5, min(16.0, controller.velocity.x * 0.042))
-                    let strokePhase = CGFloat(animTime) * strokeRate
+                    let baseStrokeRate = max(7.5, min(16.0, controller.velocity.x * 0.042))
+                    let strokePhase = CGFloat(animTime) * (hydro ? baseStrokeRate * 1.9 : baseStrokeRate)
                     swimRig.position = CGPoint(x: 0, y: bob)
                     // Rotate forward (clockwise) freestyle arms 180° out of phase.
                     swimFrontArm.zRotation = -strokePhase
                     swimBackArm.zRotation = -(strokePhase + .pi)
-                    let wakePulse = 0.75 + 0.35 * sin(CGFloat(animTime) * 16.0)
-                    swimWakeStrip.isHidden = controller.isDiving
+                    let wakePulse = (hydro ? 1.85 : 0.75) + 0.35 * sin(CGFloat(animTime) * (hydro ? 28.0 : 16.0))
+                    swimWakeStrip.isHidden = controller.isDiving && !hydro
                     swimWakeStrip.xScale = wakePulse
-                    swimWakeStrip.alpha = 0.68 + 0.22 * sin(CGFloat(animTime) * 14.0)
+                    swimWakeStrip.alpha = hydro ? 0.95 : (0.68 + 0.22 * sin(CGFloat(animTime) * 14.0))
 
-                    if let parent, !MotionEffectsPolicy.prefersReducedMotion, Int(animTime * 30) % 3 == 0 {
-                        // Kick bubbles & white surface spray trailing behind the runner's feet.
-                        let bubble = SKShapeNode(circleOfRadius: controller.isDiving ? 1.9 : 1.5)
-                        bubble.strokeColor = UIColor(white: 1.0, alpha: 0.92)
-                        bubble.fillColor = UIColor(red: 0.72, green: 0.97, blue: 1.0, alpha: 0.56)
-                        bubble.lineWidth = 0.7
-                        bubble.position = CGPoint(
-                            x: controller.position.x - CGFloat.random(in: 10...18),
-                            y: controller.position.y + CGFloat.random(in: -3...3)
-                        )
-                        bubble.zPosition = GameConfig.playerZ + 1.5
-                        parent.addChild(bubble)
-                        bubble.run(.sequence([
-                            .group([
-                                .moveBy(x: -16, y: controller.isDiving ? 14 : 5, duration: 0.36),
-                                .fadeOut(withDuration: 0.36)
-                            ]),
-                            .removeFromParent()
-                        ]))
+                    if hydro {
+                        // Crisp aqua bow-wave crescent ahead of the swimmer during right-swipe hydro dash.
+                        updateDashSlashNode(dt: safeDt, tint: UIColor(red: 0.24, green: 0.94, blue: 1.0, alpha: 1), impactFlash: true)
+                        dashSlashNode.position = CGPoint(x: 11, y: bob + 1)
+                        dashSlashNode.setScale(0.92)
+                    } else {
+                        dashSlashNode.isHidden = true
+                    }
+
+                    if let parent, !MotionEffectsPolicy.prefersReducedMotion, (hydro || Int(animTime * 30) % 3 == 0) {
+                        let bubbleCount = hydro ? 2 : 1
+                        for _ in 0..<bubbleCount {
+                            let bubble = SKShapeNode(circleOfRadius: hydro ? 2.1 : (controller.isDiving ? 1.9 : 1.5))
+                            bubble.strokeColor = UIColor(white: 1.0, alpha: 0.95)
+                            bubble.fillColor = hydro
+                                ? UIColor(red: 0.80, green: 0.99, blue: 1.0, alpha: 0.72)
+                                : UIColor(red: 0.72, green: 0.97, blue: 1.0, alpha: 0.56)
+                            bubble.lineWidth = 0.7
+                            bubble.position = CGPoint(
+                                x: controller.position.x - CGFloat.random(in: 10...(hydro ? 24 : 18)),
+                                y: controller.position.y + CGFloat.random(in: -4...4)
+                            )
+                            bubble.zPosition = GameConfig.playerZ + 1.5
+                            parent.addChild(bubble)
+                            bubble.run(.sequence([
+                                .group([
+                                    .moveBy(x: hydro ? -28 : -16, y: controller.isDiving ? 14 : (hydro ? CGFloat.random(in: -3...5) : 5), duration: hydro ? 0.26 : 0.36),
+                                    .fadeOut(withDuration: hydro ? 0.26 : 0.36)
+                                ]),
+                                .removeFromParent()
+                            ]))
+                        }
+                        if hydro {
+                            let jet = SKSpriteNode(
+                                color: UIColor(red: 0.86, green: 0.99, blue: 1.0, alpha: 0.85),
+                                size: CGSize(width: 14, height: 2)
+                            )
+                            jet.position = CGPoint(
+                                x: controller.position.x - 16,
+                                y: controller.position.y + CGFloat.random(in: -5...5)
+                            )
+                            jet.zPosition = GameConfig.playerZ + 1.2
+                            parent.addChild(jet)
+                            jet.run(.sequence([
+                                .group([.moveBy(x: -24, y: 0, duration: 0.18), .fadeOut(withDuration: 0.18)]),
+                                .removeFromParent()
+                            ]))
+                        }
                     }
                 } else if controller.isOnSlope {
                     applyPlayerTint()

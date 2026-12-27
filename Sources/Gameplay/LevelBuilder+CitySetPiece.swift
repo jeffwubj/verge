@@ -52,7 +52,8 @@ extension LevelBuilder {
         ) else { return nil }
         var candidates = [first]
         let catalog = CitySetPiecePlanner.catalog(for: modifiers.city)
-        // Before 1600 m, only pieces the city has not shown yet may stand in.
+            .filter { meters >= CitySetPiecePlanner.unlockMeters(for: $0) }
+        // Before 1600 m, only eligible pieces the city has not shown yet may stand in.
         // A later repeat would hide the rest of the catalog behind the first piece that fits.
         let pending = catalog.filter { $0 != first && !citySetPiecesIntroduced.contains($0) }
         if meters < CitySetPiecePlanner.introductionEndMeters, !pending.isEmpty {
@@ -69,7 +70,11 @@ extension LevelBuilder {
             ) else { continue }
             // Never cross the reserved boss, and never occupy a district that still needs traffic.
             guard plan.endX < nextBossWorldX else { continue }
-            if towerDue, kind != .collapseEscape, plan.endX > nextBossWorldX - 1_600 { continue }
+            if towerDue, kind != .collapseEscape, plan.endX > nextBossWorldX - 2_400 { continue }
+            if let last = lastCollapseMeters,
+               kind != .collapseEscape,
+               Int((nextBossWorldX / 10).rounded()) - last <= TowerCollapseRules.spacingMaxMeters,
+               plan.endX > nextBossWorldX - 2_200 { continue }
             guard !spanNeedsTraffic(from: previous.frame.maxX, to: plan.endX) else { continue }
             // A stretch occupies every roof until it ends. If the tower's hard spacing runs out
             // before the stretch does, the tower lands past the limit. London's escape is itself
@@ -78,7 +83,7 @@ extension LevelBuilder {
                 let endMeters = Int((plan.endX / 10).rounded())
                 let towerLimit = lastCollapseMeters.map { $0 + TowerCollapseRules.spacingMaxMeters }
                     ?? TowerCollapseRules.firstByMeters
-                if endMeters > towerLimit - 150 { continue }
+                if endMeters > towerLimit - 170 { continue }
             }
             // The jump onto a crossing leaves from an ordinary roof, never from a tower that gives way.
             if kind == .waterCrossing, previous.collapseState != nil { continue }
@@ -115,8 +120,10 @@ extension LevelBuilder {
         let meters = max(0, Int((previous.frame.maxX / 10).rounded()))
         guard meters >= CitySetPiecePlanner.earliestMeters,
               meters < CitySetPiecePlanner.introductionEndMeters else { return false }
-        let shown = CitySetPiecePlanner.catalog(for: modifiers.city).filter { citySetPiecesIntroduced.contains($0) }
-        return shown.count < 2
+        let eligible = CitySetPiecePlanner.catalog(for: modifiers.city)
+            .filter { meters >= CitySetPiecePlanner.unlockMeters(for: $0) }
+        let shown = eligible.filter { citySetPiecesIntroduced.contains($0) }
+        return !eligible.isEmpty && shown.count < min(2, eligible.count)
     }
 
     /// True when the runner's body touches water. Standing on the boat stays above it.

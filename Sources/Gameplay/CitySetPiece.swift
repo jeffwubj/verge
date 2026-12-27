@@ -151,8 +151,25 @@ struct CitySetPiecePlan: Equatable {
 
 /// Chooses and lays out city set pieces. Daily generation never calls this.
 enum CitySetPiecePlanner {
-    /// First distance at which a set piece may start. Slightly further back so the opening run settles in first.
+    /// First distance at which a classic rooftop set piece may start.
     static let earliestMeters = 700
+    /// Subway theatres & grand slope rollercoasters unlock AFTER the chasing boss (1000m), first boss (1600m),
+    /// and lead city character (1800m) have all been introduced.
+    static let subwayAndSlopeUnlockMeters = 2_000
+    /// Swimmable water theatres unlock last for a true long-run climax arc.
+    static let swimUnlockMeters = 2_300
+
+    static func unlockMeters(for kind: CitySetPieceKind) -> Int {
+        switch kind {
+        case .grandDownhillToSwim, .bangkokCanalSwim, .laInfinityPools:
+            return swimUnlockMeters
+        case .nySubwayTheatre, .londonTube, .tokyoExpressSubway, .bangkokBTSSubway,
+             .grandDownhillToUphill, .rollerCoasterHills, .waveSlopes, .grandUphillClimb:
+            return subwayAndSlopeUnlockMeters
+        default:
+            return earliestMeters
+        }
+    }
     /// Until this distance each common piece is introduced once, in catalog order.
     static let introductionEndMeters = 1_600
     /// After this distance stretches may follow each other more closely.
@@ -205,18 +222,19 @@ enum CitySetPiecePlanner {
         rng: inout SeededRNG
     ) -> CitySetPieceKind? {
         let common = catalog(for: city)
-        guard !common.isEmpty else { return nil }
-        if let unintroduced = common.first(where: { !introduced.contains($0) }) {
+        let eligible = common.filter { meters >= unlockMeters(for: $0) }
+        guard !eligible.isEmpty else { return nil }
+        if let unintroduced = eligible.first(where: { !introduced.contains($0) }) {
             return unintroduced
         }
         if meters < introductionEndMeters {
-            return common[rng.int(in: 0...(common.count - 1))]
+            return eligible[rng.int(in: 0...(eligible.count - 1))]
         }
         let roll = rng.cgFloat(in: 0...1)
         if city == .sanFrancisco, roll < CGFloat(sanFranciscoWaterChance) { return .waterCrossing }
         if city != .sanFrancisco, roll < CGFloat(shortSlopeChance) { return .shortSlope }
-        var pool = common.filter { $0 != last }
-        if pool.isEmpty { pool = common }
+        var pool = eligible.filter { $0 != last }
+        if pool.isEmpty { pool = eligible }
         return pool[rng.int(in: 0...(pool.count - 1))]
     }
 
@@ -333,10 +351,10 @@ enum CitySetPiecePlanner {
         case .rollerCoasterHills: steps = rollerCoasterHills(entrance: entrance, speed: vx, rng: &rng)
         case .waveSlopes: steps = waveSlopes(entrance: entrance, speed: vx, rng: &rng)
         case .grandUphillClimb: steps = grandUphillClimb(entrance: entrance, speed: vx, rng: &rng)
-        case .nySubwayTheatre: steps = subwayTheatre(entrance: entrance, speed: vx, theme: .newYorkElevated, lengthRange: 1_120...1_480, finishUphill: false, rng: &rng)
-        case .londonTube: steps = subwayTheatre(entrance: entrance, speed: vx, theme: .londonTube, lengthRange: 1_080...1_420, finishUphill: false, rng: &rng)
-        case .tokyoExpressSubway: steps = subwayTheatre(entrance: entrance, speed: vx, theme: .tokyoExpress, lengthRange: 1_120...1_480, finishUphill: true, rng: &rng)
-        case .bangkokBTSSubway: steps = subwayTheatre(entrance: entrance, speed: vx, theme: .bangkokBTS, lengthRange: 1_080...1_400, finishUphill: false, rng: &rng)
+        case .nySubwayTheatre: steps = subwayTheatre(entrance: entrance, speed: vx, theme: .newYorkElevated, lengthRange: 2_160...2_640, finishUphill: false, rng: &rng)
+        case .londonTube: steps = subwayTheatre(entrance: entrance, speed: vx, theme: .londonTube, lengthRange: 2_100...2_560, finishUphill: false, rng: &rng)
+        case .tokyoExpressSubway: steps = subwayTheatre(entrance: entrance, speed: vx, theme: .tokyoExpress, lengthRange: 2_160...2_640, finishUphill: true, rng: &rng)
+        case .bangkokBTSSubway: steps = subwayTheatre(entrance: entrance, speed: vx, theme: .bangkokBTS, lengthRange: 2_100...2_520, finishUphill: false, rng: &rng)
         case .bangkokCanalSwim: steps = bangkokCanalSwim(entrance: entrance, speed: vx, rng: &rng)
         case .laInfinityPools: steps = laInfinityPools(entrance: entrance, speed: vx, rng: &rng)
         }
@@ -344,7 +362,7 @@ enum CitySetPiecePlanner {
         let plan = CitySetPiecePlan(kind: kind, steps: steps, startX: entrance.maxX, endX: last.originX + last.width)
         // Short slope is the one deliberately brief stretch.
         let floor = kind == .shortSlope ? minLength * 0.5 : minLength * 0.72
-        let cap: CGFloat = kind.isTerrainTheatre ? 4_200 : maxLength * 2.4
+        let cap: CGFloat = kind.isTerrainTheatre ? 4_600 : maxLength * 2.4
         // Held jumps need longer landings, so a stretch may run past the nominal 180 m.
         guard plan.endX - plan.startX >= floor, plan.endX - plan.startX <= cap else { return nil }
         if kind.isTerrainTheatre {

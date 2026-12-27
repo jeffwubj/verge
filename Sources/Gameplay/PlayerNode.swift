@@ -1336,6 +1336,10 @@ public final class PlayerNode: SKNode {
         return tex
     }()
 
+    public static func prewarmEffects() {
+        SKTexture.preload([cachedJumpRingTexture]) { }
+    }
+
     public func spawnJumpRing(at position: CGPoint, in parent: SKNode, color: UIColor) {
         let ring = SKSpriteNode(texture: Self.cachedJumpRingTexture, size: CGSize(width: 20, height: 20))
         ring.color = color

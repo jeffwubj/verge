@@ -518,11 +518,25 @@ public final class GameScene: SKScene {
         ChaseBossSynth.shared.prepare()
         TerrainSynth.shared.prepare()
         AssetManifest.shared.prewarmGameplayTextures()
+        PlayerNode.prewarmEffects()
+        // Pre-upload hot Run #1 textures to Metal GPU memory and wake the Taptic Engine
+        // behind the studio splash screen so the very first landing and impact never stall.
+        lightHaptic.prepare()
+        mediumHaptic.prepare()
+        rigidHaptic.prepare()
+        let hotTextures = AssetManifest.shared.obstacles1
+            + AssetManifest.shared.obstacles2
+            + AssetManifest.shared.glassShards
+            + AssetManifest.shared.playerFrames(stage: 0)
+        SKTexture.preload(hotTextures) { }
         guard hud.phase == .menu else { return }
         audio.playMusic(track: hud.selectedTrack, isTitle: true)
     }
 
     public func startRun() {
+        lightHaptic.prepare()
+        mediumHaptic.prepare()
+        rigidHaptic.prepare()
         guard hasCompletedInitialSetup else { return }
         audio.playMusic(track: hud.selectedTrack, isTitle: false)
         beginFreshRun()

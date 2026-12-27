@@ -49,6 +49,7 @@ public final class PlayerAbilityRig: SKNode {
     private var flapTimer: TimeInterval = 0
     private var blockTimer: TimeInterval = 0
     private var blockIsBig: Bool = false
+    private var briefcaseThrowTimer: TimeInterval = 0
     private var slowEchoTimer: TimeInterval = 0
     private var particleTimer: TimeInterval = 0
     private var windTimer: TimeInterval = 0
@@ -218,6 +219,7 @@ public final class PlayerAbilityRig: SKNode {
         flapTimer = 0
         blockTimer = 0
         blockIsBig = false
+        briefcaseThrowTimer = 0
         slowEchoTimer = 0
         particleTimer = 0
         windTimer = 0
@@ -242,6 +244,110 @@ public final class PlayerAbilityRig: SKNode {
     public func triggerBriefcaseBlock(big: Bool = false) {
         blockTimer = big ? 0.34 : 0.25
         blockIsBig = big
+    }
+
+    /// Visually throws the held pixel-art briefcase backward straight at the chasing boss,
+    /// hits with a crisp golden shock burst, and boomerangs back into the runner's grip.
+    public func throwBriefcaseAtBoss(bossWorldPos: CGPoint, into parent: SKNode, from playerNode: SKNode) {
+        let reduced = MotionEffectsPolicy.prefersReducedMotion
+        let duration: TimeInterval = reduced ? 0.22 : 0.36
+        briefcaseThrowTimer = duration
+        briefcasePivot.isHidden = true
+
+        let start = parent.convert(briefcasePivot.position, from: self)
+        let target = CGPoint(x: bossWorldPos.x + 6, y: bossWorldPos.y + 12)
+        let gold = UIColor(red: 1.0, green: 0.84, blue: 0.30, alpha: 1.0)
+
+        let proj = SKNode()
+        proj.position = start
+        proj.zPosition = playerNode.zPosition + 2.0
+
+        let caseSprite = SKSpriteNode(texture: AbilitySpriteArt.briefcase(), size: CGSize(width: 24, height: 19))
+        caseSprite.texture?.filteringMode = .nearest
+        caseSprite.name = "ability.briefcaseThrown"
+        proj.addChild(caseSprite)
+
+        // Warm golden impact halo behind the flying briefcase for crisp silhouette read.
+        let glow = SKShapeNode(circleOfRadius: 11)
+        glow.fillColor = gold.withAlphaComponent(0.32)
+        glow.strokeColor = .white.withAlphaComponent(0.85)
+        glow.lineWidth = 1.4
+        glow.zPosition = -0.2
+        proj.addChild(glow)
+
+        MotionEffectsPolicy.markTransient(proj)
+        parent.addChild(proj)
+
+        if reduced {
+            let impactRing = SKShapeNode(circleOfRadius: 14)
+            impactRing.strokeColor = gold
+            impactRing.fillColor = .clear
+            impactRing.lineWidth = 2.4
+            impactRing.position = target
+            impactRing.zPosition = playerNode.zPosition + 2.1
+            if MotionEffectsPolicy.attachTransient(impactRing, to: parent) {
+                impactRing.run(.sequence([.fadeOut(withDuration: 0.22), .removeFromParent()]))
+            }
+            proj.position = target
+            proj.run(.sequence([.fadeOut(withDuration: 0.22), .removeFromParent()]))
+            return
+        }
+
+        // Phase 1: explosive throw backward into the chasing boss.
+        let goOut = SKAction.move(to: target, duration: 0.11)
+        goOut.timingMode = .easeOut
+        let spinOut = SKAction.rotate(byAngle: -.pi * 2.2, duration: 0.11)
+        let popScale = SKAction.scale(to: 1.32, duration: 0.11)
+
+        // Impact burst directly on the boss.
+        let impact = SKAction.run { [weak parent] in
+            guard let parent else { return }
+            let ring = SKShapeNode(circleOfRadius: 10)
+            ring.strokeColor = .white
+            ring.fillColor = gold.withAlphaComponent(0.35)
+            ring.lineWidth = 2.6
+            ring.position = target
+            ring.zPosition = playerNode.zPosition + 2.2
+            if MotionEffectsPolicy.attachTransient(ring, to: parent) {
+                let expand = SKAction.scale(to: 3.1, duration: 0.24)
+                expand.timingMode = .easeOut
+                ring.run(.sequence([.group([expand, .fadeOut(withDuration: 0.24)]), .removeFromParent()]))
+            }
+            for i in 0..<6 {
+                let angle = CGFloat(i) * (.pi / 3.0)
+                let spark = SKSpriteNode(color: i.isMultiple(of: 2) ? .white : gold, size: CGSize(width: 7, height: 2.2))
+                spark.position = target
+                spark.zRotation = angle
+                spark.zPosition = playerNode.zPosition + 2.3
+                if MotionEffectsPolicy.attachTransient(spark, to: parent) {
+                    let move = SKAction.moveBy(x: cos(angle) * 28, y: sin(angle) * 28, duration: 0.20)
+                    move.timingMode = .easeOut
+                    spark.run(.sequence([.group([move, .fadeOut(withDuration: 0.20)]), .removeFromParent()]))
+                }
+            }
+        }
+
+        // Phase 2: boomerang back into the runner's current hand position.
+        let boomerangBack = SKAction.customAction(withDuration: 0.25) { [weak playerNode] node, elapsed in
+            guard let playerNode else { return }
+            let t = CGFloat(elapsed / 0.25)
+            let eased = t * t
+            let dest = CGPoint(x: playerNode.position.x + 10, y: playerNode.position.y + 4)
+            let arcY = sin(t * .pi) * 22.0
+            node.position = CGPoint(
+                x: target.x + (dest.x - target.x) * eased,
+                y: target.y + (dest.y - target.y) * eased + arcY
+            )
+            node.zRotation += 0.42
+            node.setScale(1.32 - 0.32 * eased)
+        }
+
+        proj.run(.sequence([
+            .group([goOut, spinOut, popScale]),
+            impact,
+            boomerangBack,
+            .removeFromParent()
+        ]))
     }
 
     public func ejectBriefcase(into parent: SKNode, from playerNode: SKNode) {
@@ -294,6 +400,8 @@ public final class PlayerAbilityRig: SKNode {
         springBounceTimer = max(0, springBounceTimer - safeDt)
         flapTimer = max(0, flapTimer - safeDt)
         blockTimer = max(0, blockTimer - safeDt)
+        briefcaseThrowTimer = max(0, briefcaseThrowTimer - safeDt)
+        briefcasePivot.isHidden = briefcaseThrowTimer > 0
 
         let (sleeve, sleeveHi) = Self.sleevePalette(for: outfitStage)
         // Measured from player.png with standingSpriteOffset (1, 6):

@@ -235,10 +235,10 @@ final class PowerupAndAttackTests: XCTestCase {
         XCTAssertTrue(shield.isHidden)
         XCTAssertTrue(aura.isHidden)
 
-        // Briefcase guard activates the gold segmented barrier while keeping the generic ability ring hidden.
+        // Briefcase guard keeps outer rings hidden; the held pixel-art briefcase + buckler communicates the guard.
         controller.setAbility(.briefcaseGuard)
         player.sync(with: controller, theme: GameTheme.day.palette, dt: dt)
-        XCTAssertFalse(shield.isHidden)
+        XCTAssertTrue(shield.isHidden)
         XCTAssertTrue(aura.isHidden)
 
         // Switching to a non-guard ability hides the shield barrier; PlayerAbilityRig communicates the ability.

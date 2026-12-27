@@ -657,13 +657,11 @@ public final class PlayerNode: SKNode {
             slideSparkStep = 0
         }
 
-        // Upgraded segmented octagonal shield barrier for one-time shield or briefcase guard.
+        // Segmented octagonal barrier ring applies only to one-time theme shield charges.
+        // Beijing's briefcase guard is communicated directly by the held pixel-art briefcase + front buckler.
         let hasShield = controller.shieldCharges > 0
-        let hasGuard = controller.abilityGuardCharges > 0
-        if (hasShield || hasGuard) && !controller.isDead {
-            let barrierColor = hasShield
-                ? UIColor(red: 0.35, green: 0.94, blue: 1.0, alpha: 0.90)
-                : UIColor(red: 1.0, green: 0.82, blue: 0.32, alpha: 0.90)
+        if hasShield && !controller.isDead {
+            let barrierColor = UIColor(red: 0.35, green: 0.94, blue: 1.0, alpha: 0.90)
             shieldRingNode.strokeColor = barrierColor
             shieldRingNode.fillColor = barrierColor.withAlphaComponent(0.14)
             shieldRingNode.isHidden = false
@@ -708,6 +706,11 @@ public final class PlayerNode: SKNode {
     /// Triggers the briefcase guard bash/deflect animation when blocking a hit or repelling the boss.
     public func triggerBriefcaseBlock(big: Bool = false) {
         abilityRig.triggerBriefcaseBlock(big: big)
+    }
+
+    /// Throws the pixel-art briefcase backward at the chasing boss, impacts with a golden burst, and returns to hand.
+    public func throwBriefcaseAtBoss(bossWorldPos: CGPoint, into parent: SKNode) {
+        abilityRig.throwBriefcaseAtBoss(bossWorldPos: bossWorldPos, into: parent, from: self)
     }
 
     /// Clones and launches the held briefcase into `parent` when the guard ends.

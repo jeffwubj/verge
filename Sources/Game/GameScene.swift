@@ -1874,11 +1874,8 @@ public final class GameScene: SKScene {
                 rigidHaptic.impactOccurred()
                 audio.playObstacleHit()
                 audio.playPerfect()
-                let impactPoint = CGPoint(
-                    x: (controller.position.x + chaseBoss.chase.boss.x) * 0.5,
-                    y: controller.position.y + 8
-                )
-                playBriefcaseStrike(at: impactPoint, big: true)
+                let bossPos = CGPoint(x: chaseBoss.chase.boss.x, y: chaseBoss.chase.boss.y + 10)
+                playerNode.throwBriefcaseAtBoss(bossWorldPos: bossPos, into: foregroundLayer)
                 hud.triggerCallout(L10n.abilityGuardRepelledBoss, kind: .surge)
                 abilityGuardFeedbackRemaining = 1.2
                 hud.abilityGuardJustBlocked = true

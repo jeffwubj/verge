@@ -1344,7 +1344,7 @@ public final class GameScene: SKScene {
                 case .water:          deathDelayTimer = 0.95
                 case .bossProjectile: deathDelayTimer = 0.78
                 case .cityCast:       deathDelayTimer = 0.78
-                case .bossCatch:      deathDelayTimer = 0.85
+                case .bossCatch:      deathDelayTimer = 1.45
                 case .subwayExpress:  deathDelayTimer = 0.90
                 case .thirdRail:      deathDelayTimer = 0.95
                 }
@@ -1944,6 +1944,7 @@ public final class GameScene: SKScene {
             case .caught:
                 guard !controller.isDead else { break }
                 quake(0.06)
+                controller.setBossCatchAnchor(CGPoint(x: chaseBoss.chase.boss.x, y: chaseBoss.chase.boss.y))
                 handlePlayerEvents(controller.kill(reason: .bossCatch))
             case .closing, .gaveUp, .warningCancelled, .calledOff:
                 break

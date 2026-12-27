@@ -315,6 +315,8 @@ public final class PlayerController {
     public private(set) var deathReason: DeathReason?
     public private(set) var deathVisualCause: DeathVisualCause?
     public private(set) var deathElapsed: TimeInterval = 0
+    /// World bottom-center position of the chasing boss when he catches and hoists the runner overhead.
+    public private(set) var bossCatchAnchor: CGPoint?
     private var thirdRailCollapseTriggered: Bool = false
     /// Water surface the runner sank under. Nil unless the death was a canal miss.
     public private(set) var waterSurfaceY: CGFloat?
@@ -558,6 +560,7 @@ public final class PlayerController {
         deathReason = nil
         deathVisualCause = nil
         deathElapsed = 0
+        bossCatchAnchor = nil
         thirdRailCollapseTriggered = false
         waterSurfaceY = nil
         stumbleTimer = 0
@@ -844,6 +847,11 @@ public final class PlayerController {
         return [.died(reason: reason)]
     }
 
+    /// Anchors the runner's overhead hoist animation to the chasing boss's feet position.
+    public func setBossCatchAnchor(_ bossFeetPos: CGPoint) {
+        bossCatchAnchor = bossFeetPos
+    }
+
     /// Ends the run in the canal. `surfaceY` is the water line the body sinks under.
     @discardableResult
     public func drown(surfaceY: CGFloat) -> [PlayerEvent] {
@@ -872,8 +880,25 @@ public final class PlayerController {
                 }
             }
         case .bossCatch:
-            // Caught by the boss: slump in place instead of spinning away.
+            // Grabbed, hoisted overhead, and dangled above the laughing boss!
             velocity = .zero
+            guard let anchor = bossCatchAnchor else { return }
+            let grabPos = CGPoint(x: anchor.x + 12, y: anchor.y + 82)
+            let overheadPos = CGPoint(x: anchor.x, y: anchor.y + ChaseBossArt.spriteSize.height + 6)
+            if deathElapsed < 0.18 {
+                let t = CGFloat(deathElapsed / 0.18)
+                position.x += (grabPos.x - position.x) * min(1.0, t * 0.45 + 0.15)
+                position.y += (grabPos.y - position.y) * min(1.0, t * 0.45 + 0.15)
+            } else if deathElapsed < 0.46 {
+                let raw = CGFloat((deathElapsed - 0.18) / 0.28)
+                let eased = 1.0 - (1.0 - raw) * (1.0 - raw) * (1.0 - raw)
+                position.x = grabPos.x + (overheadPos.x - grabPos.x) * eased
+                position.y = grabPos.y + (overheadPos.y - grabPos.y) * eased
+            } else {
+                let laughBob = CGFloat(abs(sin((deathElapsed - 0.22) * 14.0))) * 5.0
+                position.x = overheadPos.x
+                position.y = overheadPos.y + laughBob
+            }
         case .thirdRail:
             // Brief electric freeze-jolt on the rail, then hop and collapse.
             if deathElapsed < 0.34 {

@@ -328,6 +328,16 @@ final class TerrainIntegrationTests: XCTestCase {
         XCTAssertEqual(caught.position, caughtStart)
         XCTAssertEqual(caught.velocity, .zero)
 
+        // 3b. Boss catch with live anchor hoists runner cleanly overhead above boss's raised arms.
+        let hoisted = PlayerController()
+        hoisted.reset(at: CGPoint(x: 240, y: 120))
+        let bossFeet = CGPoint(x: 200, y: 100)
+        hoisted.setBossCatchAnchor(bossFeet)
+        _ = hoisted.kill(reason: .bossCatch)
+        for _ in 0..<45 { _ = hoisted.advance(dt: dt, input: PlayerInput(), solidRects: [], isNearTakeoffEdge: false) }
+        XCTAssertEqual(hoisted.position.x, bossFeet.x, accuracy: 0.5)
+        XCTAssertGreaterThanOrEqual(hoisted.position.y, bossFeet.y + ChaseBossArt.spriteSize.height, "Boss must hoist caught runner overhead")
+
         // 4. Projectile, bomb, cityCast all knock back ballistically instead of freezing.
         for reason in [DeathReason.bomb, .bossProjectile, .cityCast] {
             let runner = PlayerController()

@@ -489,21 +489,48 @@ public final class PlayerNode: SKNode {
             }
             sprite.zRotation += fdt * 8.2
         case .bossCatch:
-            // Caught by the boss: zero spinning! Slump forward defeated with a brief shock flash.
-            if t < 0.10 {
-                sprite.color = .white
-                sprite.colorBlendFactor = 0.70
-                sprite.xScale = 1.10
-                sprite.yScale = 0.92
+            // Grabbed, hoisted sideways overhead, and flailing helplessly while the boss laughs!
+            if controller.bossCatchAnchor != nil {
+                if t < 0.18 {
+                    sprite.color = .white
+                    sprite.colorBlendFactor = 0.72
+                    sprite.xScale = 1.16
+                    sprite.yScale = 0.84
+                    sprite.zRotation = Self.lerpAngle(from: sprite.zRotation, to: 0.35, t: min(1.0, fdt * 14.0))
+                } else if t < 0.46 {
+                    applyPlayerTint()
+                    let raw = CGFloat((t - 0.18) / 0.28)
+                    let targetAngle: CGFloat = 0.35 + (1.56 - 0.35) * raw
+                    sprite.zRotation = targetAngle
+                    sprite.xScale = 0.94
+                    sprite.yScale = 1.06
+                } else {
+                    sprite.color = UIColor(red: 0.78, green: 0.82, blue: 0.92, alpha: 1)
+                    sprite.colorBlendFactor = 0.22
+                    let wiggle: CGFloat = MotionEffectsPolicy.prefersReducedMotion ? 0 : sin(CGFloat(t - 0.46) * 20.0) * 0.16
+                    sprite.zRotation = 1.56 + wiggle
+                    sprite.xScale = 0.96
+                    sprite.yScale = 1.04
+                }
+                sprite.position = Self.standingSpriteOffset
+                sprite.alpha = 1.0
             } else {
-                sprite.color = UIColor(red: 0.42, green: 0.44, blue: 0.50, alpha: 1)
-                sprite.colorBlendFactor = 0.38
-                sprite.xScale = 1.06
-                sprite.yScale = 0.86
+                // Fallback when no boss anchor is supplied (e.g. standalone tests).
+                if t < 0.10 {
+                    sprite.color = .white
+                    sprite.colorBlendFactor = 0.70
+                    sprite.xScale = 1.10
+                    sprite.yScale = 0.92
+                } else {
+                    sprite.color = UIColor(red: 0.42, green: 0.44, blue: 0.50, alpha: 1)
+                    sprite.colorBlendFactor = 0.38
+                    sprite.xScale = 1.06
+                    sprite.yScale = 0.86
+                }
+                let shake: CGFloat = (t < 0.25 && !MotionEffectsPolicy.prefersReducedMotion) ? sin(CGFloat(t) * 65.0) * 1.4 : 0
+                sprite.position = CGPoint(x: Self.standingSpriteOffset.x + shake, y: Self.standingSpriteOffset.y - CGFloat(min(4.0, t * 8.0)))
+                sprite.zRotation = Self.lerpAngle(from: sprite.zRotation, to: 0.28, t: min(1.0, fdt * 10.0))
             }
-            let shake: CGFloat = (t < 0.25 && !MotionEffectsPolicy.prefersReducedMotion) ? sin(CGFloat(t) * 65.0) * 1.4 : 0
-            sprite.position = CGPoint(x: Self.standingSpriteOffset.x + shake, y: Self.standingSpriteOffset.y - CGFloat(min(4.0, t * 8.0)))
-            sprite.zRotation = Self.lerpAngle(from: sprite.zRotation, to: 0.28, t: min(1.0, fdt * 10.0))
         case .subwayExpress:
             if t < 0.11 {
                 sprite.color = UIColor(red: 1.0, green: 0.95, blue: 0.60, alpha: 1)

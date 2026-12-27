@@ -103,6 +103,10 @@ final class ChaseBossVisuals {
     private let label = SKLabelNode(fontNamed: "Menlo-Bold")
     private var textures: [ChaseBossPose: SKTexture] = [:]
     private var bannerTimer: TimeInterval = 0
+    private var caughtElapsed: TimeInterval = 0
+    private var laughPopupTimer: TimeInterval = 0
+    private var laughPopupIndex: Int = 0
+    private var wasCaught: Bool = false
     private weak var worldLayer: SKNode?
     private weak var markerParent: SKNode?
 
@@ -133,7 +137,13 @@ final class ChaseBossVisuals {
 
     func hide() {
         sprite.isHidden = true
+        sprite.xScale = 1.0
+        sprite.yScale = 1.0
         marker.isHidden = true
+        caughtElapsed = 0
+        laughPopupTimer = 0
+        laughPopupIndex = 0
+        wasCaught = false
         sprite.removeFromParent()
         marker.removeFromParent()
     }
@@ -168,9 +178,24 @@ final class ChaseBossVisuals {
 
         if chase.isVisible {
             let body = chase.boss
+            let isCaught = chase.phase == .caught
+            if isCaught {
+                if !wasCaught {
+                    caughtElapsed = 0
+                    laughPopupTimer = 0.08
+                    laughPopupIndex = 0
+                } else {
+                    caughtElapsed += max(0, dt)
+                }
+            } else {
+                caughtElapsed = 0
+                laughPopupTimer = 0
+            }
+            wasCaught = isCaught
+
             let pose: ChaseBossPose
             switch chase.phase {
-            case .caught: pose = .laugh
+            case .caught: pose = caughtElapsed < 0.22 ? .grab : .laugh
             case .givingUp: pose = body.grounded ? .giveUp : .jump
             case .paused: pose = .idle
             default: pose = body.grounded ? .run(Int(body.stride / 22)) : .jump
@@ -178,8 +203,27 @@ final class ChaseBossVisuals {
             sprite.texture = texture(pose)
             sprite.size = ChaseBossArt.spriteSize
             sprite.position = CGPoint(x: body.x, y: body.y)
+
+            if isCaught && caughtElapsed >= 0.22 {
+                let reduced = MotionEffectsPolicy.prefersReducedMotion
+                let bounce = reduced ? 0 : CGFloat(abs(sin((caughtElapsed - 0.22) * 14.0)))
+                sprite.xScale = 1.0 - bounce * 0.045
+                sprite.yScale = 1.0 + bounce * 0.065
+
+                laughPopupTimer -= max(0, dt)
+                if laughPopupTimer <= 0 {
+                    laughPopupTimer = 0.24
+                    spawnLaughPopup(at: CGPoint(x: body.x, y: body.y + ChaseBossArt.spriteSize.height - 20), in: worldLayer, reduced: reduced)
+                }
+            } else {
+                sprite.xScale = 1.0
+                sprite.yScale = 1.0
+            }
             sprite.isHidden = false
         } else {
+            wasCaught = false
+            sprite.xScale = 1.0
+            sprite.yScale = 1.0
             sprite.isHidden = true
         }
 
@@ -198,6 +242,40 @@ final class ChaseBossVisuals {
             label.text = L10n.chaseBossWarning
         } else {
             label.text = bannerTimer > 0 ? L10n.chaseBossAppeared : "\(max(0, Int(gap / 10)))m"
+        }
+    }
+
+    private func spawnLaughPopup(at headPos: CGPoint, in worldLayer: SKNode, reduced: Bool) {
+        let side: CGFloat = laughPopupIndex.isMultiple(of: 2) ? 1 : -1
+        let text = laughPopupIndex.isMultiple(of: 3) ? "HAHA!" : "HA!"
+        laughPopupIndex += 1
+
+        let node = SKNode()
+        node.position = CGPoint(x: headPos.x + side * 34, y: headPos.y + CGFloat.random(in: -8...8))
+        node.zPosition = GameConfig.playerZ + 4
+
+        let shadow = SKLabelNode(fontNamed: "Menlo-Bold")
+        shadow.text = text
+        shadow.fontSize = laughPopupIndex.isMultiple(of: 3) ? 15 : 13
+        shadow.fontColor = UIColor(white: 0.05, alpha: 0.92)
+        shadow.position = CGPoint(x: 1.5, y: -1.5)
+        node.addChild(shadow)
+
+        let label = SKLabelNode(fontNamed: "Menlo-Bold")
+        label.text = text
+        label.fontSize = shadow.fontSize
+        label.fontColor = UIColor(red: 1.0, green: 0.88, blue: 0.24, alpha: 1.0)
+        node.addChild(label)
+
+        node.zRotation = side * 0.16
+        guard MotionEffectsPolicy.attachTransient(node, to: worldLayer) else { return }
+        if reduced {
+            node.run(.sequence([.fadeOut(withDuration: 0.45), .removeFromParent()]))
+        } else {
+            let pop = SKAction.sequence([.scale(to: 1.25, duration: 0.08), .scale(to: 1.0, duration: 0.10)])
+            let drift = SKAction.moveBy(x: side * 24, y: 26, duration: 0.56)
+            drift.timingMode = .easeOut
+            node.run(.sequence([.group([pop, drift, .sequence([.wait(forDuration: 0.22), .fadeOut(withDuration: 0.34)])]), .removeFromParent()]))
         }
     }
 }

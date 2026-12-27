@@ -67,12 +67,12 @@ public enum ChaseBossArt {
             drawArm(c, from: (34, 25), to: (44, 23), hand: (45, 20), tall: true)
             drawArm(c, from: (22, 25), to: (38, 29), hand: (40, 27), back: true, tall: true)
         case .laugh:
-            // Head tipped back, one hand on the belly, the other up by the open mouth.
-            drawBody(c, bob: -1, lean: 0)
-            drawHead(c, x: 19, y: 3)
-            drawLegs(c, frontThigh: (30, 46, 5, 10), frontShin: (30, 55, 5, 8), backThigh: (18, 46, 5, 10), backShin: (18, 55, 5, 8))
-            drawArm(c, from: (32, 24), to: (36, 16), hand: (35, 13))
-            drawArm(c, from: (18, 24), to: (24, 32), hand: (26, 33), back: true)
+            // Victory hoist: head tipped back laughing, BOTH arms raised straight overhead holding the runner!
+            drawBody(c, bob: 0, lean: 0)
+            drawHead(c, x: 19, y: 5)
+            drawLegs(c, frontThigh: (30, 47, 5, 10), frontShin: (30, 56, 5, 7), backThigh: (18, 47, 5, 10), backShin: (18, 56, 5, 7))
+            drawArm(c, from: (32, 24), to: (36, 5), hand: (34, 2), tall: true)
+            drawArm(c, from: (18, 24), to: (14, 5), hand: (14, 2), back: true, tall: true)
         case .giveUp:
             drawBody(c, bob: 2, lean: 0)
             drawHead(c, x: 20, y: 9)
@@ -179,7 +179,7 @@ public enum ChaseBossArt {
         case .run(let frame): headX = 23; headY = 6 + (frame % 2 == 1 ? -1 : 0)
         case .jump: headX = 22; headY = 2
         case .grab: headX = 24; headY = 6
-        case .laugh: headX = 19; headY = 3
+        case .laugh: headX = 19; headY = 5
         }
         func block(_ x: Int, _ y: Int, _ w: Int, _ h: Int, _ color: RGBA) {
             for py in y..<(y + h) { for px in x..<(x + w) { CityArtPixels.put(&pixels, width: width, x: px, y: py, color: color) } }

@@ -314,11 +314,13 @@ final class ChaseBoss {
         case .warning:
             if exclusion != nil {
                 phase = .idle
+                cooldown = max(cooldown, 2.0)
                 events.append(.warningCancelled)
                 break
             }
             if let recent, recent >= ChaseBossTuning.warningCancelSpeed {
                 phase = .idle
+                cooldown = max(cooldown, 6.0)
                 events.append(.warningCancelled)
                 break
             }
@@ -336,7 +338,14 @@ final class ChaseBoss {
                 phase = .chasing
                 chaseTime += dt
                 let target = lockedChaseSpeed
-                advanceBoss(dt: dt, speed: target, terrain: frame.terrain, runnerX: frame.runnerX)
+                let hitWall = advanceBoss(dt: dt, speed: target, terrain: frame.terrain, runnerX: frame.runnerX)
+                if hitWall {
+                    // Blocked by a building wall: bounce back and let the runner escape.
+                    phase = .givingUp
+                    escapeTimer = 0
+                    events.append(.gaveUp)
+                    break
+                }
                 // Pulling away: the recent pace stays clearly above the boss. A dash alone
                 // cannot fill the window; the runner has to keep it up.
                 if let recent, recent >= target + ChaseBossTuning.escapeMargin {
@@ -434,17 +443,22 @@ final class ChaseBoss {
         }
     }
 
-    /// Runs and jumps the boss across the roofs. Gravity, takeoff at roof edges, and
-    /// landings on real roof tops; no position is ever set directly.
-    func advanceBoss(dt: TimeInterval, speed: CGFloat, terrain: ChaseBossTerrain, runnerX: CGFloat) {
+    /// Runs and jumps the boss across the roofs. Gravity, takeoff at roof edges, wall
+    /// blocking, and landings on real roof tops; no position is ever set directly.
+    /// Returns `true` when the boss slammed into a vertical building wall and was blocked.
+    @discardableResult
+    func advanceBoss(dt: TimeInterval, speed: CGFloat, terrain: ChaseBossTerrain, runnerX: CGFloat) -> Bool {
         let step = CGFloat(dt)
+        let prevX = boss.x
+        let prevY = boss.y
         if boss.grounded || boss.cruise == 0 { boss.vx = speed }
         boss.cruise = speed
         if boss.grounded {
             guard let here = terrain.surface(at: boss.x) else {
                 boss.grounded = false
                 boss.vy = 0
-                return fall(dt: dt, terrain: terrain)
+                fall(dt: dt, terrain: terrain)
+                return false
             }
             boss.y = here.top
             // Take off at the roof edge when the next roof is within reach.
@@ -470,9 +484,23 @@ final class ChaseBoss {
                 }
             }
         }
-        boss.x += boss.vx * step
+        let nextX = boss.x + boss.vx * step
+        // Real wall blocking: if moving forward hits the side wall of a taller building
+        // whose top is clearly above the boss's feet, he gets blocked instead of phasing through.
+        if boss.vx > 0, let wall = terrain.surfaces
+            .filter({ $0.minX > prevX - 4 && $0.minX <= nextX + 4 && $0.top > prevY + 12 })
+            .min(by: { $0.minX < $1.minX }) {
+            boss.x = wall.minX - 6
+            boss.vx = -75
+            boss.vy = max(boss.vy, 110)
+            boss.grounded = false
+            jumpTarget = nil
+            return true
+        }
+        boss.x = nextX
         boss.stride += boss.vx * step
         if !boss.grounded { fall(dt: dt, terrain: terrain) }
+        return false
     }
 
     private func fall(dt: TimeInterval, terrain: ChaseBossTerrain) {

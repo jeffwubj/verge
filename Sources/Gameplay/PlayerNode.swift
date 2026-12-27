@@ -66,6 +66,7 @@ public final class PlayerNode: SKNode {
     private let shieldRingNode: SKShapeNode
     private let shieldTicksNode: SKShapeNode
     private let abilityAuraNode: SKShapeNode
+    public let abilityRig = PlayerAbilityRig()
     private let dashSlashNode: SKNode
     private let dashSlashOuter: SKShapeNode
     private let dashSlashCore: SKShapeNode
@@ -260,6 +261,7 @@ public final class PlayerNode: SKNode {
         addChild(waterCrop)
 
         addChild(shieldRingNode)
+        addChild(abilityRig)
         addChild(dashSlashNode)
     }
 
@@ -347,6 +349,7 @@ public final class PlayerNode: SKNode {
         abilityAuraNode.setScale(1.0)
         abilityAuraNode.alpha = 1.0
         abilityAuraNode.zRotation = 0
+        abilityRig.reset()
         dashSlashNode.isHidden = true
         dashSlashNode.setScale(1.0)
         dashSlashNode.alpha = 1.0
@@ -435,6 +438,9 @@ public final class PlayerNode: SKNode {
         if controller.doubleJumpCounter != lastDoubleJumpCounter {
             lastDoubleJumpCounter = controller.doubleJumpCounter
             flipRemaining = Self.flipDuration
+            if controller.activeAbility == .tripleJump {
+                abilityRig.triggerTripleJumpFlap()
+            }
             triggerSquash(xScale: 0.86, yScale: 1.16, duration: Self.jumpStretchDuration)
             if let parent {
                 let feetPoint = CGPoint(x: position.x, y: position.y - controller.size.height * 0.5)
@@ -677,26 +683,36 @@ public final class PlayerNode: SKNode {
             shieldPulseTime = 0
         }
 
-        // Subtle themed ability-active aura ring when a city ability is active.
-        if let activeAbility = controller.activeAbility, !controller.isDead {
-            let auraColor = Self.abilityAuraColor(for: activeAbility)
-            abilityAuraNode.strokeColor = auraColor
-            abilityAuraNode.isHidden = false
-            if MotionEffectsPolicy.prefersReducedMotion {
-                abilityAuraNode.setScale(1.0)
-                abilityAuraNode.alpha = 0.65
-                abilityAuraNode.zRotation = 0
-            } else {
-                abilityAuraTime += safeDt
-                let pulse = 0.5 + 0.5 * CGFloat(sin(abilityAuraTime * 5.2))
-                abilityAuraNode.setScale(0.96 + pulse * 0.08)
-                abilityAuraNode.alpha = 0.48 + pulse * 0.32
-                abilityAuraNode.zRotation = -CGFloat(abilityAuraTime * 1.4)
-            }
-        } else {
-            abilityAuraNode.isHidden = true
-            abilityAuraTime = 0
-        }
+        // Keep generic rotating ability circle hidden; body-anchored PlayerAbilityRig conveys each ability directly.
+        abilityAuraNode.isHidden = true
+        abilityAuraTime = 0
+
+        // Sync body-anchored, outfit-aware gear and animations for all 9 run abilities.
+        abilityRig.sync(
+            with: controller,
+            outfitStage: outfitStage,
+            sprite: sprite,
+            dt: safeDt,
+            parentForParticles: parent,
+            playerWorldPos: position
+        )
+    }
+
+    // MARK: - Public Ability Rig Triggers
+
+    /// Triggers the spring-shoe compression/rebound animation on landing bounce.
+    public func triggerSpringBounce() {
+        abilityRig.triggerSpringBounce()
+    }
+
+    /// Triggers the briefcase guard bash/deflect animation when blocking a hit or repelling the boss.
+    public func triggerBriefcaseBlock(big: Bool = false) {
+        abilityRig.triggerBriefcaseBlock(big: big)
+    }
+
+    /// Clones and launches the held briefcase into `parent` when the guard ends.
+    public func ejectAbilityBriefcase(into parent: SKNode) {
+        abilityRig.ejectBriefcase(into: parent, from: self)
     }
 
     // MARK: - Public VFX Helpers

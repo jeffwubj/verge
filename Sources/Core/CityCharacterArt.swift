@@ -115,6 +115,7 @@ public enum CityCharacterArt {
         CityArtPixels.formLines(&pixels, width: c.width, height: c.height)
         CityArtPixels.outline(&pixels, width: c.width, height: c.height, ink: palette.ink)
         drawDetail(character, pose: pose, into: &pixels, width: c.width, palette: palette, bob: pen.bob)
+        drawActionEffects(character, pose: pose, into: &pixels, width: c.width, palette: palette, bob: pen.bob)
         return CityArtPixels.image(pixels, width: c.width, height: c.height) ?? UIImage()
     }
 
@@ -1377,6 +1378,92 @@ extension PixelCanvas {
     }
 }
 
+extension CityCharacterArt {
+    /// Crisp anticipation glints on `.telegraph` and dynamic motion smears / impact bursts on `.attack`
+    /// tailored to each character's attack shape so every city's figure reads unmistakably at full speed.
+    private static func drawActionEffects(
+        _ ch: CityCharacter,
+        pose: CityCharacterPose,
+        into pixels: inout [UInt8],
+        width: Int,
+        palette p: CityArtPalette,
+        bob b: Int
+    ) {
+        var s = Stamp(pixels: pixels, width: width)
+        let white = RGBA.hex(0xFFFFFF)
+        let gold = RGBA.hex(0xFFE87C)
+        let accent = p.accent
+
+        switch pose {
+        case .telegraph:
+            // Crisp four-point anticipation glint near the striker's eye / weapon wind-up.
+            let (gx, gy): (Int, Int)
+            switch ch.attack {
+            case .heldAtStandingHeight: (gx, gy) = (26, 44 + b)
+            case .lowSweepOrBodyBlock: (gx, gy) = (24, 62 + b)
+            case .markOnRoof: (gx, gy) = (26, 48 + b)
+            }
+            s.hLine(gx - 5, gy, 11, gold)
+            s.vLine(gx, gy - 5, 11, gold)
+            s.hLine(gx - 3, gy, 7, white)
+            s.vLine(gx, gy - 3, 7, white)
+            s.put(gx - 2, gy - 2, accent)
+            s.put(gx + 2, gy + 2, accent)
+            // Secondary subtle eye/edge sparkle.
+            s.hLine(gx + 10, gy - 12, 5, white)
+            s.vLine(gx + 12, gy - 14, 5, white)
+
+        case .attack:
+            switch ch.attack {
+            case .heldAtStandingHeight:
+                // Sharp horizontal slash smear + speed dashes across the standing-height band (rows 100..115).
+                s.hLine(2, 102, 34, white)
+                s.hLine(0, 103, 40, gold)
+                s.hLine(4, 104, 30, accent)
+                s.hLine(6, 112, 26, accent)
+                s.hLine(10, 113, 20, white)
+                // Crisp tip flash star on the left striking edge.
+                s.hLine(2, 108, 9, white)
+                s.vLine(6, 104, 9, white)
+                s.put(4, 106, gold); s.put(8, 110, gold)
+                // Trailing motion ticks behind the weapon swing.
+                for y in [101, 107, 114] {
+                    s.hLine(36, y, 10, white)
+                    s.hLine(48, y, 5, accent)
+                }
+
+            case .lowSweepOrBodyBlock:
+                // Ground shockwave smear + flying gravel sparks across rows 114..127.
+                s.hLine(0, 118, 38, gold)
+                s.hLine(2, 119, 34, white)
+                s.hLine(0, 124, 44, accent)
+                s.hLine(4, 125, 36, white)
+                // Curved dust/impact spray kicking up on the left.
+                for (dx, dy) in [(3, 114), (7, 111), (11, 115), (16, 112), (22, 116)] {
+                    s.block(dx, dy, 2, 2, white)
+                    s.put(dx + 1, dy + 2, gold)
+                }
+                s.line(0, 126, 8, 116, white)
+                s.line(6, 126, 15, 117, accent)
+
+            case .markOnRoof:
+                // Radiant downward stomp/flash burst beams targeting the marked roof patch.
+                s.line(18, 86, 6, 122, gold)
+                s.line(22, 86, 14, 122, white)
+                s.line(26, 86, 26, 122, accent)
+                s.hLine(2, 120, 32, gold)
+                s.hLine(0, 122, 36, white)
+                s.hLine(4, 124, 28, accent)
+                for (sx, sy) in [(4, 115), (12, 112), (20, 114), (28, 113)] {
+                    s.block(sx, sy, 2, 2, white)
+                    s.put(sx, sy - 2, gold)
+                }
+            }
+        }
+        pixels = s.pixels
+    }
+}
+
 extension CityCharacterArt.Stamp {
     /// Circle outline stamped after the silhouette pass.
     mutating func strokeish(_ cx: Int, _ cy: Int, _ radius: Int, _ color: RGBA) {
@@ -1429,15 +1516,15 @@ extension CityArtPixels {
                 guard source[i + 3] == 255 else { continue }
                 var lit = 0, dark = 0
                 if up == 1 && down > 2 {
-                    lit = 26
+                    lit = 34
                 } else if up == 2 && down > 3 {
-                    lit = 12
+                    lit = 16
                 } else if down == 1 && up > 2 {
-                    dark = 30
+                    dark = 36
                 } else if down == 2 && up > 3 {
-                    dark = (x + y) % 2 == 0 ? 18 : 6
+                    dark = (x + y) % 2 == 0 ? 22 : 8
                 } else if down == 1 && up <= 2 {
-                    dark = 14
+                    dark = 18
                 }
                 if lit > 0 {
                     pixels[i] = UInt8(min(255, r + (255 - r) * lit / 100))

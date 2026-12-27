@@ -1612,14 +1612,7 @@ public enum CitySceneBuilders {
                         )
                         wy -= 44
                     }
-                    // Tiny Victorian decorative crest peeking above roofline.
-                    let crest = addColorRect(
-                        CGRect(x: bayWinX + 2, y: topY, width: bayWinW - 4, height: 5),
-                        color: trimWhite.withAlphaComponent(0.92),
-                        z: -0.55,
-                        to: root
-                    )
-                    decor.append(crest)
+                    // Keep the runnable roof line above `topY` free of small crest blocks.
                 }
                 bx += w
                 bayIdx += 1
@@ -1897,31 +1890,22 @@ public enum CitySceneBuilders {
             )
             zebraX += 18
         }
-        // Glowing rooftop rail lights peeking along topY.
-        let railY = topY + 2
-        addColorRect(
-            CGRect(x: frame.minX, y: railY, width: frame.width, height: 1.5),
-            color: hex(0x2D3342, alpha: 0.85),
-            z: -0.6,
-            to: root
-        )
+        // Flush neon facade trim ticks below the crosswalk stripe (keeps the roof deck clear).
         var lx = frame.minX + 16
         var railIdx = 0
         while lx < frame.maxX - 12 {
             let lightColor = (railIdx % 3 == 0) ? hex(0x00F0FF) : (railIdx % 3 == 1 ? hex(0xFF2E9F) : hex(0xFFB830))
-            let dot = addColorRect(CGRect(x: lx - 1.5, y: railY + 1, width: 3, height: 2.5), color: lightColor, z: -0.5, to: root)
-            let halo = addColorRect(CGRect(x: lx - 3.5, y: railY - 0.5, width: 7, height: 5.5), color: lightColor.withAlphaComponent(0.28), z: -0.55, to: root)
+            let dot = addColorRect(CGRect(x: lx - 2, y: topY - 12.5, width: 4, height: 1.5), color: lightColor.withAlphaComponent(0.75), z: 1.35, to: root)
             let pulse = SKAction.sequence([
                 SKAction.wait(forDuration: rng.double(in: 0.0...1.2)),
                 SKAction.repeatForever(SKAction.sequence([
-                    SKAction.fadeAlpha(to: 0.45, duration: 0.55),
-                    SKAction.fadeAlpha(to: 1.0, duration: 0.55)
+                    SKAction.fadeAlpha(to: 0.35, duration: 0.65),
+                    SKAction.fadeAlpha(to: 0.85, duration: 0.65)
                 ]))
             ])
             dot.run(pulse)
-            halo.run(pulse)
             decor.append(dot)
-            lx += 28
+            lx += 32
             railIdx += 1
         }
 
@@ -1978,22 +1962,7 @@ public enum CitySceneBuilders {
             signIdx += 1
         }
 
-        // Compact rooftop billboard frame silhouettes behind topY.
-        var bx = frame.minX + 34
-        while bx + 28 < frame.maxX - 20 {
-            let bh = rng.cgFloat(in: 18...26)
-            let bw = rng.cgFloat(in: 24...38)
-            let frameNode = SKNode()
-            frameNode.zPosition = -0.8
-            addColorRect(CGRect(x: bx + 3, y: topY, width: 2, height: bh * 0.45), color: hex(0x282E3D), z: 0, to: frameNode)
-            addColorRect(CGRect(x: bx + bw - 5, y: topY, width: 2, height: bh * 0.45), color: hex(0x282E3D), z: 0, to: frameNode)
-            let signColor = hex(neonColors[rng.int(in: 0..<neonColors.count)], alpha: 0.72)
-            addColorRect(CGRect(x: bx, y: topY + bh * 0.35, width: bw, height: bh * 0.65), color: hex(0x161924), z: 0.04, to: frameNode)
-            addColorRect(CGRect(x: bx + 2, y: topY + bh * 0.42, width: bw - 4, height: bh * 0.50), color: signColor, z: 0.08, to: frameNode)
-            root.addChild(frameNode)
-            decor.append(frameNode)
-            bx += bw + rng.cgFloat(in: 54...96)
-        }
+        // Keep the runnable roof line above `topY` clear of non-interactive billboard boxes.
 
         return BuiltChunkVisuals(
             rootNode: root,
@@ -2720,15 +2689,6 @@ public enum CitySceneBuilders {
                 root.addChild(gable)
                 addColorRect(CGRect(x: bx + 3, y: topY - 2, width: max(4, w - 6), height: 2.5), color: trimWhite, z: -0.62, to: root)
                 decor.append(gable)
-
-                // Tiny white attic finial dot inside gable.
-                let attic = addColorRect(
-                    CGRect(x: bx + w * 0.5 - 3, y: topY + 2, width: 6, height: 6),
-                    color: rng.bool(chance: 0.6) ? hex(0xFBE09B, alpha: 0.85) : hex(0x273545),
-                    z: -0.6,
-                    to: root
-                )
-                decor.append(attic)
             }
 
             bx += w
@@ -2841,25 +2801,7 @@ public enum CitySceneBuilders {
         root.addChild(cableContainer)
         decor.append(cableContainer)
 
-        // Warm aviation beacon accents mounted on slim deck pylons.
-        var bx = frame.minX + 28
-        while bx < frame.maxX - 24 {
-            let pylonH: CGFloat = 18
-            addColorRect(CGRect(x: bx - 1.5, y: topY, width: 3, height: pylonH), color: darkOrange, z: -0.6, to: root)
-            let halo = addColorRect(CGRect(x: bx - 4.5, y: topY + pylonH - 2, width: 9, height: 9), color: hex(0xFF5238, alpha: 0.32), z: -0.55, to: root)
-            let bulb = addColorRect(CGRect(x: bx - 1.8, y: topY + pylonH + 0.5, width: 3.6, height: 3.6), color: hex(0xFF6B4A), z: -0.5, to: root)
-            let blink = SKAction.sequence([
-                SKAction.wait(forDuration: rng.double(in: 0.0...1.6)),
-                SKAction.repeatForever(SKAction.sequence([
-                    SKAction.fadeAlpha(to: 0.35, duration: 0.85),
-                    SKAction.fadeAlpha(to: 1.0, duration: 0.85)
-                ]))
-            ])
-            halo.run(blink)
-            bulb.run(blink)
-            decor.append(bulb)
-            bx += rng.cgFloat(in: 92...128)
-        }
+        // Keep the runnable deck clear of blinking low-pylon beacon dots.
 
         return BuiltChunkVisuals(
             rootNode: root,

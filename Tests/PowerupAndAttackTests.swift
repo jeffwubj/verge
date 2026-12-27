@@ -235,19 +235,19 @@ final class PowerupAndAttackTests: XCTestCase {
         XCTAssertTrue(shield.isHidden)
         XCTAssertTrue(aura.isHidden)
 
-        // Briefcase guard activates both the gold segmented barrier and ability aura.
+        // Briefcase guard activates the gold segmented barrier while keeping the generic ability ring hidden.
         controller.setAbility(.briefcaseGuard)
         player.sync(with: controller, theme: GameTheme.day.palette, dt: dt)
         XCTAssertFalse(shield.isHidden)
-        XCTAssertFalse(aura.isHidden)
+        XCTAssertTrue(aura.isHidden)
 
-        // Switching to a non-guard ability keeps the aura active while hiding the shield barrier.
+        // Switching to a non-guard ability hides the shield barrier; PlayerAbilityRig communicates the ability.
         controller.setAbility(.magnet)
         player.sync(with: controller, theme: GameTheme.day.palette, dt: dt)
         XCTAssertTrue(shield.isHidden)
-        XCTAssertFalse(aura.isHidden)
+        XCTAssertTrue(aura.isHidden)
 
-        // Clearing ability hides both.
+        // Clearing ability keeps both hidden.
         controller.setAbility(nil)
         player.sync(with: controller, theme: GameTheme.day.palette, dt: dt)
         XCTAssertTrue(shield.isHidden)

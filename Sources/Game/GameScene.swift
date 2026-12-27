@@ -1443,6 +1443,7 @@ public final class GameScene: SKScene {
 
             case .springBounced:
                 let feet = CGPoint(x: controller.position.x, y: controller.hitbox.minY)
+                playerNode.triggerSpringBounce()
                 RoofCollectibleVisualBuilder.playAbilityTakeoff(at: feet, spring: true, in: abilityEffectsLayer)
                 lightHaptic.impactOccurred()
 
@@ -2442,14 +2443,13 @@ public final class GameScene: SKScene {
         hud.abilityEnding = false
         audio.playAbilityPickup(ability: ability)
         mediumHaptic.impactOccurred()
-        rebuildAbilityProp(ability)
+        abilityEffectsLayer.removeAllChildren()
         RoofCollectibleVisualBuilder.playAbilityBurst(at: point, in: abilityEffectsLayer)
         if ability.timeScale < 1 {
             slowMotionTint.isHidden = false
             slowMotionTint.run(.fadeAlpha(to: 0.16, duration: 0.2))
         }
         playerNode.sync(with: controller, theme: hud.selectedTheme.palette, dt: 0)
-        updateAbilityProp(ability, wallDt: 0)
         pushHUDStats(force: true)
     }
 
@@ -2473,7 +2473,6 @@ public final class GameScene: SKScene {
         if hud.abilityJustAcquired != justAcquired { hud.abilityJustAcquired = justAcquired }
         let secondsLeft = Int(abilityRemaining.rounded(.up))
         if hud.abilitySecondsLeft != secondsLeft { hud.abilitySecondsLeft = secondsLeft }
-        updateAbilityProp(ability, wallDt: wallDt)
     }
 
     /// Clears the ability and every visual that came with it. Safe to call when none is running.
@@ -2482,7 +2481,6 @@ public final class GameScene: SKScene {
         activeAbility = nil
         abilityRemaining = 0
         abilityGuardFeedbackRemaining = 0
-        abilityTrailTimer = 0
         controller.setAbility(nil)
         abilityEffectsLayer.removeAllChildren()
         slowMotionTint.removeAllActions()
@@ -2507,75 +2505,9 @@ public final class GameScene: SKScene {
         }
     }
 
-    private func rebuildAbilityProp(_ ability: RunAbility) {
-        abilityEffectsLayer.removeAllChildren()
-        switch ability {
-        case .umbrellaGlide:
-            // Open umbrella held over the runner's head.
-            let canopy = CGMutablePath()
-            canopy.move(to: CGPoint(x: -15, y: 0))
-            canopy.addQuadCurve(to: CGPoint(x: 15, y: 0), control: CGPoint(x: 0, y: 20))
-            canopy.addQuadCurve(to: CGPoint(x: 7.5, y: 0), control: CGPoint(x: 11, y: 4))
-            canopy.addQuadCurve(to: CGPoint(x: 0, y: 0), control: CGPoint(x: 3.5, y: 4))
-            canopy.addQuadCurve(to: CGPoint(x: -7.5, y: 0), control: CGPoint(x: -3.5, y: 4))
-            canopy.addQuadCurve(to: CGPoint(x: -15, y: 0), control: CGPoint(x: -11, y: 4))
-            canopy.closeSubpath()
-            let umbrella = SKShapeNode(path: canopy)
-            umbrella.name = "ability.umbrella"
-            umbrella.fillColor = UIColor(red: 0.86, green: 0.16, blue: 0.20, alpha: 1)
-            umbrella.strokeColor = UIColor(white: 0.08, alpha: 0.9)
-            umbrella.lineWidth = 1.5
-            let shaft = SKShapeNode(rect: CGRect(x: -0.75, y: -14, width: 1.5, height: 14))
-            shaft.fillColor = UIColor(white: 0.12, alpha: 1)
-            shaft.strokeColor = .clear
-            umbrella.addChild(shaft)
-            abilityEffectsLayer.addChild(umbrella)
-        case .briefcaseGuard:
-            let texture = AssetManifest.shared.texture(named: "shed-briefcase")
-            let briefcase = SKSpriteNode(texture: texture, size: CGSize(width: 17, height: 14))
-            briefcase.name = "ability.guard"
-            briefcase.zRotation = -0.16
-            briefcase.color = UIColor(red: 1, green: 0.82, blue: 0.42, alpha: 1)
-            briefcase.colorBlendFactor = 0.30
-            abilityEffectsLayer.addChild(briefcase)
-        default:
-            break
-        }
-    }
-
-    private var abilityTrailTimer: TimeInterval = 0
-
-    private func updateAbilityProp(_ ability: RunAbility, wallDt: TimeInterval) {
-        let center = playerNode.position
-        switch ability {
-        case .umbrellaGlide:
-            if let umbrella = abilityEffectsLayer.childNode(withName: "ability.umbrella") {
-                umbrella.position = CGPoint(x: center.x + 2, y: center.y + controller.size.height * 0.5 + 16)
-                // Tilts back while falling, upright on the roof.
-                umbrella.zRotation = controller.isOnFloor ? 0 : 0.12
-            }
-        case .briefcaseGuard:
-            abilityEffectsLayer.childNode(withName: "ability.guard")?.position = CGPoint(x: center.x + 17, y: center.y + 3)
-        case .rush:
-            // Speed streaks behind the runner.
-            abilityTrailTimer -= wallDt
-            if abilityTrailTimer <= 0, !MotionEffectsPolicy.prefersReducedMotion {
-                abilityTrailTimer = 0.06
-                let streak = SKShapeNode(rect: CGRect(x: -14, y: -1, width: 14, height: 2))
-                streak.fillColor = UIColor(red: 1, green: 0.62, blue: 0.2, alpha: 0.85)
-                streak.strokeColor = .clear
-                streak.position = CGPoint(x: center.x - 8, y: center.y + CGFloat.random(in: -6...8))
-                streak.zPosition = -1
-                foregroundLayer.addChild(streak)
-                streak.run(.sequence([.group([.moveBy(x: -30, y: 0, duration: 0.22), .fadeOut(withDuration: 0.22)]), .removeFromParent()]))
-            }
-        default:
-            break
-        }
-    }
-
     private func playBriefcaseStrike(at point: CGPoint, big: Bool = false) {
         let gold = UIColor(red: 1.0, green: 0.82, blue: 0.34, alpha: 0.96)
+        playerNode.triggerBriefcaseBlock(big: big)
         playerNode.spawnJumpRing(at: point, in: foregroundLayer, color: gold)
         playerNode.spawnDustPuff(
             at: point,
@@ -2583,31 +2515,10 @@ public final class GameScene: SKScene {
             in: foregroundLayer,
             color: gold
         )
-        if let briefcase = abilityEffectsLayer.childNode(withName: "ability.guard"),
-           !MotionEffectsPolicy.prefersReducedMotion {
-            briefcase.removeAction(forKey: "briefcase.strike")
-            let swing = SKAction.sequence([
-                SKAction.group([
-                    SKAction.rotate(toAngle: big ? 0.95 : 0.45, duration: 0.07),
-                    SKAction.scale(to: big ? 1.55 : 1.28, duration: 0.07)
-                ]),
-                SKAction.group([
-                    SKAction.rotate(toAngle: -0.16, duration: 0.14),
-                    SKAction.scale(to: 1.0, duration: 0.14)
-                ])
-            ])
-            briefcase.run(swing, withKey: "briefcase.strike")
-        }
     }
 
     private func ejectAbilityBriefcase() {
-        guard let briefcase = abilityEffectsLayer.childNode(withName: "ability.guard") else { return }
-        briefcase.move(toParent: foregroundLayer)
-        briefcase.zPosition = GameConfig.playerZ + 1
-        let fade = SKAction.fadeOut(withDuration: 0.28)
-        let exit: SKAction = MotionEffectsPolicy.prefersReducedMotion ? fade :
-            .group([fade, .moveBy(x: -30, y: 28, duration: 0.28), .rotate(byAngle: 1.4, duration: 0.28)])
-        briefcase.run(.sequence([exit, .removeFromParent()]))
+        playerNode.ejectAbilityBriefcase(into: foregroundLayer)
     }
 
     /// Magnet ability: pull in-flight dollars and last-train dollars toward the runner.

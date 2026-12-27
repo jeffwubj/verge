@@ -56,6 +56,9 @@ enum CityCastVisuals {
     static let figureName = "cityCastFigure"
     static let threatName = "cityCastThreat"
     static let markName = "cityCastMark"
+    static let cueName = "cityCastCue"
+    static let previewName = "cityCastPreview"
+    static let strikeName = "cityCastStrike"
 
     @MainActor
     static func build(
@@ -65,6 +68,14 @@ enum CityCastVisuals {
         seed: UInt64
     ) -> (figure: SKSpriteNode, threat: SKNode, hazard: CGRect) {
         let art = character.artCharacter
+        let cityPalette = CityArtPalette.palette(for: character.city)
+        let accent = UIColor(
+            red: CGFloat(cityPalette.accent.r) / 255.0,
+            green: CGFloat(cityPalette.accent.g) / 255.0,
+            blue: CGFloat(cityPalette.accent.b) / 255.0,
+            alpha: 1.0
+        )
+
         let texture = SKTexture(image: CityCharacterArt.image(character: art, pose: .telegraph, seed: seed))
         texture.filteringMode = .nearest
         let figure = SKSpriteNode(texture: texture, size: CGSize(width: 96, height: 128))
@@ -73,43 +84,221 @@ enum CityCastVisuals {
         figure.zPosition = 7
         figure.name = figureName
 
+        // Grounded contact shadow beneath every city character silhouette.
+        let shadow = SKShapeNode(ellipseOf: CGSize(width: 56, height: 10))
+        shadow.fillColor = UIColor(white: 0.04, alpha: 0.42)
+        shadow.strokeColor = .clear
+        shadow.position = CGPoint(x: 0, y: 2)
+        shadow.zPosition = -0.2
+        figure.addChild(shadow)
+
+        // Unified telegraph badge showing the exact dodge action (zero text, all languages).
+        let cue = buildDodgeCueBadge(dodge: character.dodge, accent: accent)
+        cue.name = cueName
+        cue.position = CGPoint(x: -36, y: 78)
+        cue.zPosition = 0.5
+        figure.addChild(cue)
+
+        if !MotionEffectsPolicy.prefersReducedMotion {
+            // Subtle wind-up breathe & cue bob while telegraphing.
+            let bob = SKAction.repeatForever(.sequence([
+                .moveBy(x: 0, y: 4, duration: 0.24),
+                .moveBy(x: 0, y: -4, duration: 0.24)
+            ]))
+            cue.run(bob, withKey: "cue.bob")
+
+            let windUp = SKAction.repeatForever(.sequence([
+                .scaleX(to: 1.02, y: 0.98, duration: 0.30),
+                .scaleX(to: 0.99, y: 1.02, duration: 0.30)
+            ]))
+            figure.run(windUp, withKey: "figure.windup")
+        }
+
         let hazard = CityCastEncounter.hazardRect(dodge: character.dodge, roofY: roofY, characterX: characterX)
         let threat = SKNode()
         threat.name = threatName
         threat.zPosition = 6
-        threat.isHidden = true
+        threat.isHidden = false
 
-        // The hazard picture covers exactly the collision rect, but it is drawn as part of the
-        // scene: a motion streak and dust for a sweep, a hard shadow band for something held out
-        // at standing height, and a scorched, cracked patch for a mark on the roof.
+        // Unified dashed danger-zone preview visible during telegraph so players read the attack band early.
+        let preview = SKShapeNode(rect: hazard, cornerRadius: 3)
+        preview.name = previewName
+        preview.fillColor = accent.withAlphaComponent(character.dodge == .leaveMark ? 0.14 : 0.18)
+        preview.strokeColor = accent.withAlphaComponent(0.92)
+        preview.lineWidth = 1.6
+        if !MotionEffectsPolicy.prefersReducedMotion {
+            preview.run(.repeatForever(.sequence([
+                .fadeAlpha(to: 0.45, duration: 0.26),
+                .fadeAlpha(to: 0.95, duration: 0.26)
+            ])), withKey: "preview.pulse")
+        }
+        threat.addChild(preview)
+
+        // The hazard picture covers exactly the collision rect.
         let image = CityCastHazardArt.image(dodge: character.dodge, size: hazard.size, city: character.city)
         let hazardTexture = SKTexture(image: image)
         hazardTexture.filteringMode = .nearest
         let picture = SKSpriteNode(texture: hazardTexture, size: hazard.size)
+        picture.name = markName
         picture.position = CGPoint(x: hazard.midX, y: hazard.midY)
-        threat.addChild(picture)
+        picture.zPosition = 0.2
         if character.dodge == .leaveMark {
-            picture.name = markName
-            // The mark is the warning. It is visible before the strike, and stays as the hazard.
             picture.isHidden = false
-            threat.isHidden = false
-            // Telegraph shimmer: the patch breathes faintly until the strike lands.
             if !MotionEffectsPolicy.prefersReducedMotion {
                 picture.run(SKAction.repeatForever(SKAction.sequence([
-                    SKAction.fadeAlpha(to: 0.7, duration: 0.4),
-                    SKAction.fadeAlpha(to: 1.0, duration: 0.4)
+                    SKAction.fadeAlpha(to: 0.72, duration: 0.36),
+                    SKAction.fadeAlpha(to: 1.0, duration: 0.36)
                 ])))
             }
+        } else {
+            picture.isHidden = true
         }
+        threat.addChild(picture)
+
         return (figure, threat, hazard)
     }
 
     @MainActor
     static func showAttack(on encounter: inout CityCastEncounter, seed: UInt64) {
+        let cityPalette = CityArtPalette.palette(for: encounter.character.city)
+        let accent = UIColor(
+            red: CGFloat(cityPalette.accent.r) / 255.0,
+            green: CGFloat(cityPalette.accent.g) / 255.0,
+            blue: CGFloat(cityPalette.accent.b) / 255.0,
+            alpha: 1.0
+        )
+
         let texture = SKTexture(image: CityCharacterArt.image(character: encounter.character.artCharacter, pose: .attack, seed: seed))
         texture.filteringMode = .nearest
         encounter.figure.texture = texture
+        encounter.figure.removeAction(forKey: "figure.windup")
+        encounter.figure.childNode(withName: cueName)?.isHidden = true
+
         encounter.threat.isHidden = false
+        encounter.threat.childNode(withName: previewName)?.isHidden = true
+        encounter.threat.childNode(withName: markName)?.isHidden = false
+
+        guard !MotionEffectsPolicy.prefersReducedMotion else { return }
+
+        // Dynamic per-character attack choreography: heavy slams, weapon slashes, lunging pounces, or roof stamps.
+        let art = encounter.character.artCharacter
+        let lunge: SKAction
+        switch art {
+        case .giantApe, .giantPanda, .elephant, .seaLion:
+            // Heavy beast slam: big upward wind-up pop, violent squash onto the roof, settle.
+            lunge = .sequence([
+                .group([.moveBy(x: 4, y: 8, duration: 0.06), .scaleX(to: 0.94, y: 1.08, duration: 0.06)]),
+                .group([.moveBy(x: -16, y: -8, duration: 0.08), .scaleX(to: 1.14, y: 0.88, duration: 0.08), .rotate(toAngle: 0.06, duration: 0.08)]),
+                .group([.moveBy(x: 12, y: 0, duration: 0.20), .scaleX(to: 1.0, y: 1.0, duration: 0.20), .rotate(toAngle: 0, duration: 0.20)])
+            ])
+        case .coyote, .ravenKeeper, .mosaicDragon:
+            // Fierce forward pounce arc.
+            lunge = .sequence([
+                .group([.moveBy(x: -18, y: 6, duration: 0.09), .scaleX(to: 1.10, y: 0.94, duration: 0.09), .rotate(toAngle: 0.11, duration: 0.09)]),
+                .group([.moveBy(x: 18, y: -6, duration: 0.18), .scaleX(to: 1.0, y: 1.0, duration: 0.18), .rotate(toAngle: 0, duration: 0.18)])
+            ])
+        case .filmStar, .broadRival, .casteller, .dockWorker:
+            // Sharp downward stamp / flash snap onto the marked roof zone.
+            lunge = .sequence([
+                .group([.moveBy(x: 0, y: 6, duration: 0.05), .scaleX(to: 0.96, y: 1.06, duration: 0.05)]),
+                .group([.moveBy(x: -6, y: -6, duration: 0.07), .scaleX(to: 1.08, y: 0.92, duration: 0.07)]),
+                .group([.moveBy(x: 6, y: 0, duration: 0.16), .scaleX(to: 1.0, y: 1.0, duration: 0.16)])
+            ])
+        default:
+            // Held-weapon slash lunge (Lady Liberty, Gripman, Tall Hero, Royal Guard, Hutong Local, Qipao, Tuk-Tuk).
+            lunge = .sequence([
+                .group([.moveBy(x: 5, y: 0, duration: 0.05), .rotate(toAngle: -0.06, duration: 0.05)]),
+                .group([.moveBy(x: -18, y: 0, duration: 0.08), .scaleX(to: 1.08, y: 0.95, duration: 0.08), .rotate(toAngle: 0.09, duration: 0.08)]),
+                .group([.moveBy(x: 13, y: 0, duration: 0.18), .scaleX(to: 1.0, y: 1.0, duration: 0.18), .rotate(toAngle: 0, duration: 0.18)])
+            ])
+        }
+        encounter.figure.run(lunge, withKey: "figure.attackLunge")
+
+        // Kinetic slash / dust wave sweeping across the exact hazard rect.
+        let strike = buildStrikeEffect(dodge: encounter.character.dodge, hazard: encounter.hazardRect, accent: accent)
+        strike.name = strikeName
+        encounter.threat.childNode(withName: strikeName)?.removeFromParent()
+        encounter.threat.addChild(strike)
+    }
+
+    @MainActor
+    private static func buildDodgeCueBadge(dodge: CityDodge, accent: UIColor) -> SKNode {
+        let root = SKNode()
+        let bg = SKShapeNode(circleOfRadius: 12)
+        bg.fillColor = UIColor(white: 0.07, alpha: 0.88)
+        bg.strokeColor = accent
+        bg.lineWidth = 2.0
+        root.addChild(bg)
+
+        let icon = CGMutablePath()
+        switch dodge {
+        case .slide:
+            // Crisp downward chevron + floor bar (slide under).
+            icon.move(to: CGPoint(x: -4.5, y: 3.5))
+            icon.addLine(to: CGPoint(x: 0, y: -1.5))
+            icon.addLine(to: CGPoint(x: 4.5, y: 3.5))
+            icon.move(to: CGPoint(x: -5.5, y: -4.5))
+            icon.addLine(to: CGPoint(x: 5.5, y: -4.5))
+        case .jump:
+            // Crisp upward chevron (jump over).
+            icon.move(to: CGPoint(x: -5.0, y: -2.5))
+            icon.addLine(to: CGPoint(x: 0, y: 4.0))
+            icon.addLine(to: CGPoint(x: 5.0, y: -2.5))
+        case .leaveMark:
+            // Crisp exclamation mark (leave the marked spot).
+            icon.move(to: CGPoint(x: 0, y: 5.0))
+            icon.addLine(to: CGPoint(x: 0, y: -1.2))
+            icon.move(to: CGPoint(x: 0, y: -4.6))
+            icon.addLine(to: CGPoint(x: 0, y: -4.8))
+        }
+        let arrow = SKShapeNode(path: icon)
+        arrow.strokeColor = .white
+        arrow.lineWidth = 2.2
+        arrow.lineCap = .round
+        arrow.lineJoin = .round
+        arrow.zPosition = 0.2
+        root.addChild(arrow)
+        return root
+    }
+
+    @MainActor
+    private static func buildStrikeEffect(dodge: CityDodge, hazard: CGRect, accent: UIColor) -> SKNode {
+        let root = SKNode()
+        root.zPosition = 0.4
+
+        switch dodge {
+        case .slide:
+            for i in 0..<2 {
+                let y = hazard.minY + (i == 0 ? 4.0 : hazard.height - 4.0)
+                let streak = SKShapeNode(rect: CGRect(x: -18, y: -1.5, width: 36, height: 3), cornerRadius: 1.5)
+                streak.fillColor = i == 0 ? .white : accent
+                streak.strokeColor = .clear
+                streak.position = CGPoint(x: hazard.maxX - 8, y: y)
+                root.addChild(streak)
+                let sweep = SKAction.moveTo(x: hazard.minX + 6, duration: 0.16)
+                sweep.timingMode = .easeOut
+                streak.run(.sequence([.group([sweep, .fadeOut(withDuration: 0.20)]), .removeFromParent()]))
+            }
+        case .jump:
+            for i in 0..<3 {
+                let puff = SKShapeNode(circleOfRadius: 5.5)
+                puff.fillColor = i.isMultiple(of: 2) ? .white.withAlphaComponent(0.9) : accent.withAlphaComponent(0.85)
+                puff.strokeColor = .clear
+                puff.position = CGPoint(x: hazard.maxX - 8 - CGFloat(i) * 10, y: hazard.minY + 4)
+                root.addChild(puff)
+                let move = SKAction.moveBy(x: -30 - CGFloat(i) * 8, y: CGFloat(6 + i * 3), duration: 0.24)
+                move.timingMode = .easeOut
+                puff.run(.sequence([.group([move, .scale(to: 1.5, duration: 0.24), .fadeOut(withDuration: 0.24)]), .removeFromParent()]))
+            }
+        case .leaveMark:
+            let flash = SKShapeNode(rect: hazard.insetBy(dx: -2, dy: -2), cornerRadius: 3)
+            flash.fillColor = UIColor(red: 1.0, green: 0.72, blue: 0.28, alpha: 0.65)
+            flash.strokeColor = .white
+            flash.lineWidth = 1.6
+            root.addChild(flash)
+            flash.run(.sequence([.group([.scaleY(to: 1.8, duration: 0.16), .fadeOut(withDuration: 0.22)]), .removeFromParent()]))
+        }
+        return root
     }
 }
 

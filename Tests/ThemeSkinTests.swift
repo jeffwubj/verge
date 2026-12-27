@@ -46,7 +46,7 @@ final class ThemeSkinTests: XCTestCase {
 
     func testAllFiveTrailSkinsHaveMonotonicRequiredLevelsAndUnlockLogic() {
         let skins = TrailSkin.allCases
-        XCTAssertEqual(skins.count, 6)
+        XCTAssertEqual(skins.count, 9)
 
         var previousLevel = 0
         for skin in skins {

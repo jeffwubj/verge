@@ -90,7 +90,7 @@ public final class SynthAudioEngine {
 
     private static let sampleRate: Double = 44_100
     private static let voiceCount = 12
-    private static let musicVolume: Float = 0.42
+    private static let musicVolume: Float = 0.75
     public static let gameplayLayerCount = 4
 
     // MARK: - State

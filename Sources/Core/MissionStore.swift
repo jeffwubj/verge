@@ -135,10 +135,14 @@ public struct MissionProgress: Identifiable, Codable, Equatable, Sendable {
 public enum CareerAchievement: String, CaseIterable, Identifiable, Sendable {
     case firstEscape
     case marathonRunner
+    case veteranRunner
     case comboKing
+    case comboLegend
     case salaryHunter
     case contractMaster
     case slideSpecialist
+    case fashionista
+    case collectorPro
 
     public var id: String { rawValue }
 
@@ -146,10 +150,14 @@ public enum CareerAchievement: String, CaseIterable, Identifiable, Sendable {
         switch self {
         case .firstEscape: return 100
         case .marathonRunner: return 3_000
+        case .veteranRunner: return 5_000
         case .comboKing: return 10
+        case .comboLegend: return 15
         case .salaryHunter: return 1_500
         case .contractMaster: return 10
         case .slideSpecialist: return 25
+        case .fashionista: return 3
+        case .collectorPro: return 6
         }
     }
 
@@ -157,10 +165,14 @@ public enum CareerAchievement: String, CaseIterable, Identifiable, Sendable {
         switch self {
         case .firstEscape: return 150
         case .marathonRunner: return 350
+        case .veteranRunner: return 600
         case .comboKing: return 250
+        case .comboLegend: return 550
         case .salaryHunter: return 450
         case .contractMaster: return 400
         case .slideSpecialist: return 280
+        case .fashionista: return 220
+        case .collectorPro: return 500
         }
     }
 
@@ -168,10 +180,14 @@ public enum CareerAchievement: String, CaseIterable, Identifiable, Sendable {
         switch self {
         case .firstEscape: return 40
         case .marathonRunner: return 80
+        case .veteranRunner: return 120
         case .comboKing: return 60
+        case .comboLegend: return 110
         case .salaryHunter: return 100
         case .contractMaster: return 90
         case .slideSpecialist: return 65
+        case .fashionista: return 55
+        case .collectorPro: return 110
         }
     }
 
@@ -179,10 +195,14 @@ public enum CareerAchievement: String, CaseIterable, Identifiable, Sendable {
         switch self {
         case .firstEscape: return "figure.run"
         case .marathonRunner: return "map.fill"
+        case .veteranRunner: return "trophy.fill"
         case .comboKing: return "flame.fill"
+        case .comboLegend: return "bolt.fill"
         case .salaryHunter: return "banknote.fill"
         case .contractMaster: return "checkmark.seal.fill"
         case .slideSpecialist: return "arrow.down.to.line"
+        case .fashionista: return "sparkles"
+        case .collectorPro: return "crown.fill"
         }
     }
 }
@@ -239,13 +259,20 @@ public final class MissionStore {
     public private(set) var totalSlidesEver: Int = 0
     public private(set) var claimedAchievements: Set<CareerAchievement> = []
 
+    public var ownedPaidCosmeticsCount: Int {
+        let trails = ownedTrailSkins.filter { $0.price > 0 }.count
+        let auras = ownedAuras.filter { $0.price > 0 }.count
+        let tints = ownedTints.filter { $0.price > 0 }.count
+        return trails + auras + tints
+    }
+
     public func achievementProgress(_ achievement: CareerAchievement) -> Int {
         switch achievement {
         case .firstEscape:
             return min(achievement.target, max(totalDistanceMeters, defaults.integer(forKey: "verge.bestDistance")))
-        case .marathonRunner:
+        case .marathonRunner, .veteranRunner:
             return min(achievement.target, totalDistanceMeters)
-        case .comboKing:
+        case .comboKing, .comboLegend:
             return min(achievement.target, bestComboEver)
         case .salaryHunter:
             return min(achievement.target, totalEarned)
@@ -253,6 +280,8 @@ public final class MissionStore {
             return min(achievement.target, totalCompletedMissions)
         case .slideSpecialist:
             return min(achievement.target, totalSlidesEver)
+        case .fashionista, .collectorPro:
+            return min(achievement.target, ownedPaidCosmeticsCount)
         }
     }
 

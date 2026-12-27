@@ -551,6 +551,7 @@ public struct MenuOverlayView: View {
         VStack(spacing: 5) {
             cityPicker
             modifierMicroTag
+            controlLegend
         }
         .padding(.horizontal, 4)
     }
@@ -821,18 +822,6 @@ public struct MenuOverlayView: View {
                                     .foregroundStyle(.white.opacity(0.86))
                             }
                             trackSelector(compact: false)
-                        }
-
-                        VStack(alignment: .leading, spacing: 6) {
-                            HStack(spacing: 6) {
-                                Image(systemName: "hand.tap.fill")
-                                    .font(.system(size: 11, weight: .bold))
-                                    .foregroundStyle(palette.accentColor)
-                                Text(L10n.controlsRecapTitle)
-                                    .font(.system(size: 11.5, weight: .bold, design: .rounded))
-                                    .foregroundStyle(.white.opacity(0.86))
-                            }
-                            controlLegend
                         }
                     }
                     .frame(maxWidth: .infinity, alignment: .leading)

@@ -699,6 +699,9 @@ public enum L10n {
     }
 
     /// Prefilled post for the share sheet and the X composer.
+    /// Live App Store download URL included when sharing results to X or other apps.
+    public static let appStoreURL = "https://apps.apple.com/app/off-the-clock-escape/id6849879773"
+
     public static func shareMessage(meters: Int, salary: Int, outfitStage: Int, isDaily: Bool) -> String {
         let distance = groupedNumber(meters)
         let pay = salaryText(salary)
@@ -724,7 +727,7 @@ public enum L10n {
                 es: "Hoy escapé de la oficina \(distance) m y gané \(pay) de sueldo (\(rank)). ¿Hasta dónde llegas tú?"
             )
         }
-        return "\(body) — \(title) #OffTheClock"
+        return "\(body) — \(title) #OffTheClock\n\(appStoreURL)"
     }
 
     // MARK: - Highlight Clip
@@ -1276,9 +1279,12 @@ public enum L10n {
         case .classic: return pick(zh: "下班残影", ja: "退社の残像", ko: "퇴근의 잔상", en: "CLOCK-OUT", fr: "FIN DE SERVICE", es: "FIN DE JORNADA")
         case .prism: return pick(zh: "PPT 幻彩", ja: "スライドの虹", ko: "슬라이드 무지개", en: "SLIDE DECK", fr: "DIAPORAMA", es: "DIAPOSITIVAS")
         case .neonDual: return pick(zh: "Excel 荧光线", ja: "表計算ネオン", ko: "스프레드시트 네온", en: "SPREADSHEET", fr: "TABLEUR", es: "HOJA DE CÁLCULO")
+        case .sunset: return pick(zh: "晚霞冲刺", ja: "夕焼けダッシュ", ko: "노을 대시", en: "SUNSET RUSH", fr: "RUSH CRÉPUSCULE", es: "OCASO VELOZ")
         case .ember: return pick(zh: "咖啡热气", ja: "コーヒーの湯気", ko: "커피 김", en: "ESPRESSO", fr: "EXPRESSO", es: "EXPRÉS")
         case .arc: return pick(zh: "消息电弧", ja: "通知のアーク", ko: "알림 아크", en: "PING ARC", fr: "ARC DE NOTIF", es: "ARCO DE AVISO")
+        case .sakura: return pick(zh: "樱花通勤", ja: "桜の通勤", ko: "벚꽃 출근", en: "SAKURA PETAL", fr: "PÉTALE SAKURA", es: "PÉTALO SAKURA")
         case .goldRush: return pick(zh: "年终奖碎金", ja: "賞与の金粉", ko: "보너스 금가루", en: "BONUS GOLD", fr: "PRIME D'OR", es: "BONO DORADO")
+        case .aurora: return pick(zh: "极光夜航", ja: "オーロラ飛行", ko: "오로라 야간", en: "AURORA", fr: "AURORE", es: "AURORA")
         }
     }
 
@@ -1286,9 +1292,13 @@ public enum L10n {
         switch aura {
         case .none: return pick(zh: "素颜通勤", ja: "ナチュラル", ko: "기본", en: "NATURAL", fr: "NATUREL", es: "NATURAL")
         case .mintBreeze: return pick(zh: "清风护体", ja: "ミントの風", ko: "민트 바람", en: "MINT BREEZE", fr: "BRISE MENTHE", es: "BRISA MENTA")
+        case .frostGlow: return pick(zh: "冰雾护体", ja: "フロスト光", ko: "서리 광채", en: "FROST GLOW", fr: "LUEUR GIVRE", es: "BRILLO HELADO")
         case .amberSpark: return pick(zh: "加班余温", ja: "残業の火花", ko: "야근 불꽃", en: "AMBER SPARK", fr: "ÉTINCELLE", es: "CHISPA ÁMBAR")
+        case .violetMist: return pick(zh: "暮光紫雾", ja: "薄暮ミスト", ko: "보라 안개", en: "VIOLET MIST", fr: "BRUME VIOLETTE", es: "BRUMA VIOLETA")
         case .overtimeRed: return pick(zh: "KPI 狂暴", ja: "KPI オーラ", ko: "KPI 오라", en: "KPI FURY", fr: "FURIE KPI", es: "FURIA KPI")
+        case .solarFlare: return pick(zh: "日落余晖", ja: "ソーラー光", ko: "태양 플레어", en: "SOLAR FLARE", fr: "ÉCLAT SOLAIRE", es: "DESTELLO SOLAR")
         case .rainbowHalo: return pick(zh: "准点光环", ja: "定時ヘイロー", ko: "정시 후광", en: "CLOCK HALO", fr: "HALO 18H", es: "HALO LIBRE")
+        case .auroraRing: return pick(zh: "极光星环", ja: "極光リング", ko: "오로라 링", en: "AURORA RING", fr: "ANNEAU AURORE", es: "ANILLO AURORA")
         }
     }
 
@@ -1297,8 +1307,11 @@ public enum L10n {
         case .original: return pick(zh: "原色风衣", ja: "オリジナル", ko: "기본 코트", en: "ORIGINAL", fr: "ORIGINAL", es: "ORIGINAL")
         case .midnight: return pick(zh: "深夜西装", ja: "ミッドナイト", ko: "미드나잇", en: "MIDNIGHT", fr: "MINUIT", es: "MEDIANOCHE")
         case .espresso: return pick(zh: "拿铁暖棕", ja: "エスプレッソ", ko: "에스프레소", en: "LATTE", fr: "CAFÉ", es: "CAFÉ")
+        case .matcha: return pick(zh: "抹茶拿铁", ja: "抹茶ラテ", ko: "말차 라떼", en: "MATCHA", fr: "MATCHA", es: "MATCHA")
         case .sakura: return pick(zh: "春日粉雾", ja: "さくら", ko: "벚꽃", en: "SAKURA", fr: "SAKURA", es: "SAKURA")
+        case .slateBlue: return pick(zh: "通勤雾蓝", ja: "スレート", ko: "슬레이트 블루", en: "SLATE BLUE", fr: "BLEU ARDOISE", es: "AZUL PIZARRA")
         case .cyber: return pick(zh: "赛博青柠", ja: "サイバー", ko: "사이버", en: "CYBER", fr: "CYBER", es: "CÍBER")
+        case .neonViolet: return pick(zh: "霓虹魅紫", ja: "ネオン紫", ko: "네온 바이올렛", en: "NEON VIOLET", fr: "VIOLET NÉON", es: "VIOLETA NEÓN")
         case .gilded: return pick(zh: "金色传说", ja: "ゴールド", ko: "골드", en: "GILDED", fr: "DORÉ", es: "DORADO")
         }
     }
@@ -1393,10 +1406,14 @@ public enum L10n {
         switch achievement {
         case .firstEscape: return pick(zh: "首次逃出 100m", ja: "初脱出 100m", ko: "첫 탈출 100m", en: "Escape 100m", fr: "Fuir 100m", es: "Escapa 100m")
         case .marathonRunner: return pick(zh: "累计逃离 3000m", ja: "累計 3000m", ko: "누적 3000m", en: "3000m Total", fr: "3000m au total", es: "3000m total")
+        case .veteranRunner: return pick(zh: "累计逃离 5000m", ja: "累計 5000m", ko: "누적 5000m", en: "5000m Total", fr: "5000m au total", es: "5000m total")
         case .comboKing: return pick(zh: "达成 ×10 连击", ja: "×10 コンボ", ko: "×10 콤보", en: "×10 Combo", fr: "Combo ×10", es: "Combo ×10")
+        case .comboLegend: return pick(zh: "达成 ×15 连击", ja: "×15 コンボ", ko: "×15 콤보", en: "×15 Combo", fr: "Combo ×15", es: "Combo ×15")
         case .salaryHunter: return pick(zh: "累计赚取 $1,500", ja: "累計 $1,500", ko: "누적 $1,500", en: "Earn $1,500", fr: "Gagner $1,500", es: "Gana $1,500")
         case .contractMaster: return pick(zh: "完成 10 个任务", ja: "ミッション 10個", ko: "미션 10개", en: "10 Contracts", fr: "10 contrats", es: "10 contratos")
         case .slideSpecialist: return pick(zh: "累计滑铲 25 次", ja: "スライディング 25回", ko: "슬라이드 25회", en: "25 Slides", fr: "25 glissades", es: "25 deslices")
+        case .fashionista: return pick(zh: "解锁 3 件外观", ja: "見た目 3個解放", ko: "외형 3개 해금", en: "Own 3 Looks", fr: "3 tenues", es: "3 estilos")
+        case .collectorPro: return pick(zh: "解锁 6 件外观", ja: "見た目 6個解放", ko: "외형 6개 해금", en: "Own 6 Looks", fr: "6 tenues", es: "6 estilos")
         }
     }
 }

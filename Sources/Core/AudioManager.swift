@@ -51,6 +51,9 @@ public final class AudioManager {
 
     private let engine = AVAudioEngine()
     private var voices: [Voice] = []
+    /// Shared SFX bus so all effects share gentle warmth EQ without harsh digital highs.
+    private let sfxMixer = AVAudioMixerNode()
+    private let sfxEQ = AVAudioUnitEQ(numberOfBands: 2)
     private var isEngineRunning = false
     private var engineStartFailed = false
     private var configurationObserver: NSObjectProtocol?
@@ -108,9 +111,10 @@ public final class AudioManager {
     private var musicElapsedBeforePause: TimeInterval = 0
     private var musicWasPaused = false
     private var didWarmUp = false
-    /// Balanced music headroom so SFX sit cleanly on top.
-    /// Balanced to sit warmly under footsteps and action SFX on -15 LUFS normalized tracks.
-    private let musicVolume: Float = 0.38
+    /// Balanced music headroom so background groove stays present beneath SFX.
+    private let musicVolume: Float = 0.72
+    /// Warm attenuation on SFX voices so footsteps and impacts stay tactile without overpowering music.
+    private static let sfxMasterGain: Float = 0.46
 
     // Coin/collectible musical streak state.
     private var collectibleStreak = 0
@@ -200,6 +204,20 @@ public final class AudioManager {
         lowShelf.gain = 0
         lowShelf.bypass = false
 
+        // Tame piercing high-frequency spikes on phone speakers (glass, jumps, chimes, footsteps).
+        let sfxLowPass = sfxEQ.bands[0]
+        sfxLowPass.filterType = .lowPass
+        sfxLowPass.frequency = 6_500
+        sfxLowPass.bandwidth = 0.8
+        sfxLowPass.bypass = false
+
+        let sfxPresenceCut = sfxEQ.bands[1]
+        sfxPresenceCut.filterType = .parametric
+        sfxPresenceCut.frequency = 3_200
+        sfxPresenceCut.bandwidth = 1.4
+        sfxPresenceCut.gain = -4.5
+        sfxPresenceCut.bypass = false
+
         musicSpeed.pitch = 0
         musicSpeed.overlap = 8
         musicSpeed.rate = 1
@@ -246,14 +264,18 @@ public final class AudioManager {
 
         if voices.isEmpty {
             let format = Self.highlightAudioFormat
+            engine.attach(sfxMixer)
+            engine.attach(sfxEQ)
             for _ in 0..<Self.voiceCount {
                 let voice = Voice()
                 engine.attach(voice.player)
                 engine.attach(voice.speed)
                 engine.connect(voice.player, to: voice.speed, format: format)
-                engine.connect(voice.speed, to: engine.mainMixerNode, format: format)
+                engine.connect(voice.speed, to: sfxMixer, format: format)
                 voices.append(voice)
             }
+            engine.connect(sfxMixer, to: sfxEQ, format: format)
+            engine.connect(sfxEQ, to: engine.mainMixerNode, format: format)
 
             engine.attach(musicMixer)
             engine.attach(musicSpeed)
@@ -337,7 +359,7 @@ public final class AudioManager {
         let clampedRate = max(0.5, min(rate, 2.0))
         voice.player.stop()
         voice.speed.rate = clampedRate
-        voice.player.volume = max(0, min(volume, 1))
+        voice.player.volume = max(0, min(volume * Self.sfxMasterGain, 1))
         voice.player.scheduleBuffer(buffer, at: nil, options: [], completionHandler: nil)
         voice.player.play()
         let duration = Double(buffer.frameLength) / buffer.format.sampleRate / Double(clampedRate)

@@ -1289,6 +1289,13 @@ public final class PlayerNode: SKNode {
             spawnNeonStreak(at: CGPoint(x: origin.x - 10, y: origin.y + 7), in: parent, color: theme.accent)
             spawnNeonStreak(at: CGPoint(x: origin.x - 10, y: origin.y - 7), in: parent, color: theme.secondaryAccent)
 
+        case .sunset:
+            let coral = UIColor(red: 1.0, green: 0.48, blue: 0.33, alpha: 1.0)
+            let peach = UIColor(red: 1.0, green: 0.70, blue: 0.42, alpha: 1.0)
+            spawnAfterimage(in: parent, color: afterimageToggle ? coral : peach, alpha: 0.46, driftX: -10, duration: 0.20)
+            spawnNeonStreak(at: CGPoint(x: origin.x - 8, y: origin.y + 4), in: parent, color: coral)
+            spawnNeonStreak(at: CGPoint(x: origin.x - 12, y: origin.y - 6), in: parent, color: peach)
+
         case .ember:
             let warmGhost = UIColor(red: 1.0, green: 0.54, blue: 0.14, alpha: 1.0)
             spawnAfterimage(in: parent, color: warmGhost, alpha: 0.36, driftX: -8, duration: 0.18)
@@ -1299,11 +1306,26 @@ public final class PlayerNode: SKNode {
             spawnAfterimage(in: parent, color: arcColor, alpha: 0.50, driftX: -10, duration: 0.18)
             spawnLightningArc(at: origin, in: parent)
 
+        case .sakura:
+            let blush = UIColor(red: 1.0, green: 0.76, blue: 0.83, alpha: 1.0)
+            let petal = UIColor(red: 1.0, green: 0.56, blue: 0.67, alpha: 1.0)
+            spawnAfterimage(in: parent, color: blush, alpha: 0.48, driftX: -11, duration: 0.22)
+            spawnNeonStreak(at: CGPoint(x: origin.x - 9, y: origin.y + 6), in: parent, color: petal)
+            spawnEmberSparks(at: origin, in: parent)
+
         case .goldRush:
             let goldColor = UIColor(red: 1.0, green: 0.84, blue: 0.24, alpha: 1.0)
             spawnAfterimage(in: parent, color: goldColor, alpha: 0.58, driftX: -12, duration: 0.24)
             spawnEmberSparks(at: origin, in: parent)
             spawnNeonStreak(at: CGPoint(x: origin.x - 8, y: origin.y + 4), in: parent, color: UIColor(red: 1.0, green: 0.95, blue: 0.65, alpha: 1.0))
+
+        case .aurora:
+            let teal = UIColor(red: 0.18, green: 0.77, blue: 0.71, alpha: 1.0)
+            let violet = UIColor(red: 0.37, green: 0.38, blue: 0.81, alpha: 1.0)
+            let mint = UIColor(red: 0.50, green: 1.0, blue: 0.86, alpha: 1.0)
+            spawnAfterimage(in: parent, color: afterimageToggle ? teal : violet, alpha: 0.52, driftX: -12, duration: 0.24)
+            spawnNeonStreak(at: CGPoint(x: origin.x - 8, y: origin.y + 6), in: parent, color: mint)
+            spawnNeonStreak(at: CGPoint(x: origin.x - 11, y: origin.y - 6), in: parent, color: violet)
         }
     }
 
@@ -1518,12 +1540,18 @@ public final class PlayerNode: SKNode {
             return Self.prismColors[afterimageStep % Self.prismColors.count]
         case .neonDual:
             return afterimageToggle ? theme.accent : theme.secondaryAccent
+        case .sunset:
+            return UIColor(red: 1.0, green: 0.54, blue: 0.36, alpha: 1.0)
         case .ember:
             return UIColor(red: 1.0, green: 0.62, blue: 0.18, alpha: 1.0)
         case .arc:
             return UIColor(red: 0.56, green: 0.94, blue: 1.0, alpha: 1.0)
+        case .sakura:
+            return UIColor(red: 1.0, green: 0.68, blue: 0.78, alpha: 1.0)
         case .goldRush:
             return UIColor(red: 1.0, green: 0.85, blue: 0.28, alpha: 1.0)
+        case .aurora:
+            return UIColor(red: 0.36, green: 0.88, blue: 0.80, alpha: 1.0)
         }
     }
 
@@ -1559,25 +1587,54 @@ public final class PlayerNode: SKNode {
         case .mintBreeze:
             cosmeticAuraNode.strokeColor = UIColor(red: 0.45, green: 0.95, blue: 0.88, alpha: 0.78)
             cosmeticAuraNode.fillColor = UIColor(red: 0.39, green: 0.87, blue: 0.87, alpha: 0.14)
+        case .frostGlow:
+            cosmeticAuraNode.strokeColor = UIColor(red: 0.56, green: 0.88, blue: 0.94, alpha: 0.84)
+            cosmeticAuraNode.fillColor = UIColor(red: 0.79, green: 0.94, blue: 0.97, alpha: 0.16)
         case .amberSpark:
             cosmeticAuraNode.strokeColor = UIColor(red: 1.0, green: 0.78, blue: 0.34, alpha: 0.82)
             cosmeticAuraNode.fillColor = UIColor(red: 1.0, green: 0.55, blue: 0.20, alpha: 0.15)
+        case .violetMist:
+            cosmeticAuraNode.strokeColor = UIColor(red: 0.78, green: 0.49, blue: 1.0, alpha: 0.82)
+            cosmeticAuraNode.fillColor = UIColor(red: 0.61, green: 0.36, blue: 0.90, alpha: 0.16)
         case .overtimeRed:
             cosmeticAuraNode.strokeColor = UIColor(red: 1.0, green: 0.30, blue: 0.42, alpha: 0.86)
             cosmeticAuraNode.fillColor = UIColor(red: 1.0, green: 0.24, blue: 0.36, alpha: 0.16)
+        case .solarFlare:
+            cosmeticAuraNode.strokeColor = UIColor(red: 1.0, green: 0.72, blue: 0.01, alpha: 0.90)
+            cosmeticAuraNode.fillColor = UIColor(red: 0.98, green: 0.52, blue: 0.0, alpha: 0.18)
         case .rainbowHalo:
             cosmeticAuraNode.strokeColor = UIColor(red: 1.0, green: 0.44, blue: 0.65, alpha: 0.88)
             cosmeticAuraNode.fillColor = UIColor(red: 0.70, green: 0.55, blue: 1.0, alpha: 0.16)
             if !MotionEffectsPolicy.prefersReducedMotion {
-                let hues: [UIColor] = [
-                    UIColor(red: 1.0, green: 0.44, blue: 0.65, alpha: 0.88),
-                    UIColor(red: 1.0, green: 0.84, blue: 0.44, alpha: 0.88),
-                    UIColor(red: 0.44, green: 0.84, blue: 1.0, alpha: 0.88),
-                    UIColor(red: 0.60, green: 0.95, blue: 0.72, alpha: 0.88)
-                ]
+                let hues: [UInt32] = [0xFF70A6, 0xFFD670, 0x70D6FF, 0x99F2B8]
                 var index = 0
                 let cycle = SKAction.repeatForever(.sequence([
                     .wait(forDuration: 0.35),
+                    .run { [weak self] in
+                        index = (index + 1) % hues.count
+                        let h = hues[index]
+                        self?.cosmeticAuraNode.strokeColor = UIColor(
+                            red: CGFloat((h >> 16) & 0xFF) / 255.0,
+                            green: CGFloat((h >> 8) & 0xFF) / 255.0,
+                            blue: CGFloat(h & 0xFF) / 255.0,
+                            alpha: 0.88
+                        )
+                    }
+                ]))
+                cosmeticAuraNode.run(cycle, withKey: "cosmeticAuraHue")
+            }
+        case .auroraRing:
+            cosmeticAuraNode.strokeColor = UIColor(red: 0.28, green: 0.75, blue: 0.89, alpha: 0.90)
+            cosmeticAuraNode.fillColor = UIColor(red: 0.45, green: 0.94, blue: 0.87, alpha: 0.18)
+            if !MotionEffectsPolicy.prefersReducedMotion {
+                let hues: [UIColor] = [
+                    UIColor(red: 0.28, green: 0.75, blue: 0.89, alpha: 0.90),
+                    UIColor(red: 0.45, green: 0.94, blue: 0.87, alpha: 0.90),
+                    UIColor(red: 0.37, green: 0.38, blue: 0.81, alpha: 0.90)
+                ]
+                var index = 0
+                let cycle = SKAction.repeatForever(.sequence([
+                    .wait(forDuration: 0.42),
                     .run { [weak self] in
                         index = (index + 1) % hues.count
                         self?.cosmeticAuraNode.strokeColor = hues[index]

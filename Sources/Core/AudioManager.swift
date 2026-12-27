@@ -43,11 +43,13 @@ public final class AudioManager {
     private static let timePitchBypassThreshold: Float = 0.015
 
     /// One effect voice: a player through a varispeed unit, so `rate` changes speed and pitch together.
-    private final class Voice {
+    private final class Voice: @unchecked Sendable {
         let player = AVAudioPlayerNode()
         let speed = AVAudioUnitVarispeed()
         var busyUntil: CFTimeInterval = 0
     }
+
+    private static let sfxQueue = DispatchQueue(label: "net.hyperpurity.offtheclock.sfx", qos: .userInteractive)
 
     private let engine = AVAudioEngine()
     private var voices: [Voice] = []
@@ -351,19 +353,26 @@ public final class AudioManager {
 
     private func play(buffer source: AVAudioPCMBuffer, volume: Float, rate: Float) {
         guard startEngineIfNeeded(),
-              let buffer = Self.convert(source, to: Self.highlightAudioFormat) else { return }
+              let buffer = (source.format == Self.highlightAudioFormat ? source : Self.convert(source, to: Self.highlightAudioFormat)) else { return }
         let now = CACurrentMediaTime()
         let voice = voices.first(where: { $0.busyUntil <= now })
             ?? voices.min(by: { $0.busyUntil < $1.busyUntil })
         guard let voice else { return }
         let clampedRate = max(0.5, min(rate, 2.0))
-        voice.player.stop()
-        voice.speed.rate = clampedRate
-        voice.player.volume = max(0, min(volume * Self.sfxMasterGain, 1))
-        voice.player.scheduleBuffer(buffer, at: nil, options: [], completionHandler: nil)
-        voice.player.play()
+        let clampedVol = max(0, min(volume * Self.sfxMasterGain, 1))
         let duration = Double(buffer.frameLength) / buffer.format.sampleRate / Double(clampedRate)
         voice.busyUntil = now + duration
+        // Offload AVAudioPlayerNode stop/schedule/play off the main thread so CoreAudio's
+        // 21.3ms render quantum lock can never stall gameplay frames on landing or impact.
+        let player = voice.player
+        let speed = voice.speed
+        Self.sfxQueue.async {
+            player.stop()
+            speed.rate = clampedRate
+            player.volume = clampedVol
+            player.scheduleBuffer(buffer, at: nil, options: [], completionHandler: nil)
+            player.play()
+        }
     }
 
     // MARK: - Core Gameplay SFX

@@ -295,13 +295,19 @@ final class ChaseBoss {
         // A runner who jumped back or restarted starts a fresh window.
         if let last = lastRunnerX, frame.runnerX < last - 1 { samples.removeAll() }
         lastRunnerX = frame.runnerX
-        samples.append((clock, frame.runnerX))
-        while let first = samples.first, clock - first.t > ChaseBossTuning.slowWindow + 0.5 { samples.removeFirst() }
-        let average = averageSpeed(window: ChaseBossTuning.slowWindow)
-        let recent = averageSpeed(window: ChaseBossTuning.recentWindow)
-
         var exclusion = frame.exclusion
         if exclusion == nil, graceTimer > 0 { exclusion = .revive }
+
+        // Never let intentionally slower swimming / terrain-theatre traversal poison the boss's
+        // rolling average speed window and ambush the runner immediately on exit.
+        if exclusion == .setPiece && (phase == .idle || phase == .warning) {
+            samples.removeAll()
+        } else {
+            samples.append((clock, frame.runnerX))
+            while let first = samples.first, clock - first.t > ChaseBossTuning.slowWindow + 0.5 { samples.removeFirst() }
+        }
+        let average = averageSpeed(window: ChaseBossTuning.slowWindow)
+        let recent = averageSpeed(window: ChaseBossTuning.recentWindow)
 
         switch phase {
         case .idle:
@@ -335,6 +341,14 @@ final class ChaseBoss {
                 phase = .paused
                 holdPosition(on: frame.terrain)
             } else {
+                // If the boss was held behind a huge culled terrain theatre (e.g., downhill + swim + uphill)
+                // and no ground remains under him, gracefully call off the chase instead of floating off-screen.
+                let bossHasGround = frame.terrain.surfaces.contains { boss.x >= $0.minX - 40 && boss.x <= $0.maxX + 40 }
+                if !bossHasGround && gap(runnerX: frame.runnerX) > 900 {
+                    standDown()
+                    events.append(.calledOff)
+                    break
+                }
                 phase = .chasing
                 chaseTime += dt
                 let target = lockedChaseSpeed

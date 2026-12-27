@@ -467,6 +467,37 @@ final class ChaseBossTests: XCTestCase {
         XCTAssertFalse(slow.events.contains(.warned))
     }
 
+    func testSwimmingNeverPoisonsSpeedOrLeavesFloatingBoss() {
+        // 1. Live swimming runner always excludes the chasing boss even without chunk metadata.
+        let water = SwimWaterVolume(
+            id: 99, minX: 0, maxX: 1200, surfaceY: 40, bedY: -30,
+            currentBoostX: 0, exitRampSpan: 80, exitTopY: 40
+        )
+        let swimmer = PlayerController(startPosition: CGPoint(x: 100, y: 42))
+        swimmer.setSwimWaters([water])
+        _ = swimmer.advance(dt: 1.0 / 60.0, input: PlayerInput(), solidRects: [], isNearTakeoffEdge: false)
+        XCTAssertTrue(swimmer.isSwimming)
+        XCTAssertEqual(ChaseBossSystem.exclusion(isDaily: false, runner: swimmer, chunks: [], activeBoss: false, onSplit: false), .setPiece)
+
+        // 2. Slow swimming inside a setPiece must not poison the average speed window and ambush on exit.
+        let chase = ChaseBoss()
+        let terrain = flatTerrain()
+        let swimPhase = run(chase, seconds: 6, startX: 20_000, speed: { _ in 170 }, terrain: terrain, exclusion: .setPiece, startMeters: 1200)
+        let rightAfterExit = run(chase, seconds: 0.4, startX: swimPhase.runnerX, speed: { _ in 420 }, terrain: terrain, exclusion: nil, startMeters: 1300)
+        XCTAssertFalse(rightAfterExit.events.contains(.warned), "Slow swimming must not trigger an immediate ambush right after exiting")
+
+        // 3. If the boss's roof behind a huge culled theatre is gone and gap > 900, he gracefully calls off the chase.
+        let (activeChase, x) = startedChase(terrain: terrain)
+        let culledAhead = ChaseBossTerrain(surfaces: [ChaseBossSurface(minX: x + 1_100, maxX: x + 2_200, top: 80)])
+        let events = activeChase.update(ChaseBossFrame(
+            dt: 1.0 / 60.0, isEndless: true, distanceMeters: 1400,
+            runnerX: x + 1_200, runnerSpeed: 360, runnerFeetY: 80, runnerHeight: 18,
+            runnerAlive: true, exclusion: nil, terrain: culledAhead, briefcaseActive: false
+        ))
+        XCTAssertTrue(events.contains(.calledOff))
+        XCTAssertEqual(activeChase.phase, .idle)
+    }
+
     // MARK: - Art and sound
 
     func testArtPosesAreDrawnAndDistinct() {

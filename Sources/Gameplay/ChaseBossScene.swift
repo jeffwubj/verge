@@ -38,12 +38,16 @@ final class ChaseBossSystem {
         let x = runner.position.x
         // The boss projectile encounter: from the approach to the roof until it resolves.
         if activeBoss { return .bossEncounter }
+        if runner.isSwimming || runner.isOnSlope { return .setPiece }
         for chunk in chunks {
             if chunk.type == .boss, x >= chunk.frame.minX - 700, x <= chunk.frame.maxX + 200 { return .bossEncounter }
             if let cast = chunk.cityCast, cast.phase != .resolved,
                x >= chunk.frame.minX - 300, x <= chunk.frame.maxX + 100 { return .cityCast }
             if chunk.citySetPiece != nil || chunk.forcesDownhillSlide || !chunk.waterRects.isEmpty,
                x >= chunk.frame.minX - 160, x <= chunk.frame.maxX + 160 { return .setPiece }
+            if let slope = chunk.slopeSurface, x >= slope.minX - 160, x <= slope.maxX + 160 { return .setPiece }
+            if let swim = chunk.swimWater, x >= swim.minX - 160, x <= swim.maxX + 160 { return .setPiece }
+            if let subway = chunk.subwaySection, x >= subway.minX - 160, x <= subway.maxX + 160 { return .setPiece }
             if chunk.splitRoute != nil, x >= chunk.frame.minX - 100, x <= chunk.frame.maxX + 100 { return .split }
         }
         if onSplit { return .split }

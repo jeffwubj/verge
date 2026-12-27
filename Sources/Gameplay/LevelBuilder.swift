@@ -937,6 +937,10 @@ public final class LevelBuilder {
             // The canal is drawn on the boat. Keep that chunk until the water's far
             // edge has left the camera, or the exit gap goes empty while it is still on screen.
             if first.isSetPieceBoat, let water = first.waterRects.first, water.maxX >= cullX { break }
+            // Keep terrain theatre chunks alive until their full continuous span exits the camera.
+            if let slope = first.slopeSurface, slope.maxX >= cullX { break }
+            if let swim = first.swimWater, swim.maxX >= cullX { break }
+            if let subway = first.subwaySection, subway.maxX >= cullX { break }
             removeChunkNodes(first)
             endlessPlanRecords.removeValue(forKey: first.index)
             chunks.removeFirst()
@@ -1520,7 +1524,14 @@ public final class LevelBuilder {
         case .crane, .billboard:
             solidRects.append(CGRect(x: originX, y: topY - tile * 2, width: width + 10, height: tile * 2))
         default:
-            if pendingSetPieceStep?.role == .deck {
+            if pendingSetPieceStep?.role == .slopeSurface || pendingSetPieceStep?.role == .swimWater {
+                // Continuous slope and swimmable water chunks are driven by SlopeSurface / SwimWaterVolume
+                // physics rather than axis-aligned building rects, so nothing blocks the entrance lip.
+                break
+            } else if pendingSetPieceStep?.role == .subway {
+                // Solid L0 track/platform floor across the subway theatre.
+                solidRects.append(CGRect(x: originX, y: bottomY, width: width + 10, height: fullHeight))
+            } else if pendingSetPieceStep?.role == .deck {
                 // Thin deck: a miss drops past the hull or car roof instead of striking a wall.
                 solidRects.append(CGRect(x: originX, y: topY - tile * 2, width: width + 10, height: tile * 2))
             } else {
@@ -1566,7 +1577,8 @@ public final class LevelBuilder {
             hallwayCeilingY = hallRes.ceilingRect.minY
 
         case .roof, .collapse, .bomb, .leg, .boss:
-            if pendingSetPieceStep?.role == .deck {
+            if let role = pendingSetPieceStep?.role,
+               role == .deck || role == .slopeSurface || role == .swimWater || role == .subway {
                 break
             }
             let style: ChunkVisualStyle = (longSplitRemaining > 0 || startsLongSplit) ? .cityAccent : chosenVisualStyle(
@@ -1933,6 +1945,60 @@ public final class LevelBuilder {
             }
             if let water = step.water {
                 chunk.waterRects = [water]
+            }
+            if let slope = step.slope {
+                chunk.slopeSurface = slope
+                chunk.terrainCameraHint = step.cameraHint
+                var pts: [CGPoint] = []
+                let sampleStep: CGFloat = 24
+                var sx = slope.minX
+                while sx < slope.maxX {
+                    pts.append(CGPoint(x: sx, y: slope.surfaceY(atX: sx)))
+                    sx += sampleStep
+                }
+                pts.append(CGPoint(x: slope.maxX, y: slope.endY))
+                let isUphill = slope.deltaY >= 0
+                let hasKicker = slope.kickerMinX != nil
+                let slopeNode = TerrainArtGenerator.makeSlopeNode(
+                    points: pts,
+                    depth: 320,
+                    city: modifiers.city,
+                    isUphill: isUphill,
+                    hasKicker: hasKicker
+                )
+                slopeNode.zPosition = 2
+                rootNode.addChild(slopeNode)
+            }
+            if let swim = step.swimWater {
+                chunk.swimWater = swim
+                chunk.terrainCameraHint = step.cameraHint
+                let swimRect = CGRect(
+                    x: swim.minX,
+                    y: swim.bedY,
+                    width: max(1, swim.maxX - swim.minX),
+                    height: max(1, swim.surfaceY - swim.bedY)
+                )
+                let swimNode = TerrainArtGenerator.makeSwimWaterNode(
+                    rect: swimRect,
+                    exitRampSpan: swim.exitRampSpan,
+                    exitTopY: swim.exitTopY,
+                    city: modifiers.city
+                )
+                swimNode.zPosition = GameConfig.playerZ + 0.5
+                rootNode.addChild(swimNode)
+            }
+            if step.role == .subway, let subTheme = step.subwayTheme {
+                let section = SubwaySection.build(
+                    theme: subTheme,
+                    startX: step.originX,
+                    length: step.width,
+                    baseY: step.topY,
+                    referenceSpeed: vx,
+                    seed: currentSeed &+ UInt64(curIndex) &* 7919
+                )
+                chunk.subwaySection = section
+                chunk.terrainCameraHint = .subway(baseY: section.baseY)
+                attachSubwayVisuals(section: section, to: chunk, rootNode: rootNode, seed: currentSeed &+ UInt64(curIndex))
             }
             if chunk.forcesDownhillSlide {
                 CitySetPieceVisuals.addDownhillMarks(to: rootNode, roof: chunkFrame, theme: theme)

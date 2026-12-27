@@ -91,6 +91,27 @@ final class CitySetPieceTests: XCTestCase {
         case .collapseEscape:
             XCTAssertEqual(piece.filter { $0.type == .collapse }.count, 1)
             XCTAssertNotNil(piece.first { $0.type == .collapse }?.collapseState)
+        case .grandDownhillToSwim:
+            XCTAssertGreaterThanOrEqual(piece.compactMap(\.slopeSurface).count, 2)
+            XCTAssertEqual(piece.compactMap(\.swimWater).count, 1)
+            XCTAssertTrue(piece.allSatisfy { $0.waterRects.isEmpty })
+        case .grandDownhillToUphill:
+            XCTAssertGreaterThanOrEqual(piece.compactMap(\.slopeSurface).count, 2)
+        case .rollerCoasterHills:
+            XCTAssertEqual(piece.compactMap(\.slopeSurface).count, 3)
+        case .waveSlopes:
+            XCTAssertEqual(piece.compactMap(\.slopeSurface).count, 4)
+        case .grandUphillClimb:
+            XCTAssertEqual(piece.compactMap(\.slopeSurface).count, 1)
+        case .nySubwayTheatre, .londonTube, .tokyoExpressSubway, .bangkokBTSSubway:
+            XCTAssertEqual(piece.compactMap(\.subwaySection).count, 1)
+            XCTAssertNotNil(piece.first { $0.subwaySection != nil }?.subwayExpressNode)
+        case .bangkokCanalSwim:
+            XCTAssertEqual(piece.compactMap(\.swimWater).count, 1)
+            XCTAssertTrue(piece.allSatisfy { $0.waterRects.isEmpty })
+        case .laInfinityPools:
+            XCTAssertEqual(piece.compactMap(\.swimWater).count, 2)
+            XCTAssertTrue(piece.allSatisfy { $0.waterRects.isEmpty })
         }
     }
 
@@ -99,8 +120,8 @@ final class CitySetPieceTests: XCTestCase {
             var seen: Set<CitySetPieceKind> = []
             for seed in UInt64(1)...6 {
                 let builder = build(city: city, seed: seed, mode: .endless, untilX: 34_000)
-                let early = builder.chunks.filter { $0.frame.minX < 7_000 && $0.citySetPiece != nil }
-                XCTAssertTrue(early.isEmpty, "\(city) seed \(seed) placed a set piece before 700m")
+                let early = builder.chunks.filter { $0.frame.minX < 4_200 && $0.citySetPiece != nil }
+                XCTAssertTrue(early.isEmpty, "\(city) seed \(seed) placed a set piece before 420m")
                 for kind in Set(builder.chunks.compactMap(\.citySetPiece)) {
                     let piece = firstPiece(builder, kind: kind)
                     // Generation can stop in the middle of a stretch. Judge only a finished one.
@@ -202,7 +223,7 @@ final class CitySetPieceTests: XCTestCase {
     func testDownhillExitLandsOnARoof() throws {
         var level: LevelBuilder?
         for seed in UInt64(1)...8 {
-            let candidate = build(city: .sanFrancisco, seed: seed, mode: .endless, untilX: 12_000, speed: 340)
+            let candidate = build(city: .sanFrancisco, seed: seed, mode: .endless, untilX: 34_000, speed: 340)
             if !firstPiece(candidate, kind: .longDownhill).isEmpty {
                 level = candidate
                 break

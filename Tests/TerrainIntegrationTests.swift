@@ -1,0 +1,100 @@
+import SpriteKit
+import XCTest
+@testable import Verge
+
+@MainActor
+final class TerrainIntegrationTests: XCTestCase {
+    private var retained: [SKNode] = []
+
+    private func build(
+        city: GameCity,
+        seed: UInt64,
+        mode: LevelGenerationMode,
+        untilX: CGFloat,
+        speed: CGFloat = 360
+    ) -> LevelBuilder {
+        let world = SKNode()
+        let front = SKNode()
+        retained = [world, front]
+        let builder = LevelBuilder(worldLayer: world, foregroundLayer: front, theme: city.recommendedTheme.palette)
+        builder.reset(
+            theme: city.recommendedTheme.palette,
+            seed: seed,
+            modifiers: .combine(city: city, theme: city.recommendedTheme),
+            mode: mode
+        )
+        var probe: CGFloat = 0
+        while probe < untilX {
+            _ = builder.update(
+                dt: 1 / 60,
+                playerPosition: CGPoint(x: probe, y: 900),
+                playerVelocityX: speed,
+                isPlayerDashing: false,
+                cameraLeftX: 0,
+                cameraRightX: probe + 400
+            )
+            probe += 350
+        }
+        return builder
+    }
+
+    func testNewYorkBuildsSubwayAndDownhillToSwimInEndlessMode() {
+        let builder = build(city: .newYork, seed: 2, mode: .endless, untilX: 22_000)
+        let kinds = Set(builder.chunks.compactMap(\.citySetPiece))
+        XCTAssertTrue(kinds.contains(.nySubwayTheatre), "New York must build nySubwayTheatre in endless mode; got \(kinds)")
+        XCTAssertTrue(kinds.contains(.grandDownhillToSwim), "New York must build grandDownhillToSwim in endless mode; got \(kinds)")
+
+        let subwayChunk = builder.chunks.first { $0.subwaySection != nil }
+        XCTAssertNotNil(subwayChunk)
+        if let section = subwayChunk?.subwaySection {
+            XCTAssertFalse(builder.subwayDecks(nearX: section.minX + 200).isEmpty)
+            XCTAssertEqual(builder.terrainCameraHint(playerX: section.minX + 120), .subway(baseY: section.baseY))
+        }
+
+        let slopeChunk = builder.chunks.first { $0.slopeSurface != nil }
+        XCTAssertNotNil(slopeChunk)
+        if let slope = slopeChunk?.slopeSurface {
+            XCTAssertFalse(builder.slopeSurfaces(nearX: slope.minX + 100).isEmpty)
+        }
+
+        let swimChunk = builder.chunks.first { $0.swimWater != nil }
+        XCTAssertNotNil(swimChunk)
+        if let swim = swimChunk?.swimWater {
+            XCTAssertFalse(builder.swimWaters(nearX: swim.minX + 100).isEmpty)
+            XCTAssertEqual(builder.terrainCameraHint(playerX: swim.minX + 100), .swim(surfaceY: swim.surfaceY, bedY: swim.bedY))
+            XCTAssertTrue(swimChunk?.waterRects.isEmpty ?? false, "Swim chunks must never carry lethal waterRects")
+        }
+    }
+
+    func testDailyModeEmitsZeroSlopesSwimOrSubways() {
+        let cities: [GameCity] = [
+            .newYork, .losAngeles, .sanFrancisco, .tokyo, .london, .barcelona, .beijing, .shanghai, .bangkok
+        ]
+        for city in cities {
+            let builder = build(city: city, seed: 7, mode: .legacy, untilX: 16_000)
+            XCTAssertTrue(builder.chunks.allSatisfy { $0.slopeSurface == nil }, "\(city) daily emitted a slopeSurface")
+            XCTAssertTrue(builder.chunks.allSatisfy { $0.swimWater == nil }, "\(city) daily emitted a swimWater")
+            XCTAssertTrue(builder.chunks.allSatisfy { $0.subwaySection == nil }, "\(city) daily emitted a subwaySection")
+        }
+    }
+
+    func testSubwayExpressBounceIsForgivingAndLiftsRunner() {
+        let controller = PlayerController()
+        controller.reset(at: CGPoint(x: 200, y: 110))
+        let initialStage = controller.outfitStage
+        let events = controller.applySubwayBounce(liftY: 160)
+        XCTAssertFalse(controller.isDead, "Oncoming express bounce must never kill the runner")
+        XCTAssertGreaterThanOrEqual(controller.position.y, 160)
+        XCTAssertGreaterThan(controller.velocity.y, 0)
+        XCTAssertTrue(events.contains(.stumbled))
+        XCTAssertEqual(controller.outfitStage, initialStage + 1)
+    }
+
+    func testSteamGrateBoostLaunchesRunnerUpward() {
+        let controller = PlayerController()
+        controller.reset(at: CGPoint(x: 200, y: 110))
+        controller.applySteamBoost(velocityY: 520)
+        XCTAssertFalse(controller.isOnFloor)
+        XCTAssertGreaterThanOrEqual(controller.velocity.y, 520)
+    }
+}

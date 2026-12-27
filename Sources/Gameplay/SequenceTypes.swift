@@ -413,8 +413,14 @@ public final class SequenceChunk {
     public var slopeSurface: SlopeSurface?
     /// Optional swimmable water volume for river/canal/harbor swim chunks.
     public var swimWater: SwimWaterVolume?
+    /// Optional 3-tier subway/rail set-piece simulation attached to subway chunks.
+    public var subwaySection: SubwaySection?
     /// Optional camera framing hint for terrain-driven depth and zoom.
     public var terrainCameraHint: TerrainCameraHint?
+    /// Sprite references for moving subway cars (keyed by `SubwayCar.id`), oncoming express, and trackside signal.
+    public var subwayCarNodes: [Int: SKNode] = [:]
+    public var subwayExpressNode: SKNode?
+    public var subwaySignalNode: SKNode?
 
     // Internal bookkeeping for dynamic theme tinting and collapsing geometry.
     let baseFrame: CGRect

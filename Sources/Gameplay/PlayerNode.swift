@@ -367,17 +367,25 @@ public final class PlayerNode: SKNode {
         applyFrame(index: 0, force: true)
     }
 
-    /// Hides whatever part of the runner has gone under the canal.
+    /// Hides whatever part of the runner has gone under the canal or translucent swim water.
     private func updateWaterClip(_ controller: PlayerController) {
-        guard controller.deathReason == .water, let surface = controller.waterSurfaceY else {
-            waterMask.size = CGSize(width: 120, height: 240)
-            waterMask.position = .zero
+        if controller.deathReason == .water, let surface = controller.waterSurfaceY {
+            let line = surface - controller.position.y
+            let height: CGFloat = 240
+            waterMask.size = CGSize(width: 120, height: height)
+            waterMask.position = CGPoint(x: 0, y: line + height / 2)
             return
         }
-        let line = surface - controller.position.y
-        let height: CGFloat = 240
-        waterMask.size = CGSize(width: 120, height: height)
-        waterMask.position = CGPoint(x: 0, y: line + height / 2)
+        if controller.isSwimming, let swim = controller.activeSwimWater {
+            // Clip lower body below the bright translucent surface while keeping head/shoulders visible.
+            let line = swim.surfaceY - controller.position.y - 6
+            let height: CGFloat = 240
+            waterMask.size = CGSize(width: 120, height: height)
+            waterMask.position = CGPoint(x: 0, y: line + height / 2)
+            return
+        }
+        waterMask.size = CGSize(width: 120, height: 240)
+        waterMask.position = .zero
     }
 
     /// Switches the salaryman's progressive outfit stage (`0`..`4`).
@@ -613,8 +621,35 @@ public final class PlayerNode: SKNode {
                     sprite.yScale = 1.0
                     sprite.position = Self.standingSpriteOffset
                     sprite.zRotation += CGFloat(safeDt) * -6.5
+                } else if controller.isSwimming {
+                    sprite.color = UIColor(red: 0.25, green: 0.85, blue: 0.95, alpha: 1)
+                    sprite.colorBlendFactor = controller.isDiving ? 0.38 : 0.20
+                    let targetAngle: CGFloat = controller.isDiving ? -0.35 : -0.10
+                    sprite.zRotation += (targetAngle - sprite.zRotation) * min(1, CGFloat(safeDt) * 12)
+                    if let parent, !MotionEffectsPolicy.prefersReducedMotion, Int(animTime * 20) % 7 == 0 {
+                        let bubble = SKShapeNode(circleOfRadius: 1.4)
+                        bubble.strokeColor = UIColor(white: 1.0, alpha: 0.8)
+                        bubble.fillColor = UIColor(red: 0.72, green: 0.96, blue: 1.0, alpha: 0.45)
+                        bubble.lineWidth = 0.6
+                        bubble.position = CGPoint(
+                            x: controller.position.x + CGFloat.random(in: -6...6),
+                            y: controller.position.y + 4
+                        )
+                        bubble.zPosition = GameConfig.playerZ + 1.5
+                        parent.addChild(bubble)
+                        bubble.run(.sequence([
+                            .group([
+                                .moveBy(x: -4, y: 14, duration: 0.35),
+                                .fadeOut(withDuration: 0.35)
+                            ]),
+                            .removeFromParent()
+                        ]))
+                    }
+                } else if controller.isOnSlope {
+                    let clampedSlope = max(-0.55, min(0.55, controller.currentSlopeAngle))
+                    sprite.zRotation += (clampedSlope - sprite.zRotation) * min(1, CGFloat(safeDt) * 14)
                 } else {
-                    sprite.zRotation = 0
+                    sprite.zRotation += (0 - sprite.zRotation) * min(1, CGFloat(safeDt) * 14)
                 }
             }
         }

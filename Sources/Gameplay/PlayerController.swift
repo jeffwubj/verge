@@ -172,6 +172,41 @@ public final class PlayerController {
     public func setSlopeSurfaces(_ surfaces: [SlopeSurface]) { slopeSurfaces = surfaces }
     public func setSwimWaters(_ waters: [SwimWaterVolume]) { swimWaters = waters }
 
+    /// Forgiving Option A oncoming express hit: consumes shield or sheds an outfit/stumbles,
+    /// then bounces the runner safely upward above `liftY` with brief invulnerability. Never kills.
+    public func applySubwayBounce(liftY: CGFloat) -> [PlayerEvent] {
+        guard !isDead, !isFlying else { return [] }
+        var events: [PlayerEvent] = []
+        if shieldCharges > 0 {
+            shieldCharges -= 1
+            lastGuardWasAbility = false
+            shieldInvulnTimer = 0.85
+            events.append(.shieldSaved)
+        } else if !isDashing && shedInvulnTimer <= 0 {
+            tryShedOutfit(events: &events)
+            triggerStumble()
+            events.append(.stumbled)
+        }
+        let targetCenterY = liftY + size.height * 0.5
+        if position.y < targetCenterY {
+            position.y = targetCenterY
+        }
+        velocity.y = max(velocity.y, 290)
+        isOnFloor = false
+        airJumpsRemaining = max(airJumpsRemaining, 1)
+        shedInvulnTimer = max(shedInvulnTimer, 0.75)
+        return events
+    }
+
+    /// Launches the runner upward from an L0 subway steam grate onto L1 car roofs or L2 catwalks.
+    public func applySteamBoost(velocityY: CGFloat) {
+        guard !isDead, !isFlying else { return }
+        velocity.y = max(velocity.y, velocityY)
+        isOnFloor = false
+        coyoteTimer = 0
+        airJumpsRemaining = max(airJumpsRemaining, 1)
+    }
+
     /// Launches from a city route prop; the usual collision and abyss rules still apply.
     public func launchCityRoute(vertical: CGFloat, horizontalBoost: CGFloat, glide: TimeInterval) {
         guard !isDead, !isFlying else { return }

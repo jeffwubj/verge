@@ -1,5 +1,7 @@
 import CoreGraphics
 import Foundation
+import SpriteKit
+import UIKit
 
 /// Endless city set pieces. Daily generation never enters this path.
 extension LevelBuilder {
@@ -151,6 +153,269 @@ extension LevelBuilder {
         }
         guard onSlope else { return (false, false) }
         return (grounded, !inMarkedLip)
+    }
+
+    // MARK: - New Terrain Systems (Slopes, Swim Water, Subway Theatre)
+
+    /// Continuous slope surfaces overlapping a horizontal window around `x`.
+    public func slopeSurfaces(nearX x: CGFloat, padding: CGFloat = 240) -> [SlopeSurface] {
+        let lower = x - padding
+        let upper = x + padding
+        var result: [SlopeSurface] = []
+        for chunk in chunks {
+            if let slope = chunk.slopeSurface, slope.maxX >= lower && slope.minX <= upper {
+                result.append(slope)
+            }
+        }
+        return result
+    }
+
+    /// Swimmable water volumes overlapping a horizontal window around `x`.
+    public func swimWaters(nearX x: CGFloat, padding: CGFloat = 240) -> [SwimWaterVolume] {
+        let lower = x - padding
+        let upper = x + padding
+        var result: [SwimWaterVolume] = []
+        for chunk in chunks {
+            if let water = chunk.swimWater, water.maxX >= lower && water.minX <= upper {
+                result.append(water)
+            }
+        }
+        return result
+    }
+
+    /// One-way L1 car roof and L2 catwalk decks from nearby subway sections.
+    public func subwayDecks(nearX x: CGFloat) -> [CGRect] {
+        var result: [CGRect] = []
+        for chunk in chunks {
+            guard let section = chunk.subwaySection else { continue }
+            if section.maxX >= x - 280 && section.minX <= x + 280 {
+                result.append(contentsOf: section.oneWayDecks(nearX: x))
+            }
+        }
+        return result
+    }
+
+    /// Returns the active subway section containing `x` (with optional margin), if any.
+    public func subwaySection(nearX x: CGFloat, margin: CGFloat = 120) -> SubwaySection? {
+        for chunk in chunks {
+            if let section = chunk.subwaySection,
+               x >= section.minX - margin && x <= section.maxX + margin {
+                return section
+            }
+        }
+        return nil
+    }
+
+    /// Advances all live subway sections near the camera/runner and returns emitted events.
+    public func updateSubways(
+        dt: TimeInterval,
+        runnerHitbox: CGRect,
+        runnerVelocityX: CGFloat,
+        runnerOnFloor: Bool
+    ) -> [SubwayEvent] {
+        var events: [SubwayEvent] = []
+        for chunk in chunks {
+            guard var section = chunk.subwaySection else { continue }
+            // Advance once the runner is approaching or inside the section.
+            guard runnerHitbox.maxX >= section.minX - 600 && runnerHitbox.minX <= section.maxX + 600 else {
+                continue
+            }
+            let emitted = section.advance(
+                dt: dt,
+                runnerHitbox: runnerHitbox,
+                runnerVelocityX: runnerVelocityX,
+                runnerOnFloor: runnerOnFloor
+            )
+            chunk.subwaySection = section
+            if !emitted.isEmpty {
+                events.append(contentsOf: emitted)
+            }
+        }
+        return events
+    }
+
+    /// Returns the active camera framing hint for the terrain segment under `playerX`.
+    public func terrainCameraHint(playerX: CGFloat) -> TerrainCameraHint {
+        for chunk in chunks {
+            if let slope = chunk.slopeSurface, playerX >= slope.minX - 24 && playerX <= slope.maxX + 24 {
+                if let hint = chunk.terrainCameraHint, hint != .none { return hint }
+                let lo = min(slope.startY, slope.endY)
+                let hi = max(slope.startY, slope.endY)
+                return slope.deltaY < 0 ? .downhill(minY: lo, maxY: hi) : .uphill(minY: lo, maxY: hi)
+            }
+            if let water = chunk.swimWater, playerX >= water.minX - 24 && playerX <= water.maxX + 24 {
+                return .swim(surfaceY: water.surfaceY, bedY: water.bedY)
+            }
+            if let section = chunk.subwaySection, playerX >= section.minX - 24 && playerX <= section.maxX + 24 {
+                return .subway(baseY: section.baseY)
+            }
+        }
+        return .none
+    }
+
+    /// Attaches L0 track platform, arched Tube ceiling (when applicable), L2 catwalks,
+    /// moving car sprites, oncoming express sprite, station signage, steam grates, and signal light.
+    func attachSubwayVisuals(
+        section: SubwaySection,
+        to chunk: SequenceChunk,
+        rootNode: SKNode,
+        seed: UInt64
+    ) {
+        let style: TerrainArtGenerator.SubwayCarStyle
+        switch section.theme {
+        case .newYorkElevated: style = .nyGraffiti
+        case .londonTube: style = .londonTube
+        case .tokyoExpress: style = .tokyoCommuter
+        case .bangkokBTS: style = .bangkokBTS
+        }
+
+        let sectionWidth = max(1, section.maxX - section.minX)
+
+        // L0 track/platform slab running down beneath the screen.
+        let deckColor: UIColor
+        switch section.theme {
+        case .newYorkElevated: deckColor = UIColor(red: 0.22, green: 0.23, blue: 0.26, alpha: 1)
+        case .londonTube:      deckColor = UIColor(red: 0.20, green: 0.19, blue: 0.18, alpha: 1)
+        case .tokyoExpress:    deckColor = UIColor(red: 0.30, green: 0.32, blue: 0.36, alpha: 1)
+        case .bangkokBTS:      deckColor = UIColor(red: 0.28, green: 0.30, blue: 0.30, alpha: 1)
+        }
+        let foundation = SKSpriteNode(color: deckColor, size: CGSize(width: sectionWidth + 10, height: 340))
+        foundation.anchorPoint = CGPoint(x: 0, y: 1)
+        foundation.position = CGPoint(x: section.minX, y: section.baseY)
+        foundation.zPosition = 1
+        rootNode.addChild(foundation)
+
+        // Crisp steel rail cap line at L0.
+        let railLine = SKSpriteNode(color: UIColor(white: 0.72, alpha: 0.9), size: CGSize(width: sectionWidth + 10, height: 3))
+        railLine.anchorPoint = CGPoint(x: 0, y: 1)
+        railLine.position = CGPoint(x: section.minX, y: section.baseY)
+        railLine.zPosition = 1.6
+        rootNode.addChild(railLine)
+
+        // Ties spaced evenly along the track.
+        var tieX = section.minX + 12
+        while tieX < section.maxX - 8 {
+            let tie = SKSpriteNode(color: UIColor(red: 0.14, green: 0.11, blue: 0.09, alpha: 0.85), size: CGSize(width: 8, height: 5))
+            tie.anchorPoint = CGPoint(x: 0, y: 1)
+            tie.position = CGPoint(x: tieX, y: section.baseY - 3)
+            tie.zPosition = 1.4
+            rootNode.addChild(tie)
+            tieX += 24
+        }
+
+        // Theme-specific backdrop / ceiling framing.
+        if section.theme == .londonTube {
+            let backdrop = SKSpriteNode(color: UIColor(red: 0.10, green: 0.10, blue: 0.12, alpha: 0.82), size: CGSize(width: sectionWidth, height: 180))
+            backdrop.anchorPoint = CGPoint(x: 0, y: 0)
+            backdrop.position = CGPoint(x: section.minX, y: section.baseY)
+            backdrop.zPosition = 0.4
+            rootNode.addChild(backdrop)
+
+            let archCap = SKSpriteNode(color: UIColor(red: 0.24, green: 0.22, blue: 0.20, alpha: 1), size: CGSize(width: sectionWidth, height: 14))
+            archCap.anchorPoint = CGPoint(x: 0, y: 0)
+            archCap.position = CGPoint(x: section.minX, y: section.baseY + 150)
+            archCap.zPosition = 1.5
+            rootNode.addChild(archCap)
+
+            // Warm strip lights along the tunnel ceiling.
+            var lx = section.minX + 90
+            while lx < section.maxX - 80 {
+                let lamp = SKSpriteNode(color: UIColor(red: 1.0, green: 0.90, blue: 0.58, alpha: 0.95), size: CGSize(width: 44, height: 4))
+                lamp.position = CGPoint(x: lx, y: section.baseY + 148)
+                lamp.zPosition = 1.7
+                rootNode.addChild(lamp)
+                lx += 180
+            }
+        }
+
+        // L2 steel catwalks.
+        for rect in section.catwalkRects {
+            let beam = SKSpriteNode(color: UIColor(red: 0.34, green: 0.38, blue: 0.44, alpha: 1), size: CGSize(width: rect.width, height: 6))
+            beam.anchorPoint = CGPoint(x: 0, y: 1)
+            beam.position = CGPoint(x: rect.minX, y: rect.maxY)
+            beam.zPosition = 2.4
+            rootNode.addChild(beam)
+
+            let topStrip = SKSpriteNode(color: UIColor(red: 0.86, green: 0.72, blue: 0.24, alpha: 0.95), size: CGSize(width: rect.width, height: 2))
+            topStrip.anchorPoint = CGPoint(x: 0, y: 1)
+            topStrip.position = CGPoint(x: rect.minX, y: rect.maxY)
+            topStrip.zPosition = 2.5
+            rootNode.addChild(topStrip)
+        }
+
+        // Station signage.
+        let sign = TerrainArtGenerator.makeSubwayStationSign(text: section.stationName, style: style)
+        sign.position = CGPoint(x: section.minX + 180, y: section.baseY + 112)
+        sign.zPosition = 1.8
+        rootNode.addChild(sign)
+
+        // Steam grates on L0.
+        for grate in section.steamGrates {
+            let grateNode = TerrainArtGenerator.makeSteamGrateNode(width: grate.maxX - grate.minX)
+            grateNode.position = CGPoint(x: grate.minX, y: grate.baseY)
+            grateNode.zPosition = 2.0
+            rootNode.addChild(grateNode)
+        }
+
+        // Trackside warning signal light.
+        let signalNode = TerrainArtGenerator.makeSignalLightNode(name: "subway.signal")
+        signalNode.position = CGPoint(x: section.signal.x, y: section.signal.baseY)
+        signalNode.zPosition = 2.8
+        rootNode.addChild(signalNode)
+        chunk.subwaySignalNode = signalNode
+
+        // Same-direction runnable L1 graffiti/commuter cars.
+        var carNodes: [Int: SKNode] = [:]
+        for car in section.cars {
+            let node = TerrainArtGenerator.makeSubwayTrainCar(
+                width: car.width,
+                height: car.height,
+                style: style,
+                seed: seed &+ UInt64(car.id) &* 31
+            )
+            node.position = CGPoint(x: car.minX, y: car.baseY)
+            node.zPosition = 2.6
+            rootNode.addChild(node)
+            carNodes[car.id] = node
+        }
+        chunk.subwayCarNodes = carNodes
+
+        // Oncoming express train hazard sprite.
+        if let express = section.oncomingExpress {
+            let expressNode = TerrainArtGenerator.makeSubwayTrainCar(
+                width: express.width,
+                height: express.height,
+                style: .nyExpress,
+                seed: seed ^ 0xE798_E550
+            )
+            expressNode.position = CGPoint(x: express.minX, y: express.baseY)
+            expressNode.zPosition = 3.2
+            rootNode.addChild(expressNode)
+            chunk.subwayExpressNode = expressNode
+        }
+    }
+
+    /// Synchronizes moving subway car sprites, oncoming express, and flashing warning signal.
+    public func syncSubwayVisuals(time: TimeInterval) {
+        for chunk in chunks {
+            guard let section = chunk.subwaySection else { continue }
+            for car in section.cars {
+                if let node = chunk.subwayCarNodes[car.id] {
+                    node.position = CGPoint(x: car.minX, y: car.baseY)
+                }
+            }
+            if let express = section.oncomingExpress, let expressNode = chunk.subwayExpressNode {
+                expressNode.position = CGPoint(x: express.minX, y: express.baseY)
+            }
+            if let signalNode = chunk.subwaySignalNode {
+                let isWarning: Bool
+                if case .warning = section.expressState { isWarning = true } else { isWarning = false }
+                let flashOn = isWarning && (Int(time * 10) % 2 == 0)
+                if let yellow = signalNode.childNode(withName: "subway.signal.yellow") {
+                    yellow.alpha = flashOn ? 1.0 : (isWarning ? 0.35 : 0.18)
+                }
+            }
+        }
     }
 
     private func spanNeedsTraffic(from startX: CGFloat, to endX: CGFloat) -> Bool {

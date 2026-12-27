@@ -20,6 +20,7 @@ final class EndlessGenerationTests: XCTestCase {
         let lowBoxes: [CGFloat]
         let solidCount: Int
         let record: EndlessPlanRecord?
+        let isTerrainTheatre: Bool
     }
 
     @MainActor
@@ -67,7 +68,8 @@ final class EndlessGenerationTests: XCTestCase {
             let prevTop = i > 0 ? ordered[i - 1].topY : s.topY
             result.append(ChunkSample(index: s.index, type: s.type, minX: s.minX, maxX: s.maxX, topY: s.topY,
                                       token: retoken(s, prevTop: prevTop), obstacleKinds: s.obstacleKinds,
-                                      lowBoxes: s.lowBoxes, solidCount: s.solidCount, record: s.record))
+                                      lowBoxes: s.lowBoxes, solidCount: s.solidCount, record: s.record,
+                                      isTerrainTheatre: s.isTerrainTheatre))
         }
         _ = harness.world
         return result
@@ -83,7 +85,8 @@ final class EndlessGenerationTests: XCTestCase {
             obstacleKinds: chunk.obstacles.sorted { $0.rect.minX < $1.rect.minX }.map(\.kind),
             lowBoxes: chunk.obstacles.filter { $0.kind == .low }.map(\.rect.midX),
             solidCount: chunk.solidRects.count,
-            record: builder.endlessPlanRecords[chunk.index]
+            record: builder.endlessPlanRecords[chunk.index],
+            isTerrainTheatre: chunk.citySetPiece?.isTerrainTheatre == true
         )
     }
 
@@ -292,18 +295,22 @@ final class EndlessGenerationTests: XCTestCase {
                 for speed: CGFloat in [300, 640] {
                     let samples = generate(seed: 99, city: city, theme: theme, mode: .endless, untilX: 12_000, speed: speed)
                     for (i, chunk) in samples.enumerated() where chunk.index >= 2 {
-                        XCTAssertGreaterThanOrEqual(chunk.topY, 38, "\(city) \(theme) chunk \(chunk.index) below floor")
-                        XCTAssertLessThanOrEqual(chunk.topY, 228, "\(city) \(theme) chunk \(chunk.index) above ceiling")
+                        if !chunk.isTerrainTheatre {
+                            XCTAssertGreaterThanOrEqual(chunk.topY, 38, "\(city) \(theme) chunk \(chunk.index) below floor")
+                            XCTAssertLessThanOrEqual(chunk.topY, 228, "\(city) \(theme) chunk \(chunk.index) above ceiling")
+                        }
                         if i > 0 {
                             let prev = samples[i - 1]
                             let gap = chunk.minX - prev.maxX
                             XCTAssertGreaterThanOrEqual(gap, 0, "chunks must not overlap")
-                            let reach = safeReach(speed: speed, rise: chunk.topY - prev.topY)
-                            // Billboards shift their origin right after the gap is chosen (legacy behavior).
-                            if chunk.type != .boss && prev.type != .crane && chunk.type != .billboard {
-                                XCTAssertLessThanOrEqual(gap, reach + GameConfig.tileSize, "\(city) gap \(gap) exceeds reach \(reach) at chunk \(chunk.index)")
+                            if !chunk.isTerrainTheatre && !prev.isTerrainTheatre {
+                                let reach = safeReach(speed: speed, rise: chunk.topY - prev.topY)
+                                // Billboards shift their origin right after the gap is chosen (legacy behavior).
+                                if chunk.type != .boss && prev.type != .crane && chunk.type != .billboard {
+                                    XCTAssertLessThanOrEqual(gap, reach + GameConfig.tileSize, "\(city) gap \(gap) exceeds reach \(reach) at chunk \(chunk.index)")
+                                }
+                                XCTAssertLessThanOrEqual(chunk.topY - prev.topY, 4 * GameConfig.tileSize + 0.5, "rise too high at chunk \(chunk.index)")
                             }
-                            XCTAssertLessThanOrEqual(chunk.topY - prev.topY, 4 * GameConfig.tileSize + 0.5, "rise too high at chunk \(chunk.index)")
                         }
                         if let record = chunk.record, !record.isSpecial, chunk.token != "jam:J" {
                             assertObstacleSpacing(chunk, city: city, theme: theme)

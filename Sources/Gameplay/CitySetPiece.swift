@@ -32,6 +32,28 @@ public enum CitySetPieceKind: String, CaseIterable, Equatable, Sendable {
     case carRoofs
     /// One roof is already falling. Jump off it before it drops away.
     case collapseEscape
+    /// Entry roof -> Grand Downhill -> SwimWaterVolume -> Grand Uphill -> Exit roof.
+    case grandDownhillToSwim
+    /// Entry roof -> Grand Downhill -> valley/gap -> Grand Uphill -> Exit roof.
+    case grandDownhillToUphill
+    /// Entry roof -> Grand Downhill -> Grand Uphill -> Grand Downhill -> Exit roof.
+    case rollerCoasterHills
+    /// Alternating medium down/up clay-roof waves.
+    case waveSlopes
+    /// Approach -> Grand Uphill climb to a high skyline -> Exit roof.
+    case grandUphillClimb
+    /// NY flagship elevated 3-tier subway theatre.
+    case nySubwayTheatre
+    /// London arched underground Tube theatre.
+    case londonTube
+    /// Tokyo high-speed elevated commuter subway theatre.
+    case tokyoExpressSubway
+    /// Bangkok elevated BTS skytrain theatre.
+    case bangkokBTSSubway
+    /// Long tropical canal swim with fast current boost.
+    case bangkokCanalSwim
+    /// High twin infinity pools separated by a jump gap.
+    case laInfinityPools
 
     /// The action the stretch is built around. Selection and tests read this, not the art.
     public var obviousAction: CitySetPieceAction {
@@ -40,8 +62,25 @@ public enum CitySetPieceKind: String, CaseIterable, Equatable, Sendable {
         case .waterCrossing: return .jumpOntoBoat
         case .longCorridor, .buildingInterior: return .slideUnderBeam
         case .shortRoofs, .stairDescent, .wideRoofs, .upperDeck, .brokenBridge,
-             .billboardTop, .carRoofs, .collapseEscape:
+             .billboardTop, .carRoofs, .collapseEscape,
+             .grandDownhillToSwim, .grandDownhillToUphill, .rollerCoasterHills,
+             .waveSlopes, .grandUphillClimb,
+             .nySubwayTheatre, .londonTube, .tokyoExpressSubway, .bangkokBTSSubway,
+             .bangkokCanalSwim, .laInfinityPools:
             return .jumpGaps
+        }
+    }
+
+    /// True for the new continuous-terrain / swim / subway theatre set pieces.
+    public var isTerrainTheatre: Bool {
+        switch self {
+        case .grandDownhillToSwim, .grandDownhillToUphill, .rollerCoasterHills,
+             .waveSlopes, .grandUphillClimb,
+             .nySubwayTheatre, .londonTube, .tokyoExpressSubway, .bangkokBTSSubway,
+             .bangkokCanalSwim, .laInfinityPools:
+            return true
+        default:
+            return false
         }
     }
 
@@ -67,6 +106,12 @@ struct CitySetPieceStep: Equatable {
         case corridor
         /// A roof that is already falling when the runner lands.
         case collapse
+        /// Continuous runnable slope surface (grand downhill, grand uphill, ramp).
+        case slopeSurface
+        /// Friendly translucent swimmable water volume.
+        case swimWater
+        /// 3-tier subway/rail theatre section.
+        case subway
         /// Ordinary roof the runner leaves onto.
         case exit
     }
@@ -83,6 +128,14 @@ struct CitySetPieceStep: Equatable {
     var beamX: CGFloat?
     /// Billboard panel height, billboard top only.
     var panelHeight: CGFloat = 0
+    /// Optional continuous slope geometry attached to `.slopeSurface` steps.
+    var slope: SlopeSurface? = nil
+    /// Optional swimmable water volume attached to `.swimWater` steps.
+    var swimWater: SwimWaterVolume? = nil
+    /// Optional subway theme for `.subway` steps.
+    var subwayTheme: SubwayTheme? = nil
+    /// Optional camera hint attached to terrain steps.
+    var cameraHint: TerrainCameraHint? = nil
 }
 
 /// A fully planned stretch. The builder realizes `steps` in order and does not reroll them.
@@ -99,7 +152,7 @@ struct CitySetPiecePlan: Equatable {
 /// Chooses and lays out city set pieces. Daily generation never calls this.
 enum CitySetPiecePlanner {
     /// First distance at which a set piece may start. The opening stays ordinary roofs.
-    static let earliestMeters = 700
+    static let earliestMeters = 420
     /// Until this distance each common piece is introduced once, in catalog order.
     static let introductionEndMeters = 1_600
     /// After this distance stretches may follow each other more closely.
@@ -121,20 +174,25 @@ enum CitySetPiecePlanner {
     /// The city's common pieces, in the order they are introduced.
     static func catalog(for city: GameCity) -> [CitySetPieceKind] {
         switch city {
-        case .newYork: return [.wideRoofs, .upperDeck, .brokenBridge, .billboardTop]
-        case .losAngeles: return [.carRoofs, .wideRoofs, .brokenBridge, .shortRoofs]
-        case .sanFrancisco: return [.longDownhill, .stairDescent, .shortRoofs, .brokenBridge]
-        case .tokyo: return [.longCorridor, .shortRoofs, .upperDeck, .buildingInterior]
-        case .london: return [.longCorridor, .collapseEscape, .wideRoofs, .buildingInterior]
-        case .barcelona: return [.shortRoofs, .waterCrossing, .stairDescent, .brokenBridge]
-        case .beijing: return [.wideRoofs, .carRoofs, .shortRoofs, .longCorridor]
-        case .shanghai: return [.waterCrossing, .longCorridor, .wideRoofs, .upperDeck]
-        case .bangkok: return [.waterCrossing, .carRoofs, .longCorridor, .brokenBridge]
+        case .newYork: return [.nySubwayTheatre, .grandDownhillToSwim, .rollerCoasterHills, .wideRoofs]
+        case .losAngeles: return [.laInfinityPools, .rollerCoasterHills, .carRoofs, .brokenBridge]
+        case .sanFrancisco: return [.rollerCoasterHills, .longDownhill, .stairDescent, .brokenBridge]
+        case .tokyo: return [.tokyoExpressSubway, .grandUphillClimb, .longCorridor, .shortRoofs]
+        case .london: return [.londonTube, .grandDownhillToSwim, .collapseEscape, .longCorridor]
+        case .barcelona: return [.waveSlopes, .grandDownhillToSwim, .waterCrossing, .stairDescent]
+        case .beijing: return [.grandDownhillToUphill, .wideRoofs, .carRoofs, .longCorridor]
+        case .shanghai: return [.grandDownhillToSwim, .waterCrossing, .longCorridor, .upperDeck]
+        case .bangkok: return [.bangkokCanalSwim, .bangkokBTSSubway, .waterCrossing, .brokenBridge]
         }
     }
 
     static func allowsWater(_ city: GameCity) -> Bool {
-        city == .shanghai || city == .barcelona || city == .bangkok || city == .sanFrancisco
+        switch city {
+        case .newYork, .london, .bangkok, .shanghai, .barcelona, .sanFrancisco, .losAngeles:
+            return true
+        case .tokyo, .beijing:
+            return false
+        }
     }
 
     /// Picks the next stretch. Before 1600 m the catalog is introduced in order;
@@ -270,14 +328,31 @@ enum CitySetPiecePlanner {
         case .billboardTop: steps = billboard(entrance: entrance, speed: vx, rng: &rng)
         case .carRoofs: steps = carRoofs(entrance: entrance, speed: vx, rng: &rng)
         case .collapseEscape: steps = collapse(entrance: entrance, speed: vx, rng: &rng)
+        case .grandDownhillToSwim: steps = grandDownhillToSwim(entrance: entrance, speed: vx, rng: &rng)
+        case .grandDownhillToUphill: steps = grandDownhillToUphill(entrance: entrance, speed: vx, rng: &rng)
+        case .rollerCoasterHills: steps = rollerCoasterHills(entrance: entrance, speed: vx, rng: &rng)
+        case .waveSlopes: steps = waveSlopes(entrance: entrance, speed: vx, rng: &rng)
+        case .grandUphillClimb: steps = grandUphillClimb(entrance: entrance, speed: vx, rng: &rng)
+        case .nySubwayTheatre: steps = subwayTheatre(entrance: entrance, speed: vx, theme: .newYorkElevated, lengthRange: 1_120...1_480, finishUphill: false, rng: &rng)
+        case .londonTube: steps = subwayTheatre(entrance: entrance, speed: vx, theme: .londonTube, lengthRange: 1_080...1_420, finishUphill: false, rng: &rng)
+        case .tokyoExpressSubway: steps = subwayTheatre(entrance: entrance, speed: vx, theme: .tokyoExpress, lengthRange: 1_120...1_480, finishUphill: true, rng: &rng)
+        case .bangkokBTSSubway: steps = subwayTheatre(entrance: entrance, speed: vx, theme: .bangkokBTS, lengthRange: 1_080...1_400, finishUphill: false, rng: &rng)
+        case .bangkokCanalSwim: steps = bangkokCanalSwim(entrance: entrance, speed: vx, rng: &rng)
+        case .laInfinityPools: steps = laInfinityPools(entrance: entrance, speed: vx, rng: &rng)
         }
         guard let steps, let last = steps.last else { return nil }
         let plan = CitySetPiecePlan(kind: kind, steps: steps, startX: entrance.maxX, endX: last.originX + last.width)
         // Short slope is the one deliberately brief stretch.
         let floor = kind == .shortSlope ? minLength * 0.5 : minLength * 0.72
+        let cap: CGFloat = kind.isTerrainTheatre ? 3_600 : maxLength * 2.4
         // Held jumps need longer landings, so a stretch may run past the nominal 180 m.
-        guard plan.endX - plan.startX >= floor, plan.endX - plan.startX <= maxLength * 2.4 else { return nil }
-        guard steps.allSatisfy({ $0.topY >= 38 && $0.topY <= 228 }) else { return nil }
+        guard plan.endX - plan.startX >= floor, plan.endX - plan.startX <= cap else { return nil }
+        if kind.isTerrainTheatre {
+            guard steps.allSatisfy({ $0.topY >= -48 && $0.topY <= 268 }) else { return nil }
+            guard let exit = steps.last, exit.topY >= 48 && exit.topY <= 220 else { return nil }
+        } else {
+            guard steps.allSatisfy({ $0.topY >= 38 && $0.topY <= 228 }) else { return nil }
+        }
         return plan
     }
 
@@ -557,6 +632,243 @@ enum CitySetPiecePlanner {
             step(.exit, x: fallingOrigin + fallingWidth + short, top: top, width: exitWidth)
         ]
     }
+
+    // MARK: - New Chained Terrain, Swim & Subway Theatre Templates
+
+    private static func clampedRoofY(_ y: CGFloat) -> CGFloat {
+        min(220, max(48, y))
+    }
+
+    private static func slopeStep(
+        minX: CGFloat, maxX: CGFloat, startY: CGFloat, endY: CGFloat, profile: SlopeProfile
+    ) -> CitySetPieceStep {
+        let surface = SlopeSurface(minX: minX, maxX: maxX, startY: startY, endY: endY, profile: profile)
+        let lo = min(startY, endY)
+        let hi = max(startY, endY)
+        let hint: TerrainCameraHint = endY < startY
+            ? .downhill(minY: lo, maxY: hi)
+            : .uphill(minY: lo, maxY: hi)
+        var s = step(.slopeSurface, .roof, x: minX, top: max(startY, endY), width: maxX - minX)
+        s.slope = surface
+        s.cameraHint = hint
+        return s
+    }
+
+    private static func swimStep(
+        id: Int, minX: CGFloat, maxX: CGFloat, surfaceY: CGFloat, bedY: CGFloat,
+        currentBoostX: CGFloat = 0, exitRampSpan: CGFloat = 72, exitTopY: CGFloat? = nil
+    ) -> CitySetPieceStep {
+        let vol = SwimWaterVolume(
+            id: id,
+            minX: minX,
+            maxX: maxX,
+            surfaceY: surfaceY,
+            bedY: bedY,
+            currentBoostX: currentBoostX,
+            exitRampSpan: exitRampSpan,
+            exitTopY: exitTopY ?? surfaceY
+        )
+        var s = step(.swimWater, .roof, x: minX, top: surfaceY, width: maxX - minX)
+        s.swimWater = vol
+        s.cameraHint = .swim(surfaceY: surfaceY, bedY: vol.bedY)
+        return s
+    }
+
+    /// Entry -> Grand Downhill -> SwimWaterVolume -> Grand Uphill -> Exit.
+    private static func grandDownhillToSwim(entrance: CGRect, speed: CGFloat, rng: inout SeededRNG) -> [CitySetPieceStep]? {
+        let entryTop = clampedRoofY(max(132, entrance.maxY))
+        let drop = floor(rng.cgFloat(in: 120...165))
+        let valleyY = max(-36, entryTop - drop)
+        let downW = floor(rng.cgFloat(in: 600...760))
+        let swimW = floor(rng.cgFloat(in: 460...620))
+        let climb = floor(rng.cgFloat(in: 110...150))
+        let exitTop = clampedRoofY(valleyY + climb)
+        let upW = floor(rng.cgFloat(in: 420...560))
+        let exitW = floor(rng.cgFloat(in: 240...300))
+
+        let entryGap = max(48, min(96, floor(safeReach(speed: speed, rise: entryTop - entrance.maxY) * 0.5)))
+        let x0 = entrance.maxX + entryGap
+        let down = slopeStep(minX: x0, maxX: x0 + downW, startY: entryTop, endY: valleyY,
+                             profile: .grandDownhill(kickerAngleRadians: 0.24))
+        let swimX = down.originX + down.width
+        let swim = swimStep(id: Int(swimX.rounded()), minX: swimX, maxX: swimX + swimW,
+                            surfaceY: valleyY + 8, bedY: valleyY - 56, currentBoostX: 28,
+                            exitRampSpan: 76, exitTopY: valleyY + 8)
+        let upX = swim.originX + swim.width
+        let up = slopeStep(minX: upX, maxX: upX + upW, startY: valleyY + 8, endY: exitTop, profile: .grandUphill)
+        let exitX = up.originX + up.width
+        return [down, swim, up, step(.exit, x: exitX, top: exitTop, width: exitW)]
+    }
+
+    /// Entry -> Grand Downhill -> short flat valley -> Grand Uphill -> Exit.
+    private static func grandDownhillToUphill(entrance: CGRect, speed: CGFloat, rng: inout SeededRNG) -> [CitySetPieceStep]? {
+        let entryTop = clampedRoofY(max(132, entrance.maxY))
+        let drop = floor(rng.cgFloat(in: 120...160))
+        let valleyY = max(-36, entryTop - drop)
+        let downW = floor(rng.cgFloat(in: 560...720))
+        let valleyW = floor(rng.cgFloat(in: 220...300))
+        let climb = floor(rng.cgFloat(in: 110...150))
+        let exitTop = clampedRoofY(valleyY + climb)
+        let upW = floor(rng.cgFloat(in: 440...580))
+        let exitW = floor(rng.cgFloat(in: 240...300))
+
+        let x0 = entrance.maxX + 64
+        let down = slopeStep(minX: x0, maxX: x0 + downW, startY: entryTop, endY: valleyY,
+                             profile: .grandDownhill(kickerAngleRadians: 0.20))
+        let vX = down.originX + down.width
+        let valley = step(.landing, x: vX, top: valleyY, width: valleyW)
+        let upX = valley.originX + valley.width
+        let up = slopeStep(minX: upX, maxX: upX + upW, startY: valleyY, endY: exitTop, profile: .grandUphill)
+        let exitX = up.originX + up.width
+        return [down, valley, up, step(.exit, x: exitX, top: exitTop, width: exitW)]
+    }
+
+    /// Entry -> Grand Downhill -> Grand Uphill -> Grand Downhill -> Exit.
+    private static func rollerCoasterHills(entrance: CGRect, speed: CGFloat, rng: inout SeededRNG) -> [CitySetPieceStep]? {
+        let startY = clampedRoofY(max(140, entrance.maxY))
+        let drop1 = floor(rng.cgFloat(in: 130...175))
+        let trough1 = max(-40, startY - drop1)
+        let climb = floor(rng.cgFloat(in: 120...165))
+        let crest = min(244, trough1 + climb)
+        let drop2 = floor(rng.cgFloat(in: 90...130))
+        let exitTop = clampedRoofY(crest - drop2)
+
+        let w1 = floor(rng.cgFloat(in: 540...660))
+        let w2 = floor(rng.cgFloat(in: 440...540))
+        let w3 = floor(rng.cgFloat(in: 460...560))
+        let exitW = floor(rng.cgFloat(in: 240...300))
+
+        let x0 = entrance.maxX + 64
+        let s1 = slopeStep(minX: x0, maxX: x0 + w1, startY: startY, endY: trough1,
+                           profile: .grandDownhill(kickerAngleRadians: 0.22))
+        let s2 = slopeStep(minX: s1.originX + s1.width, maxX: s1.originX + s1.width + w2,
+                           startY: trough1, endY: crest, profile: .grandUphill)
+        let s3 = slopeStep(minX: s2.originX + s2.width, maxX: s2.originX + s2.width + w3,
+                           startY: crest, endY: exitTop, profile: .grandDownhill(kickerAngleRadians: 0.16))
+        let exitX = s3.originX + s3.width
+        return [s1, s2, s3, step(.exit, x: exitX, top: exitTop, width: exitW)]
+    }
+
+    /// Alternating medium down/up slopes (Barcelona clay roof waves).
+    private static func waveSlopes(entrance: CGRect, speed: CGFloat, rng: inout SeededRNG) -> [CitySetPieceStep]? {
+        let baseY = clampedRoofY(max(116, entrance.maxY))
+        let amp = floor(rng.cgFloat(in: 56...76))
+        let segW = floor(rng.cgFloat(in: 280...340))
+        var steps: [CitySetPieceStep] = []
+        var cursor = entrance.maxX + 64
+        var y = baseY
+        for i in 0..<4 {
+            let nextY = (i % 2 == 0) ? max(24, baseY - amp) : min(220, baseY)
+            let s = slopeStep(minX: cursor, maxX: cursor + segW, startY: y, endY: nextY, profile: .ramp)
+            steps.append(s)
+            cursor += segW
+            y = nextY
+        }
+        let exitW = floor(rng.cgFloat(in: 240...300))
+        steps.append(step(.exit, x: cursor, top: clampedRoofY(y), width: exitW))
+        return steps
+    }
+
+    /// Approach -> Grand Uphill climb to a high skyline -> Exit.
+    private static func grandUphillClimb(entrance: CGRect, speed: CGFloat, rng: inout SeededRNG) -> [CitySetPieceStep]? {
+        let approachTop = clampedRoofY(min(entrance.maxY, 96))
+        let climb = floor(rng.cgFloat(in: 120...160))
+        let exitTop = clampedRoofY(approachTop + climb)
+        let approachW = floor(rng.cgFloat(in: 200...260))
+        let upW = floor(rng.cgFloat(in: 460...640))
+        let exitW = floor(rng.cgFloat(in: 240...300))
+
+        let x0 = entrance.maxX + 64
+        let approach = step(.landing, x: x0, top: approachTop, width: approachW)
+        let upX = approach.originX + approach.width
+        let up = slopeStep(minX: upX, maxX: upX + upW, startY: approachTop, endY: exitTop, profile: .grandUphill)
+        let exitX = up.originX + up.width
+        return [approach, up, step(.exit, x: exitX, top: exitTop, width: exitW)]
+    }
+
+    /// Entry -> ramp down -> 3-tier SubwaySection -> ramp/uphill back up -> Exit.
+    private static func subwayTheatre(
+        entrance: CGRect,
+        speed: CGFloat,
+        theme: SubwayTheme,
+        lengthRange: ClosedRange<CGFloat>,
+        finishUphill: Bool,
+        rng: inout SeededRNG
+    ) -> [CitySetPieceStep]? {
+        let entryTop = clampedRoofY(entrance.maxY)
+        let baseY: CGFloat = max(12, entryTop - 56)
+        let subwayW = floor(rng.cgFloat(in: lengthRange))
+        let exitTop = clampedRoofY(finishUphill ? max(164, entryTop) : entryTop)
+        let exitW = floor(rng.cgFloat(in: 240...300))
+
+        var steps: [CitySetPieceStep] = []
+        var cursor = entrance.maxX + 64
+
+        if theme != .bangkokBTS {
+            let entryRampW: CGFloat = 220
+            steps.append(slopeStep(minX: cursor, maxX: cursor + entryRampW, startY: entryTop, endY: baseY, profile: .ramp))
+            cursor += entryRampW
+        }
+
+        var sub = step(.subway, .roof, x: cursor, top: baseY, width: subwayW)
+        sub.subwayTheme = theme
+        sub.cameraHint = .subway(baseY: baseY)
+        steps.append(sub)
+        cursor += subwayW
+
+        if finishUphill {
+            let upW = floor(rng.cgFloat(in: 360...440))
+            steps.append(slopeStep(minX: cursor, maxX: cursor + upW, startY: baseY, endY: exitTop, profile: .grandUphill))
+            cursor += upW
+        } else if theme != .bangkokBTS {
+            let exitRampW: CGFloat = 220
+            steps.append(slopeStep(minX: cursor, maxX: cursor + exitRampW, startY: baseY, endY: exitTop, profile: .ramp))
+            cursor += exitRampW
+        }
+
+        steps.append(step(.exit, x: cursor, top: exitTop, width: exitW))
+        return steps
+    }
+
+    /// Entry -> Slope Down -> long tropical SwimWaterVolume with current boost -> Exit.
+    private static func bangkokCanalSwim(entrance: CGRect, speed: CGFloat, rng: inout SeededRNG) -> [CitySetPieceStep]? {
+        let entryTop = clampedRoofY(max(120, entrance.maxY))
+        let drop = floor(rng.cgFloat(in: 64...96))
+        let waterY = max(24, entryTop - drop)
+        let downW = floor(rng.cgFloat(in: 260...340))
+        let swimW = floor(rng.cgFloat(in: 640...860))
+        let exitTop = clampedRoofY(waterY + 12)
+        let exitW = floor(rng.cgFloat(in: 240...300))
+
+        let x0 = entrance.maxX + 64
+        let down = slopeStep(minX: x0, maxX: x0 + downW, startY: entryTop, endY: waterY, profile: .ramp)
+        let swimX = down.originX + down.width
+        let swim = swimStep(id: Int(swimX.rounded()), minX: swimX, maxX: swimX + swimW,
+                            surfaceY: waterY, bedY: waterY - 60, currentBoostX: 48,
+                            exitRampSpan: 88, exitTopY: exitTop)
+        let exitX = swim.originX + swim.width
+        return [down, swim, step(.exit, x: exitX, top: exitTop, width: exitW)]
+    }
+
+    /// Entry -> high SwimWaterVolume pool A -> jump gap -> SwimWaterVolume pool B -> Exit.
+    private static func laInfinityPools(entrance: CGRect, speed: CGFloat, rng: inout SeededRNG) -> [CitySetPieceStep]? {
+        let poolY = floor(rng.cgFloat(in: 120...165))
+        let poolAW = floor(rng.cgFloat(in: 380...480))
+        let poolBW = floor(rng.cgFloat(in: 380...480))
+        let midGap = max(64, floor(safeReach(speed: speed, rise: 0) * 0.5))
+        let exitW = floor(rng.cgFloat(in: 240...300))
+
+        let x0 = entrance.maxX + 64
+        let poolA = swimStep(id: Int(x0.rounded()), minX: x0, maxX: x0 + poolAW,
+                             surfaceY: poolY, bedY: poolY - 48, currentBoostX: 16,
+                             exitRampSpan: 64, exitTopY: poolY)
+        let bX = poolA.originX + poolA.width + midGap
+        let poolB = swimStep(id: Int(bX.rounded()), minX: bX, maxX: bX + poolBW,
+                             surfaceY: poolY, bedY: poolY - 48, currentBoostX: 16,
+                             exitRampSpan: 64, exitTopY: poolY)
+        let exitX = poolB.originX + poolB.width
+        return [poolA, poolB, step(.exit, x: exitX, top: clampedRoofY(poolY), width: exitW)]
+    }
 }
 
 /// Original pixel dressing for the set pieces. No bundled images.
@@ -672,7 +984,7 @@ enum CitySetPieceVisuals {
     /// roof never ends in a bare stretch after a 160 pt stamp.
     @MainActor
     static func addArt(to root: SKNode, kind: CitySetPieceKind, city: GameCity, roof: CGRect, seed: UInt64) {
-        guard kind != .waterCrossing, kind != .carRoofs else { return }
+        guard kind != .waterCrossing, kind != .carRoofs, !kind.isTerrainTheatre else { return }
         let piece = artPiece(kind: kind, city: city)
         let image = CitySetPieceArt.image(city: city, piece: piece, seed: seed)
         let texture = SKTexture(image: image)
@@ -725,6 +1037,13 @@ enum CitySetPieceVisuals {
         case .billboardTop: return .billboard
         case .carRoofs: return .carRoofs
         case .collapseEscape: return .collapse
+        case .grandDownhillToSwim, .grandDownhillToUphill, .rollerCoasterHills,
+             .waveSlopes, .grandUphillClimb:
+            return .downhill
+        case .nySubwayTheatre, .londonTube, .tokyoExpressSubway, .bangkokBTSSubway:
+            return .corridor
+        case .bangkokCanalSwim, .laInfinityPools:
+            return .boat
         }
     }
 

@@ -57,6 +57,7 @@ public final class GameScene: SKScene {
     private var currentCameraX: CGFloat = 240
     private var currentCameraY: CGFloat = 208
     private var currentZoom: CGFloat = 1.0
+    private var currentCameraTilt: CGFloat = 0
     private var dashZoomPunch: CGFloat = 0
     private var quakeIntensity: CGFloat = 0
     private var flashAlpha: CGFloat = 0
@@ -239,6 +240,9 @@ public final class GameScene: SKScene {
         AssetManifest.shared.setActiveCity(hud.selectedCity)
         activeModifiers = RunModifiers.combine(city: hud.selectedCity, theme: hud.selectedTheme)
         controller.modifiers = activeModifiers
+        controller.onTerrainEvent = { [weak self] event in
+            self?.handleTerrainEvent(event)
+        }
         let palette = hud.selectedTheme.palette
 
         worldLayer.zPosition = 0
@@ -512,6 +516,7 @@ public final class GameScene: SKScene {
         audio.warmUp()
         CitySetPieceSynth.shared.prepare()
         ChaseBossSynth.shared.prepare()
+        TerrainSynth.shared.prepare()
         AssetManifest.shared.prewarmGameplayTextures()
         guard hud.phase == .menu else { return }
         audio.playMusic(track: hud.selectedTrack, isTitle: true)
@@ -561,7 +566,9 @@ public final class GameScene: SKScene {
         flashOverlay.alpha = 0
         dashZoomPunch = 0
         currentZoom = 1.0
+        currentCameraTilt = 0
         cameraNode.setScale(1.0)
+        cameraNode.zRotation = 0
         resetMenuBackdrop()
         audio.playMusic(track: hud.selectedTrack, isTitle: true)
     }
@@ -635,6 +642,9 @@ public final class GameScene: SKScene {
     private func refreshActiveModifiers() {
         activeModifiers = RunModifiers.combine(city: hud.selectedCity, theme: hud.selectedTheme)
         controller.modifiers = activeModifiers
+        controller.onTerrainEvent = { [weak self] event in
+            self?.handleTerrainEvent(event)
+        }
         spotlightOverlay.isHidden = !activeModifiers.isSpotlightNight
         spotlightOverlay.alpha = activeModifiers.isSpotlightNight ? Self.nightSpotlightAlpha : 0.0
         refreshCameraOverlays()
@@ -777,7 +787,9 @@ public final class GameScene: SKScene {
         flashOverlay.alpha = 0
         dashZoomPunch = 0
         currentZoom = 1.0
+        currentCameraTilt = 0
         cameraNode.setScale(1.0)
+        cameraNode.zRotation = 0
         lastUpdateTime = 0
 
         score = 0
@@ -822,6 +834,9 @@ public final class GameScene: SKScene {
         let palette = hud.selectedTheme.palette
         activeModifiers = RunModifiers.combine(city: hud.selectedCity, theme: hud.selectedTheme)
         controller.modifiers = activeModifiers
+        controller.onTerrainEvent = { [weak self] event in
+            self?.handleTerrainEvent(event)
+        }
         // Live-run mode gate: only endless dashes earn the capped smash refund; daily keeps legacy rules.
         controller.endlessPacingEnabled = !hud.runMode.isDaily
         controller.dashSmashRefundEnabled = !hud.runMode.isDaily
@@ -1178,7 +1193,11 @@ public final class GameScene: SKScene {
         citySignature.sync(chunks: levelBuilder.chunks, cameraRight: signatureCameraRight, runner: controller,
                            nextBossX: levelBuilder.nextBossWorldX, reserved: reservedRoofs(for: .signature).contains,
                            cameraLeft: currentCameraX - (viewportSize.width * currentZoom) * 0.5)
-        controller.setCityPlatforms(citySignature.platforms(nearX: controller.position.x))
+        let signaturePlatforms = citySignature.platforms(nearX: controller.position.x)
+        let subwayDecks = levelBuilder.subwayDecks(nearX: controller.position.x)
+        controller.setCityPlatforms(signaturePlatforms + subwayDecks)
+        controller.setSlopeSurfaces(levelBuilder.slopeSurfaces(nearX: controller.position.x))
+        controller.setSwimWaters(levelBuilder.swimWaters(nearX: controller.position.x))
         controller.splitRoute = levelBuilder.splitRoute(nearX: controller.position.x)
         if activeAbility?.pullsDollars == true, !controller.isDead {
             levelBuilder.pullDollars(toward: controller.position, dt: dt)
@@ -1226,6 +1245,19 @@ public final class GameScene: SKScene {
             isPlayerFlying: controller.isFlying
         )
         handleLevelEvents(levelEvents)
+        // Advance active 3-tier subway theatres and sync sprite positions / warning lights.
+        if !controller.isDead {
+            let subwayEvents = levelBuilder.updateSubways(
+                dt: dt,
+                runnerHitbox: controller.hitbox,
+                runnerVelocityX: controller.velocity.x,
+                runnerOnFloor: controller.isOnFloor
+            )
+            if !subwayEvents.isEmpty {
+                handleSubwayEvents(subwayEvents)
+            }
+        }
+        levelBuilder.syncSubwayVisuals(time: runElapsed)
         // A roof or deck that moved this frame carries a runner who is still standing on it.
         if controller.isOnFloor, !controller.isDead,
            let shift = levelBuilder.supportShift(playerX: controller.position.x, feetY: controller.hitbox.minY) {
@@ -3047,8 +3079,73 @@ public final class GameScene: SKScene {
             playerY: playerY,
             isOnFloor: isOnFloor,
             velocityX: controller.velocity.x,
-            collapseSink: controller.isDead ? nil : levelBuilder.collapseSinkNear(playerX: controller.position.x)
+            collapseSink: controller.isDead ? nil : levelBuilder.collapseSinkNear(playerX: controller.position.x),
+            terrainHint: controller.isDead ? .none : levelBuilder.terrainCameraHint(playerX: controller.position.x)
         )
+    }
+
+    private func handleTerrainEvent(_ event: TerrainEvent) {
+        switch event {
+        case .enteredSlope(let uphill):
+            if !uphill {
+                TerrainSynth.shared.play(.downhillWind)
+            }
+        case .kickerBoost:
+            TerrainSynth.shared.play(.kickerLaunch)
+            lightHaptic.impactOccurred()
+        case .apexLaunch:
+            TerrainSynth.shared.play(.apexLaunch)
+            lightHaptic.impactOccurred()
+        case .enteredWater:
+            TerrainSynth.shared.play(.waterPlunge)
+            let surfaceY = controller.activeSwimWater?.surfaceY ?? controller.position.y
+            splashIntoWater(at: CGPoint(x: controller.position.x, y: surfaceY))
+            lightHaptic.impactOccurred()
+        case .exitedWater:
+            TerrainSynth.shared.play(.waterExit)
+        case .dolphinLeaped:
+            TerrainSynth.shared.play(.dolphinLeap)
+            lightHaptic.impactOccurred()
+        case .diveStarted:
+            TerrainSynth.shared.play(.diveSubmerge)
+        case .diveEnded:
+            break
+        case .hydroDash:
+            TerrainSynth.shared.play(.hydroDash)
+            mediumHaptic.impactOccurred()
+        }
+    }
+
+    private func handleSubwayEvents(_ events: [SubwayEvent]) {
+        for event in events {
+            switch event {
+            case .enteredSection:
+                TerrainSynth.shared.play(.subwayClack, volume: 0.5)
+            case .expressWarningStarted:
+                TerrainSynth.shared.play(.subwayHorn)
+                lightHaptic.impactOccurred()
+            case .expressPassed(let nearMiss):
+                if nearMiss {
+                    audio.playPerfect()
+                    score += 5
+                    combo += 1
+                    comboTimer = GameConfig.comboDecayTime
+                    maxCombo = max(maxCombo, combo)
+                    lightHaptic.impactOccurred()
+                }
+            case .expressHitBounce(let suggestedLiftY):
+                let bounceEvents = controller.applySubwayBounce(liftY: suggestedLiftY)
+                handlePlayerEvents(bounceEvents)
+                quakeIntensity = max(quakeIntensity, 0.08)
+                mediumHaptic.impactOccurred()
+            case .steamGrateBoost(let velocityY):
+                controller.applySteamBoost(velocityY: velocityY)
+                TerrainSynth.shared.play(.steamHiss)
+                lightHaptic.impactOccurred()
+            case .railClack:
+                TerrainSynth.shared.play(.subwayClack, volume: 0.35)
+            }
+        }
     }
 
     /// Splash at the canal surface: a ring and a few drops. Not the dust of a roof fall.
@@ -3114,14 +3211,23 @@ public final class GameScene: SKScene {
         let yBlend = min(1.0, CGFloat(dt) * (controller.isOnFloor ? 7.5 : 5.2))
         currentCameraY += (targetY - currentCameraY) * yBlend
 
-        // Subtle speed-based zoom out (1.00 -> 1.06), wider aerial framing while flying, + crisp dash zoom punch.
+        // Subtle speed-based zoom out (1.00 -> 1.06), wider aerial framing while flying, + terrain framing + dash zoom punch.
+        let terrainHint = controller.isDead ? TerrainCameraHint.none : levelBuilder.terrainCameraHint(playerX: controller.position.x)
         let targetZoom = ViewportCamera.targetZoom(
             velocityX: controller.velocity.x,
             isFlying: controller.isFlying,
-            dashZoomPunch: dashZoomPunch
+            dashZoomPunch: dashZoomPunch,
+            terrainHint: terrainHint
         )
         let zoomBlend = min(1.0, CGFloat(dt) * (controller.isFlying ? 4.5 : 6.5))
         currentZoom += (targetZoom - currentZoom) * zoomBlend
+
+        let targetTilt = ViewportCamera.targetTiltRadians(
+            slopeAngle: controller.currentSlopeAngle,
+            terrainHint: terrainHint,
+            reduceMotion: MotionEffectsPolicy.prefersReducedMotion
+        )
+        currentCameraTilt += (targetTilt - currentCameraTilt) * min(1.0, CGFloat(dt) * 6.0)
     }
 
     private func updateCameraEffects(dt: TimeInterval) {
@@ -3147,6 +3253,7 @@ public final class GameScene: SKScene {
         }
         cameraNode.position = CGPoint(x: currentCameraX + shakeX, y: currentCameraY + shakeY)
         cameraNode.setScale(currentZoom)
+        cameraNode.zRotation = currentCameraTilt
     }
 
     /// Keeps night spotlight and hit-flash covering the live camera, with the

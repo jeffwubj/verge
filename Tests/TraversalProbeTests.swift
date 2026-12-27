@@ -61,6 +61,7 @@ final class TraversalProbeTests: XCTestCase {
                 let chunk = builder.chunks[index]
                 let following = index + 1 < builder.chunks.count ? builder.chunks[index + 1] : nil
                 guard [.roof, .hallway].contains(chunk.type), prev.type != .collapse else { continue }
+                if prev.citySetPiece?.isTerrainTheatre == true || chunk.citySetPiece?.isTerrainTheatre == true { continue }
                 // Start beyond the raised reward platform. On traffic roofs the
                 // vehicles themselves are the runway, right up to the edge.
                 let isStep = builder.endlessPlanRecords[prev.index]?.planned == .stepUpReward

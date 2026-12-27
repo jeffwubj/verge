@@ -206,7 +206,7 @@ public struct GameContainerView: View {
         scene.warmAudioAfterFirstFrame()
         if showSplash {
             let elapsed = splashStart.duration(to: .now)
-            let target = Duration.milliseconds(750)
+            let target = Duration.milliseconds(1150)
             if elapsed < target {
                 try? await Task.sleep(for: target - elapsed)
             }
@@ -215,43 +215,120 @@ public struct GameContainerView: View {
     }
 }
 
-/// Brief localized studio credit overlay rendered seamlessly over the pixel-art launch artwork.
+/// Minimalist dark-studio splash screen showcasing the Hyper Purity Tech emblem.
 /// Tap anywhere to dismiss immediately.
 private struct SplashOverlayView<Backdrop: View>: View {
     let backdrop: Backdrop
     let onSkip: () -> Void
 
     @State private var appeared = false
+    @State private var sheenProgress: CGFloat = -1.2
 
     private var goldTop: Color { Color(red: 1.0, green: 0.96, blue: 0.84) }
-    private var goldBottom: Color { Color(red: 1.0, green: 0.84, blue: 0.44) }
+    private var goldBottom: Color { Color(red: 0.96, green: 0.78, blue: 0.36) }
+    private var studioBg: Color { Color(red: 0.028, green: 0.039, blue: 0.066) }
 
     var body: some View {
         ZStack {
-            backdrop
+            // Pure obsidian-navy studio canvas with a whisper-soft radial glow behind the emblem.
+            studioBg
                 .ignoresSafeArea()
 
-            // Subtle upper sky scrim keeps the studio credit crisp without darkening the runner or skyline.
-            LinearGradient(
+            RadialGradient(
                 colors: [
-                    Color(red: 0.08, green: 0.14, blue: 0.22).opacity(0.42),
-                    Color(red: 0.08, green: 0.14, blue: 0.22).opacity(0.16),
+                    Color(red: 0.14, green: 0.20, blue: 0.32).opacity(appeared ? 0.42 : 0.08),
+                    Color(red: 0.96, green: 0.78, blue: 0.36).opacity(appeared ? 0.06 : 0.0),
                     Color.clear
                 ],
-                startPoint: .top,
-                endPoint: .center
+                center: .center,
+                startRadius: 10,
+                endRadius: 280
             )
             .ignoresSafeArea()
             .allowsHitTesting(false)
 
+            // Centered minimalist studio lockup.
             VStack(spacing: 0) {
-                brandLockup
-                    .padding(.top, 26)
-                Spacer(minLength: 0)
+                HyperPurityLogoMark(goldTop: goldTop, goldBottom: goldBottom)
+                    .frame(width: 68, height: 68)
+                    .scaleEffect((appeared || MotionEffectsPolicy.prefersReducedMotion) ? 1.0 : 0.78)
+                    .opacity(appeared ? 1.0 : 0.0)
+                    .overlay {
+                        if !MotionEffectsPolicy.prefersReducedMotion {
+                            LinearGradient(
+                                colors: [.clear, .white.opacity(0.65), .clear],
+                                startPoint: .leading,
+                                endPoint: .trailing
+                            )
+                            .frame(width: 24, height: 96)
+                            .rotationEffect(.degrees(28))
+                            .offset(x: sheenProgress * 64)
+                            .mask(
+                                RoundedRectangle(cornerRadius: 14, style: .continuous)
+                                    .frame(width: 52, height: 52)
+                                    .rotationEffect(.degrees(45))
+                            )
+                            .allowsHitTesting(false)
+                        }
+                    }
+
+                Spacer().frame(height: 22)
+
+                Text(L10n.splashBrandName.uppercased())
+                    .font(.system(size: 24, weight: .black, design: .rounded))
+                    .tracking(4.2)
+                    .foregroundStyle(
+                        LinearGradient(
+                            colors: [.white, goldTop, goldBottom],
+                            startPoint: .top,
+                            endPoint: .bottom
+                        )
+                    )
+                    .shadow(color: goldBottom.opacity(0.28), radius: 14, x: 0, y: 0)
+                    .opacity(appeared ? 1.0 : 0.0)
+                    .offset(y: (appeared || MotionEffectsPolicy.prefersReducedMotion) ? 0 : 8)
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.7)
+
+                Spacer().frame(height: 10)
+
+                // Crisp hairline rule expanding symmetrically from center.
+                HStack(spacing: 8) {
+                    Rectangle()
+                        .fill(
+                            LinearGradient(
+                                colors: [.clear, goldBottom.opacity(0.85)],
+                                startPoint: .leading,
+                                endPoint: .trailing
+                            )
+                        )
+                        .frame(width: appeared ? 56 : 0, height: 1)
+
+                    Circle()
+                        .fill(goldTop)
+                        .frame(width: 3.5, height: 3.5)
+                        .opacity(appeared ? 1.0 : 0.0)
+
+                    Rectangle()
+                        .fill(
+                            LinearGradient(
+                                colors: [goldBottom.opacity(0.85), .clear],
+                                startPoint: .leading,
+                                endPoint: .trailing
+                            )
+                        )
+                        .frame(width: appeared ? 56 : 0, height: 1)
+                }
+
+                Spacer().frame(height: 9)
+
+                Text(L10n.splashCreditLabel.uppercased())
+                    .font(.system(size: 11.5, weight: .semibold, design: .rounded))
+                    .tracking(L10n.usesIdeographicTitle ? 7.0 : 4.6)
+                    .foregroundStyle(Color(red: 0.78, green: 0.82, blue: 0.89).opacity(appeared ? 0.86 : 0.0))
+                    .lineLimit(1)
             }
-            .padding(.horizontal, 24)
-            .opacity(appeared ? 1.0 : 0.0)
-            .offset(y: (appeared || MotionEffectsPolicy.prefersReducedMotion) ? 0 : 6)
+            .padding(.horizontal, 28)
         }
         .contentShape(Rectangle())
         .onTapGesture {
@@ -260,9 +337,13 @@ private struct SplashOverlayView<Backdrop: View>: View {
         .onAppear {
             if MotionEffectsPolicy.prefersReducedMotion {
                 appeared = true
+                sheenProgress = 2.0
             } else {
-                withAnimation(.easeOut(duration: 0.28)) {
+                withAnimation(.spring(response: 0.52, dampingFraction: 0.76)) {
                     appeared = true
+                }
+                withAnimation(.easeInOut(duration: 0.65).delay(0.18)) {
+                    sheenProgress = 1.6
                 }
             }
         }
@@ -273,68 +354,6 @@ private struct SplashOverlayView<Backdrop: View>: View {
                 ? "\(L10n.splashBrandName) \(L10n.splashCreditLabel)"
                 : "\(L10n.splashCreditLabel) \(L10n.splashBrandName)"
         )
-    }
-
-    @ViewBuilder
-    private var brandLockup: some View {
-        VStack(spacing: 6) {
-            HyperPurityLogoMark(goldTop: goldTop, goldBottom: goldBottom)
-                .frame(width: 44, height: 44)
-                .scaleEffect((appeared || MotionEffectsPolicy.prefersReducedMotion) ? 1.0 : 0.86)
-                .animation(.spring(response: 0.42, dampingFraction: 0.72), value: appeared)
-                .padding(.bottom, 2)
-
-            if L10n.usesIdeographicTitle {
-                brandTitle
-                creditLine
-            } else {
-                creditLine
-                brandTitle
-            }
-            pixelDivider
-                .padding(.top, 3)
-        }
-    }
-
-    private var brandTitle: some View {
-        Text(L10n.splashBrandName)
-            .font(.system(size: 22, weight: .black, design: .rounded))
-            .tracking(3.0)
-            .foregroundStyle(
-                LinearGradient(
-                    colors: [goldTop, goldBottom],
-                    startPoint: .top,
-                    endPoint: .bottom
-                )
-            )
-            .shadow(color: Color(red: 0.06, green: 0.08, blue: 0.14).opacity(0.85), radius: 0, x: 0, y: 2)
-            .shadow(color: Color.black.opacity(0.45), radius: 8, x: 0, y: 3)
-            .lineLimit(1)
-            .minimumScaleFactor(0.75)
-    }
-
-    private var creditLine: some View {
-        Text(L10n.splashCreditLabel)
-            .font(.system(size: L10n.usesIdeographicTitle ? 13 : 11, weight: .bold, design: .rounded))
-            .tracking(L10n.usesIdeographicTitle ? 5.0 : 3.2)
-            .foregroundStyle(Color.white.opacity(0.92))
-            .shadow(color: Color.black.opacity(0.65), radius: 3, x: 0, y: 1)
-            .lineLimit(1)
-    }
-
-    private var pixelDivider: some View {
-        HStack(spacing: 6) {
-            Rectangle()
-                .fill(goldBottom.opacity(0.65))
-                .frame(width: 28, height: 1.5)
-            Rectangle()
-                .fill(goldTop)
-                .frame(width: 4, height: 4)
-            Rectangle()
-                .fill(goldBottom.opacity(0.65))
-                .frame(width: 28, height: 1.5)
-        }
-        .shadow(color: Color.black.opacity(0.45), radius: 2, x: 0, y: 1)
     }
 }
 

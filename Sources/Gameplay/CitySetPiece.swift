@@ -689,17 +689,18 @@ enum CitySetPiecePlanner {
 
         let entryGap = max(40, min(80, floor(safeReach(speed: speed, rise: entryTop - entrance.maxY) * 0.42)))
         let x0 = entrance.maxX + entryGap
-        // Zero kicker before the pool so the runner plunges straight into the water instead of skipping over it!
-        let plungeY = valleyY - 10
-        let surfaceY = valleyY + 14
-        let down = slopeStep(minX: x0, maxX: x0 + downW, startY: entryTop, endY: plungeY,
+        // Recessed basin invariant: BOTH entry bank and exit bank sit 10pt ABOVE the water surface
+        // so water is visibly contained below the bank rim (never floating higher than dry land!).
+        let surfaceY = valleyY
+        let bankRimY = surfaceY + 10
+        let down = slopeStep(minX: x0, maxX: x0 + downW, startY: entryTop, endY: bankRimY,
                              profile: .grandDownhill(kickerAngleRadians: 0))
         let swimX = down.originX + down.width
         let swim = swimStep(id: Int(swimX.rounded()), minX: swimX, maxX: swimX + swimW,
-                            surfaceY: surfaceY, bedY: valleyY - 56, currentBoostX: 34,
-                            exitRampSpan: 84, exitTopY: surfaceY)
+                            surfaceY: surfaceY, bedY: surfaceY - 64, currentBoostX: 34,
+                            exitRampSpan: 88, exitTopY: bankRimY)
         let upX = swim.originX + swim.width
-        let up = slopeStep(minX: upX, maxX: upX + upW, startY: surfaceY, endY: exitTop, profile: .grandUphill)
+        let up = slopeStep(minX: upX, maxX: upX + upW, startY: bankRimY, endY: exitTop, profile: .grandUphill)
         let exitX = up.originX + up.width
         return [down, swim, up, step(.exit, x: exitX, top: exitTop, width: exitW)]
     }
@@ -840,17 +841,18 @@ enum CitySetPiecePlanner {
         let entryTop = clampedRoofY(max(120, entrance.maxY))
         let drop = floor(rng.cgFloat(in: 64...96))
         let waterY = max(24, entryTop - drop)
+        let bankRimY = waterY + 10
         let downW = floor(rng.cgFloat(in: 320...400))
         let swimW = floor(rng.cgFloat(in: 1_080...1_400))
-        let exitTop = clampedRoofY(waterY + 12)
+        let exitTop = clampedRoofY(bankRimY)
         let exitW = floor(rng.cgFloat(in: 240...300))
 
         let x0 = entrance.maxX + 64
-        let down = slopeStep(minX: x0, maxX: x0 + downW, startY: entryTop, endY: waterY, profile: .ramp)
+        let down = slopeStep(minX: x0, maxX: x0 + downW, startY: entryTop, endY: bankRimY, profile: .ramp)
         let swimX = down.originX + down.width
         let swim = swimStep(id: Int(swimX.rounded()), minX: swimX, maxX: swimX + swimW,
-                            surfaceY: waterY, bedY: waterY - 60, currentBoostX: 48,
-                            exitRampSpan: 88, exitTopY: exitTop)
+                            surfaceY: waterY, bedY: waterY - 62, currentBoostX: 48,
+                            exitRampSpan: 92, exitTopY: exitTop)
         let exitX = swim.originX + swim.width
         return [down, swim, step(.exit, x: exitX, top: exitTop, width: exitW)]
     }
@@ -858,6 +860,7 @@ enum CitySetPiecePlanner {
     /// Entry -> high SwimWaterVolume pool A -> jump gap -> SwimWaterVolume pool B -> Exit.
     private static func laInfinityPools(entrance: CGRect, speed: CGFloat, rng: inout SeededRNG) -> [CitySetPieceStep]? {
         let poolY = floor(rng.cgFloat(in: 120...165))
+        let rimY = poolY + 10
         let poolAW = floor(rng.cgFloat(in: 560...720))
         let poolBW = floor(rng.cgFloat(in: 560...720))
         let midGap = max(64, floor(safeReach(speed: speed, rise: 0) * 0.5))
@@ -865,14 +868,14 @@ enum CitySetPiecePlanner {
 
         let x0 = entrance.maxX + 64
         let poolA = swimStep(id: Int(x0.rounded()), minX: x0, maxX: x0 + poolAW,
-                             surfaceY: poolY, bedY: poolY - 48, currentBoostX: 16,
-                             exitRampSpan: 64, exitTopY: poolY)
+                             surfaceY: poolY, bedY: poolY - 52, currentBoostX: 16,
+                             exitRampSpan: 72, exitTopY: rimY)
         let bX = poolA.originX + poolA.width + midGap
         let poolB = swimStep(id: Int(bX.rounded()), minX: bX, maxX: bX + poolBW,
-                             surfaceY: poolY, bedY: poolY - 48, currentBoostX: 16,
-                             exitRampSpan: 64, exitTopY: poolY)
+                             surfaceY: poolY, bedY: poolY - 52, currentBoostX: 16,
+                             exitRampSpan: 72, exitTopY: rimY)
         let exitX = poolB.originX + poolB.width
-        return [poolA, poolB, step(.exit, x: exitX, top: clampedRoofY(poolY), width: exitW)]
+        return [poolA, poolB, step(.exit, x: exitX, top: clampedRoofY(rimY), width: exitW)]
     }
 }
 

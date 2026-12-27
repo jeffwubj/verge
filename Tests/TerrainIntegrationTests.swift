@@ -129,4 +129,19 @@ final class TerrainIntegrationTests: XCTestCase {
         XCTAssertTrue(enteredWater, "Runner coasting down grandDownhillToSwim must plunge straight into swim water without selecting a route")
         XCTAssertTrue(controller.isSwimming)
     }
+
+    func testAllSwimBasinsSitStrictlyBelowTheirBankRims() {
+        for city in [GameCity.newYork, .bangkok, .losAngeles, .shanghai, .london, .barcelona] {
+            let builder = build(city: city, seed: 2, mode: .endless, untilX: 28_000)
+            let swims = builder.chunks.compactMap(\.swimWater)
+            for swim in swims {
+                XCTAssertLessThan(swim.surfaceY, swim.exitTopY,
+                                  "\(city) swim basin surface (\(swim.surfaceY)) must sit strictly below its bank rim (\(swim.exitTopY))")
+                XCTAssertGreaterThanOrEqual(swim.exitTopY - swim.surfaceY, 8,
+                                            "\(city) swim basin should be recessed at least 8pt below the bank rim")
+                XCTAssertGreaterThanOrEqual(swim.maxX - swim.minX, 540,
+                                            "\(city) swim basin should be long enough to enjoy swimming")
+            }
+        }
+    }
 }

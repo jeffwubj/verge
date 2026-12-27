@@ -615,7 +615,56 @@ public enum TerrainArtGenerator {
             root.addChild(rampNode)
         }
 
-        // Crisp animated 2px white foam crest strip along rect.maxY.
+        // Solid recessed structural foundation skirt beneath the basin so pools/canals never float in mid-air.
+        let skirtHeight: CGFloat = 220
+        let skirtColor = city == .losAngeles
+            ? UIColor(red: 0.80, green: 0.83, blue: 0.88, alpha: 1)
+            : UIColor(red: 0.22, green: 0.24, blue: 0.28, alpha: 1)
+        let skirt = SKSpriteNode(
+            color: skirtColor,
+            size: CGSize(width: rect.width + 20, height: skirtHeight)
+        )
+        skirt.anchorPoint = CGPoint(x: 0.5, y: 1)
+        skirt.position = CGPoint(x: rect.midX, y: rect.minY)
+        skirt.zPosition = -1
+        skirt.name = "terrain.swimWater.foundation"
+        root.addChild(skirt)
+
+        // Left & right containment bank walls rising ABOVE rect.maxY so water is visibly recessed below dry land.
+        let wallTopY = max(rect.maxY + 10, exitTopY)
+        let wallWidth: CGFloat = 12
+        let wallColor = city == .losAngeles
+            ? UIColor(red: 0.90, green: 0.92, blue: 0.95, alpha: 1)
+            : color(wp.ramp)
+        let copingColor = city == .losAngeles
+            ? UIColor.white
+            : color(CitySetPieceArt.lighten(wp.ramp, 0.30))
+
+        let leftWall = SKSpriteNode(color: wallColor, size: CGSize(width: wallWidth, height: wallTopY - rect.minY))
+        leftWall.anchorPoint = CGPoint(x: 1, y: 0)
+        leftWall.position = CGPoint(x: rect.minX + 2, y: rect.minY)
+        leftWall.zPosition = 2.5
+        root.addChild(leftWall)
+
+        let leftCoping = SKSpriteNode(color: copingColor, size: CGSize(width: wallWidth + 4, height: 4))
+        leftCoping.anchorPoint = CGPoint(x: 1, y: 1)
+        leftCoping.position = CGPoint(x: rect.minX + 4, y: wallTopY)
+        leftCoping.zPosition = 3.5
+        root.addChild(leftCoping)
+
+        let rightWall = SKSpriteNode(color: wallColor, size: CGSize(width: wallWidth, height: wallTopY - rect.minY))
+        rightWall.anchorPoint = CGPoint(x: 0, y: 0)
+        rightWall.position = CGPoint(x: rect.maxX - 2, y: rect.minY)
+        rightWall.zPosition = 2.5
+        root.addChild(rightWall)
+
+        let rightCoping = SKSpriteNode(color: copingColor, size: CGSize(width: wallWidth + 4, height: 4))
+        rightCoping.anchorPoint = CGPoint(x: 0, y: 1)
+        rightCoping.position = CGPoint(x: rect.maxX - 4, y: wallTopY)
+        rightCoping.zPosition = 3.5
+        root.addChild(rightCoping)
+
+        // Crisp animated 2px white foam crest strip kept strictly INSIDE the basin walls (vertical bob only!).
         let crestCanvas = PixelCanvas(width: 64, height: 3)
         for x in 0..<64 {
             let wave = (x % 8 < 5)
@@ -628,21 +677,25 @@ public enum TerrainArtGenerator {
         let crestTex = makePixelTexture(from: crestCanvas)
         let crestContainer = SKNode()
         crestContainer.name = "terrain.swimWater.foamCrest"
-        crestContainer.position = CGPoint(x: rect.minX, y: rect.maxY - 2)
+        crestContainer.position = CGPoint(x: rect.minX + 2, y: rect.maxY - 2)
         crestContainer.zPosition = 3
 
+        let innerWidth = max(1, rect.width - 4)
         let tileWidth: CGFloat = 64
-        let count = max(1, Int(ceil(rect.width / tileWidth)) + 1)
+        let count = max(1, Int(ceil(innerWidth / tileWidth)))
         for i in 0..<count {
-            let seg = SKSpriteNode(texture: crestTex, size: CGSize(width: tileWidth, height: 4))
+            let w = min(tileWidth, innerWidth - CGFloat(i) * tileWidth)
+            guard w > 0.5 else { continue }
+            let seg = SKSpriteNode(texture: crestTex, size: CGSize(width: w, height: 3))
             seg.anchorPoint = .zero
             seg.position = CGPoint(x: CGFloat(i) * tileWidth, y: 0)
             crestContainer.addChild(seg)
         }
+        // Subtle vertical ripple only so foam never clips outside the left/right bank walls or above the dry rim.
         let shimmer = SKAction.repeatForever(
             SKAction.sequence([
-                SKAction.moveBy(x: 4, y: 1.5, duration: 0.7),
-                SKAction.moveBy(x: -4, y: -1.5, duration: 0.7),
+                SKAction.moveBy(x: 0, y: 0.9, duration: 0.65),
+                SKAction.moveBy(x: 0, y: -0.9, duration: 0.65),
             ])
         )
         crestContainer.run(shimmer, withKey: "foamShimmer")
@@ -657,14 +710,16 @@ public enum TerrainArtGenerator {
             arrowCanvas.fillRect(1 + i, 4 + i, 2, 2, wp.surface)
             arrowCanvas.fillRect(8 - i, 4 + i, 2, 2, wp.surface)
         }
-        let entryArrow = SKSpriteNode(texture: makePixelTexture(from: arrowCanvas), size: CGSize(width: 22, height: 18))
-        entryArrow.position = CGPoint(x: rect.minX + 18, y: rect.maxY + 14)
+        // Subtle inset entry indicator just inside the left rim so plunge depth reads cleanly.
+        let entryArrow = SKSpriteNode(texture: makePixelTexture(from: arrowCanvas), size: CGSize(width: 18, height: 14))
+        entryArrow.position = CGPoint(x: rect.minX + 20, y: rect.maxY + 8)
+        entryArrow.alpha = 0.85
         entryArrow.zPosition = 4
         entryArrow.name = "terrain.swimWater.entryChevron"
         let bob = SKAction.repeatForever(
             SKAction.sequence([
-                SKAction.moveBy(x: 0, y: -4, duration: 0.55),
-                SKAction.moveBy(x: 0, y: 4, duration: 0.55),
+                SKAction.moveBy(x: 0, y: -2.5, duration: 0.55),
+                SKAction.moveBy(x: 0, y: 2.5, duration: 0.55),
             ])
         )
         entryArrow.run(bob, withKey: "entryBob")

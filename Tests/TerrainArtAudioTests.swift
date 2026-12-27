@@ -89,7 +89,7 @@ final class TerrainArtAudioTests: XCTestCase {
 
             let arrow = node.childNode(withName: "terrain.swimWater.entryChevron")
             XCTAssertNotNil(arrow)
-            XCTAssertEqual(arrow!.position.x, rect.minX + 18, accuracy: 0.5)
+            XCTAssertEqual(arrow!.position.x, rect.minX + 20, accuracy: 0.5)
         }
     }
 

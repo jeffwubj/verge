@@ -197,6 +197,8 @@ public final class SynthAudioEngine {
 
     // MARK: - Cues
 
+    private static let sfxQueue = DispatchQueue(label: "net.hyperpurity.offtheclock.sfx.synth", qos: .userInteractive)
+
     /// Plays one variant of `cue`. No-op while muted or when the engine is unavailable.
     public func play(_ cue: Cue, volume: Float = 0.75) {
         guard !isMuted else { return }
@@ -208,12 +210,15 @@ public final class SynthAudioEngine {
 
         let index = acquireVoice()
         let voice = voices[index]
-        voice.stop()
-        voice.volume = max(0, min(volume, 1))
-        voice.scheduleBuffer(buffer, at: nil, options: [], completionHandler: nil)
-        voice.play()
+        let clampedVol = max(0, min(volume, 1))
         let duration = Double(buffer.frameLength) / Self.sampleRate
         voiceBusyUntil[index] = CACurrentMediaTime() + duration
+        Self.sfxQueue.async {
+            voice.stop()
+            voice.volume = clampedVol
+            voice.scheduleBuffer(buffer, at: nil, options: [], completionHandler: nil)
+            voice.play()
+        }
     }
 
     /// The next rendered variant of `cue`, cycling through variants like `play(_:)`.

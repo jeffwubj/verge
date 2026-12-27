@@ -524,10 +524,12 @@ public final class GameScene: SKScene {
         lightHaptic.prepare()
         mediumHaptic.prepare()
         rigidHaptic.prepare()
+        let shedNames = ["shed-briefcase", "shed-paper", "shed-shoe", "shed-jacket", "shed-shirt"]
         let hotTextures = AssetManifest.shared.obstacles1
             + AssetManifest.shared.obstacles2
             + AssetManifest.shared.glassShards
             + AssetManifest.shared.playerFrames(stage: 0)
+            + shedNames.map { AssetManifest.shared.texture(named: $0) }
         SKTexture.preload(hotTextures) { }
         guard hud.phase == .menu else { return }
         audio.playMusic(track: hud.selectedTrack, isTitle: true)

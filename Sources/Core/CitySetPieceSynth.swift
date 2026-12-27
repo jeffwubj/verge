@@ -89,14 +89,19 @@ public final class CitySetPieceSynth {
         return list[index % list.count]
     }
 
+    private static let sfxQueue = DispatchQueue(label: "net.hyperpurity.offtheclock.sfx.setpiece", qos: .userInteractive)
+
     /// Plays one variant. No-op when the engine is unavailable.
     public func play(_ cue: Cue, volume: Float = 0.8) {
-        guard prepare(), let buffer = nextBuffer(for: cue) else { return }
+        guard prepare(), let buffer = nextBuffer(for: cue), !voices.isEmpty else { return }
         let voice = voices.first(where: { !$0.isPlaying }) ?? voices[0]
-        voice.stop()
-        voice.volume = max(0, min(volume, 1))
-        voice.scheduleBuffer(buffer, at: nil, options: [], completionHandler: nil)
-        voice.play()
+        let clampedVol = max(0, min(volume, 1))
+        Self.sfxQueue.async {
+            voice.stop()
+            voice.volume = clampedVol
+            voice.scheduleBuffer(buffer, at: nil, options: [], completionHandler: nil)
+            voice.play()
+        }
     }
 
     /// Peak absolute sample of the first rendered variant. Used by tests to prove the cue is not silent.

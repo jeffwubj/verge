@@ -48,14 +48,19 @@ public final class ChaseBossSynth {
         return startIfNeeded()
     }
 
+    private static let sfxQueue = DispatchQueue(label: "net.hyperpurity.offtheclock.sfx.boss", qos: .userInteractive)
+
     /// Plays one cue. No-op when the engine is unavailable.
     public func play(_ cue: Cue, volume: Float = 0.85) {
         guard prepare(), let buffer = buffers[cue], !voices.isEmpty else { return }
         let voice = voices.first(where: { !$0.isPlaying }) ?? voices[0]
-        voice.stop()
-        voice.volume = max(0, min(volume, 1))
-        voice.scheduleBuffer(buffer, at: nil, options: [], completionHandler: nil)
-        voice.play()
+        let clampedVol = max(0, min(volume, 1))
+        Self.sfxQueue.async {
+            voice.stop()
+            voice.volume = clampedVol
+            voice.scheduleBuffer(buffer, at: nil, options: [], completionHandler: nil)
+            voice.play()
+        }
     }
 
     /// Peak absolute sample. Tests use it to prove a cue is not silent.

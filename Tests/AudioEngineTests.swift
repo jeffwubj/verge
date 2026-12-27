@@ -264,9 +264,12 @@ final class AudioEngineTests: XCTestCase {
             XCTAssertTrue(phase.isPlaying)
             firedBeats.append(beatIndex)
         }
-        // 160 BPM = 0.375s per beat; waiting ~0.55s guarantees >= 2 distinct beat indices.
+        // 160 BPM = 0.375s per beat; poll up to 4s so slow CI runners still observe >= 2 distinct beats.
         audio.playMusic(track: .run, isTitle: false)
-        try? await Task.sleep(nanoseconds: 550_000_000)
+        let deadline = ContinuousClock.now + .seconds(4)
+        while firedBeats.count < 2 && ContinuousClock.now < deadline {
+            try? await Task.sleep(nanoseconds: 50_000_000)
+        }
         audio.onBeat = nil
         audio.stopMusic()
         XCTAssertGreaterThanOrEqual(firedBeats.count, 2, "onBeat should fire across beat boundaries")

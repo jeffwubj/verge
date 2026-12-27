@@ -505,7 +505,9 @@ final class ChaseBossTests: XCTestCase {
                                            withAttributes: [.font: UIFont.boldSystemFont(ofSize: 16), .foregroundColor: UIColor.white])
             }
         }
-        let url = URL(fileURLWithPath: "/tmp/verge-chase-dd/art.png")
+        let dir = URL(fileURLWithPath: "/tmp/verge-chase-dd", isDirectory: true)
+        try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        let url = dir.appendingPathComponent("art.png")
         try XCTUnwrap(sheet.pngData()).write(to: url)
         XCTAssertTrue(FileManager.default.fileExists(atPath: url.path))
     }

@@ -508,23 +508,24 @@ public final class PlayerAbilityRig: SKNode {
         addChild(umbrellaRoot)
     }
 
-    // 6. TRIPLE JUMP (Barcelona): Layered Gaudí mosaic teal/gold pixel wings + embedded charge gems.
+    // 6. TRIPLE JUMP (Barcelona): Pair of crisp white feathered wings — one wing per extra air jump.
     private func buildTripleJumpRig() {
         wingRoot.name = NodeName.tripleJump
         wingRoot.zPosition = -0.32
 
+        // Back (second air jump) wing — fans higher and slightly further back so both silhouettes read cleanly.
         wingUnderSprite.texture = AbilitySpriteArt.wing(pose: .neutral)
-        wingUnderSprite.size = CGSize(width: 20, height: 15)
-        wingUnderSprite.anchorPoint = CGPoint(x: 0.92, y: 0.35)
-        wingUnderSprite.alpha = 0.65
-        wingUnderSprite.position = CGPoint(x: -1.8, y: 6.5)
+        wingUnderSprite.size = CGSize(width: 24, height: 16)
+        wingUnderSprite.anchorPoint = CGPoint(x: 0.88, y: 0.25)
+        wingUnderSprite.position = CGPoint(x: -5.0, y: 13.5)
         wingUnderSprite.zPosition = -0.1
         wingRoot.addChild(wingUnderSprite)
 
+        // Front (first air jump) wing — attached right behind the runner's shoulder.
         wingSprite.texture = AbilitySpriteArt.wing(pose: .neutral)
-        wingSprite.size = CGSize(width: 24, height: 18)
-        wingSprite.anchorPoint = CGPoint(x: 0.92, y: 0.35)
-        wingSprite.position = CGPoint(x: -1.0, y: 9.0)
+        wingSprite.size = CGSize(width: 26, height: 17)
+        wingSprite.anchorPoint = CGPoint(x: 0.88, y: 0.25)
+        wingSprite.position = CGPoint(x: -1.5, y: 10.0)
         wingRoot.addChild(wingSprite)
         addChild(wingRoot)
     }
@@ -871,7 +872,9 @@ public final class PlayerAbilityRig: SKNode {
         parent: SKNode?,
         worldPos: CGPoint
     ) {
-        let charges = max(0, min(2, controller.airJumpsRemaining))
+        let charges = controller.isOnFloor
+            ? RunAbility.tripleJump.airJumps
+            : max(0, min(RunAbility.tripleJump.airJumps, controller.airJumpsRemaining))
         let flapT = flapTimer > 0 ? CGFloat(flapTimer / 0.30) : 0
         let pose: AbilitySpriteArt.WingPose
         if flapT > 0.55 {
@@ -883,38 +886,61 @@ public final class PlayerAbilityRig: SKNode {
         }
         let wTex = AbilitySpriteArt.wing(pose: pose)
         wingSprite.texture = wTex
-        wingSprite.size = CGSize(width: wTex.size().width * 1.2, height: wTex.size().height * 1.2)
+        wingSprite.size = CGSize(width: wTex.size().width * 1.15, height: wTex.size().height * 1.15)
         wingUnderSprite.texture = wTex
-        wingUnderSprite.size = wTex.size()
+        wingUnderSprite.size = CGSize(width: wTex.size().width * 1.02, height: wTex.size().height * 1.02)
 
-        let baseScale: CGFloat = charges == 2 ? 1.08 : (charges == 1 ? 0.88 : 0.62)
-        let targetRot: CGFloat = (controller.isOnFloor ? -0.18 : 0.12) - (reduced ? 0 : sin(flapT * .pi) * 0.45)
+        let targetRot: CGFloat = (controller.isOnFloor ? -0.06 : 0.18) - (reduced ? 0 : sin(flapT * .pi) * 0.52)
         let lerp = reduced ? CGFloat(1.0) : min(1.0, CGFloat(dt * 16.0))
         smoothWingRot += (targetRot - smoothWingRot) * lerp
-        let flutter = reduced ? 0 : CGFloat(sin(rigTime * (controller.isOnFloor ? 12.0 : 9.0))) * 0.06
+        let flutter = reduced ? 0 : CGFloat(sin(rigTime * (controller.isOnFloor ? 10.0 : 8.5))) * 0.055
 
-        wingSprite.setScale(baseScale + flapT * 0.18)
-        wingSprite.zRotation = smoothWingRot + flutter
-        wingSprite.alpha = charges == 0 ? 0.48 : (charges == 1 ? 0.84 : 1.0)
+        // Each wing literally represents one extra mid-air jump:
+        // 2 left = both wings bright & open; 1 left = back wing folded/dim; 0 left = both folded/dim.
+        let frontActive = charges >= 1
+        let backActive = charges >= 2
 
-        wingUnderSprite.setScale(baseScale * 0.88 + flapT * 0.12)
-        wingUnderSprite.zRotation = smoothWingRot - 0.18 - flutter
-        wingUnderSprite.alpha = charges >= 2 ? 0.72 : (charges == 1 ? 0.42 : 0.16)
+        wingSprite.setScale((frontActive ? 1.0 : 0.62) + flapT * 0.16)
+        wingSprite.zRotation = (frontActive ? smoothWingRot + flutter : -0.68)
+        wingSprite.alpha = frontActive ? 1.0 : 0.28
 
-        // Crisp teal/gold mosaic feather burst on every mid-air flap!
+        wingUnderSprite.setScale((backActive ? 0.96 : 0.58) + flapT * 0.12)
+        wingUnderSprite.zRotation = (backActive ? smoothWingRot + 0.22 - flutter : -0.78)
+        wingUnderSprite.alpha = backActive ? 0.92 : 0.18
+
+        // Crisp under-foot air-jump ring + clean white/gold feather puff on every mid-air flap.
         if pendingFeatherBurst {
             pendingFeatherBurst = false
             if !reduced, let parent {
-                for i in 0..<5 {
-                    let f = SKShapeNode(ellipseOf: CGSize(width: 5.5, height: 2.2))
-                    f.fillColor = i.isMultiple(of: 2) ? Self.teal : Self.goldBright
+                // Under-foot jump ring: unmistakable "air jump!" cue right where the runner kicks off.
+                let ring = SKShapeNode(ellipseOf: CGSize(width: 14, height: 4.5))
+                ring.strokeColor = .white
+                ring.fillColor = Self.teal.withAlphaComponent(0.28)
+                ring.lineWidth = 1.4
+                ring.position = CGPoint(x: worldPos.x, y: worldPos.y - GameConfig.playerHeight * 0.44)
+                if MotionEffectsPolicy.attachTransient(ring, to: parent) {
+                    let expand = SKAction.scaleX(to: 2.2, y: 1.5, duration: 0.24)
+                    expand.timingMode = .easeOut
+                    ring.run(.sequence([
+                        .group([expand, .moveBy(x: -6, y: -5, duration: 0.24), .fadeOut(withDuration: 0.24)]),
+                        .removeFromParent()
+                    ]))
+                }
+
+                // 3 crisp drifting wing feathers behind the shoulders.
+                for i in 0..<3 {
+                    let f = SKShapeNode(ellipseOf: CGSize(width: 6.0, height: 2.2))
+                    f.fillColor = i == 1 ? Self.goldBright : .white
                     f.strokeColor = Self.ink
                     f.lineWidth = 0.6
-                    f.position = CGPoint(x: worldPos.x - 6, y: worldPos.y + CGFloat.random(in: 3...13))
+                    f.position = CGPoint(x: worldPos.x - 8, y: worldPos.y + CGFloat(6 + i * 4))
                     if MotionEffectsPolicy.attachTransient(f, to: parent) {
-                        let move = SKAction.moveBy(x: -CGFloat.random(in: 16...32), y: -CGFloat.random(in: 8...22), duration: 0.36)
+                        let move = SKAction.moveBy(x: -CGFloat.random(in: 14...26), y: -CGFloat.random(in: 6...16), duration: 0.34)
                         move.timingMode = .easeOut
-                        f.run(.sequence([.group([move, .rotate(byAngle: CGFloat.random(in: -3...3), duration: 0.36), .fadeOut(withDuration: 0.36)]), .removeFromParent()]))
+                        f.run(.sequence([
+                            .group([move, .rotate(byAngle: CGFloat.random(in: -2.2...2.2), duration: 0.34), .fadeOut(withDuration: 0.34)]),
+                            .removeFromParent()
+                        ]))
                     }
                 }
             }

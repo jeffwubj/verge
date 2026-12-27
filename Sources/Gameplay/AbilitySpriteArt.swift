@@ -326,54 +326,63 @@ public enum AbilitySpriteArt {
         ])
     }
 
-    // MARK: - Mosaic Energy Wings (Barcelona)
+    // MARK: - Winged Jump Feathers (Barcelona — Triple Jump)
+    // Root/shoulder sits on the right (runner faces right); 4 distinct white primary feathers
+    // fan up-left with crisp notches, accented by a gold shoulder and subtle teal inner covert.
 
     private static func buildWingNeutral() -> UIImage {
         render(rows: [
-            "....II...........",
-            "..IITTT..........",
-            ".ITTWTTTt........",
-            ".ITTTWTTTt.......",
-            "IIITTTWTTtt......",
-            "ZYYTTTYTTttt.....",
-            ".ZYYTTYYTTtt.....",
-            "..ZYTTTTYTTt.....",
-            "...ZYYTTYYtt.....",
-            "....ZYTTYtt......",
-            ".....ZYYtt.......",
-            "......Zyt........",
+            ".WW....................",
+            "WWwWW..................",
+            ".WWWWWW................",
+            "...wWWWWWW.............",
+            "WW...wWWWWWW...........",
+            "WWwWW.wWWWWWW..........",
+            ".wWWWWwWWWWWWwZZ.......",
+            "...wWWWWWWWWWZYYy......",
+            "..WW.wWWWWWWwZYYy......",
+            "..wWWWWWWWWWtZYyy......",
+            "...wWWWWWWWtTYYy.......",
+            ".....wWWwTTtTyy........",
+            ".......tttTTyy.........",
+            ".........ttyy..........",
         ])
     }
 
     private static func buildWingUp() -> UIImage {
         render(rows: [
-            "..II.............",
-            ".ITTt............",
-            "ITWTTt...........",
-            "ITWTTTt..........",
-            ".ITWTTTt.........",
-            ".ZYTWTYTt........",
-            "..ZYTTYYTt.......",
-            "...ZYYTTYTt......",
-            "....ZYTTYYtt.....",
-            ".....ZYYTTtt.....",
-            "......ZYTTt......",
-            ".......Zyt.......",
+            "..WW...................",
+            ".WWwWW.................",
+            ".WWWWWW................",
+            "..wWWWWW...............",
+            "WW.wWWWWW..............",
+            "WWw.WWWWWW.............",
+            ".WWWWWWWWWw............",
+            "..wWWWWWWWWw...........",
+            ".WWwWWWWWWWWwZZ........",
+            "..wWWWWWWWWWZYYy.......",
+            "...wWWWWWWWwZYYy.......",
+            "....wWWWWWwtZYyy.......",
+            ".....wWWWTTtYYy........",
+            "......tttTTtTyy........",
+            "........tttTyy.........",
         ])
     }
 
     private static func buildWingDown() -> UIImage {
         render(rows: [
-            "......II.........",
-            "....IITTTTt......",
-            "..IITWWTTTTtt....",
-            ".ITTWWTTTTTTTt...",
-            "ZYYTTTTTTTTTTtt..",
-            ".ZYYTTTTTTYYTTt..",
-            "..ZYYTTTTYYTTtt..",
-            "...ZZYYYTTYYtt...",
-            ".....ZZYYYYtt....",
-            ".......ZZytt.....",
+            "......WW...............",
+            "....WWwWWW.............",
+            "..WWWWWWWWWW...........",
+            ".wWWWWWWWWWWWw.........",
+            "WW.wWWWWWWWWWWwZZ......",
+            ".wWWWWWWWWWWWWZYYy.....",
+            "..wWWWWWWWWWWwZYYy.....",
+            ".WW.wWWWWWWWWtZYyy.....",
+            "..wWWWWWWWWWtTYYy......",
+            "...wWWWWWWWtTTyy.......",
+            ".....wWWwTTtTyy........",
+            ".......tttTTyy.........",
         ])
     }
 

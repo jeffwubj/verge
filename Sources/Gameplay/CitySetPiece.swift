@@ -151,8 +151,8 @@ struct CitySetPiecePlan: Equatable {
 
 /// Chooses and lays out city set pieces. Daily generation never calls this.
 enum CitySetPiecePlanner {
-    /// First distance at which a set piece may start. The opening stays ordinary roofs.
-    static let earliestMeters = 420
+    /// First distance at which a set piece may start. Keeps the opening 700m clear for split routes, peaks, and city signatures.
+    static let earliestMeters = 700
     /// Until this distance each common piece is introduced once, in catalog order.
     static let introductionEndMeters = 1_600
     /// After this distance stretches may follow each other more closely.

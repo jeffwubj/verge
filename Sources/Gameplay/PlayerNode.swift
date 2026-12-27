@@ -376,12 +376,11 @@ public final class PlayerNode: SKNode {
             waterMask.position = CGPoint(x: 0, y: line + height / 2)
             return
         }
-        if controller.isSwimming, let swim = controller.activeSwimWater {
-            // Clip lower body below the bright translucent surface while keeping head/shoulders visible.
-            let line = swim.surfaceY - controller.position.y - 6
-            let height: CGFloat = 240
-            waterMask.size = CGSize(width: 120, height: height)
-            waterMask.position = CGPoint(x: 0, y: line + height / 2)
+        if controller.isSwimming {
+            // Swim water is bright and translucent: keep the full runner visible (tinted cyan with bubbles)
+            // so diving deep underwater stays clearly readable instead of clipping the runner away.
+            waterMask.size = CGSize(width: 120, height: 240)
+            waterMask.position = .zero
             return
         }
         waterMask.size = CGSize(width: 120, height: 240)
@@ -646,9 +645,11 @@ public final class PlayerNode: SKNode {
                         ]))
                     }
                 } else if controller.isOnSlope {
+                    applyPlayerTint()
                     let clampedSlope = max(-0.55, min(0.55, controller.currentSlopeAngle))
                     sprite.zRotation += (clampedSlope - sprite.zRotation) * min(1, CGFloat(safeDt) * 14)
                 } else {
+                    applyPlayerTint()
                     sprite.zRotation += (0 - sprite.zRotation) * min(1, CGFloat(safeDt) * 14)
                 }
             }

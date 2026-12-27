@@ -251,8 +251,10 @@ final class EndlessGenerationTests: XCTestCase {
     func testCitySignaturesShowInActualRoutes() {
         func share(_ city: GameCity, where predicate: (ChunkSample) -> Bool) -> Double {
             var hits = 0, total = 0
-            for seed in UInt64(31)...34 {
+            // Compare ordinary roof patterns separately from grand terrain theatres.
+            for seed in UInt64(31)...38 {
                 let chunks = ordinary(generate(seed: seed, city: city, theme: .day, mode: .endless, untilX: 14_000))
+                    .filter { !$0.isTerrainTheatre }
                 hits += chunks.filter(predicate).count
                 total += chunks.count
             }

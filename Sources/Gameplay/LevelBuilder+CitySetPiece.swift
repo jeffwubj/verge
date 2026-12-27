@@ -78,7 +78,7 @@ extension LevelBuilder {
                 let endMeters = Int((plan.endX / 10).rounded())
                 let towerLimit = lastCollapseMeters.map { $0 + TowerCollapseRules.spacingMaxMeters }
                     ?? TowerCollapseRules.firstByMeters
-                if endMeters > towerLimit - 40 { continue }
+                if endMeters > towerLimit - 110 { continue }
             }
             // The jump onto a crossing leaves from an ordinary roof, never from a tower that gives way.
             if kind == .waterCrossing, previous.collapseState != nil { continue }

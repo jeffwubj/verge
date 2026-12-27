@@ -195,4 +195,70 @@ final class DeathEpitaphLocalizationTests: XCTestCase {
         let dry = builder.epitaph(for: DeathReason.fall.rawValue, distanceMeters: 100, nearX: 1_000)
         XCTAssertNotEqual(dry.title, L10n.epitaphWaterTitle)
     }
+
+    func testNewTerrainAndSubwayEpitaphsAreLocalized() {
+        for theme in (SubwayTheme.allCases as [SubwayTheme?]) + [nil] {
+            L10n.preferredLanguage = .en
+            let english = L10n.subwayExpressEpitaph(theme: theme)
+            for language in Self.languages {
+                L10n.preferredLanguage = language
+                let copy = L10n.subwayExpressEpitaph(theme: theme)
+                assertLocalized(copy.title, english: english.title, language: language, context: "subwayExpress \(String(describing: theme)) title")
+                assertLocalized(copy.flavor, english: english.flavor, language: language, context: "subwayExpress \(String(describing: theme)) flavor")
+            }
+        }
+
+        let pairs: [(name: String, getter: () -> (String, String))] = [
+            ("thirdRail", { (L10n.epitaphThirdRailTitle, L10n.epitaphThirdRailFlavor) }),
+            ("subwayWall", { (L10n.epitaphSubwayWallTitle, L10n.epitaphSubwayWallFlavor) }),
+            ("subwayFall", { (L10n.epitaphSubwayFallTitle, L10n.epitaphSubwayFallFlavor) }),
+            ("swimWall", { (L10n.epitaphSwimWallTitle, L10n.epitaphSwimWallFlavor) }),
+            ("swimFall", { (L10n.epitaphSwimFallTitle, L10n.epitaphSwimFallFlavor) }),
+            ("slopeWall", { (L10n.epitaphSlopeWallTitle, L10n.epitaphSlopeWallFlavor) }),
+            ("slopeFall", { (L10n.epitaphSlopeFallTitle, L10n.epitaphSlopeFallFlavor) }),
+            ("carRoofsWall", { (L10n.epitaphCarRoofsWallTitle, L10n.epitaphCarRoofsWallFlavor) }),
+            ("carRoofsFall", { (L10n.epitaphCarRoofsFallTitle, L10n.epitaphCarRoofsFallFlavor) }),
+            ("brokenBridgeFall", { (L10n.epitaphBrokenBridgeFallTitle, L10n.epitaphBrokenBridgeFallFlavor) }),
+            ("boatWall", { (L10n.epitaphBoatWallTitle, L10n.epitaphBoatWallFlavor) }),
+        ]
+
+        for pair in pairs {
+            L10n.preferredLanguage = .en
+            let english = pair.getter()
+            for language in Self.languages {
+                L10n.preferredLanguage = language
+                let copy = pair.getter()
+                assertLocalized(copy.0, english: english.0, language: language, context: "\(pair.name) title")
+                assertLocalized(copy.1, english: english.1, language: language, context: "\(pair.name) flavor")
+            }
+        }
+    }
+
+    func testSubwayAndStampDeathsExposeExactEpitaphKeys() {
+        let express = PlayerController()
+        express.reset(at: .zero)
+        _ = express.applySubwayExpressHit(liftY: 220)
+        XCTAssertEqual(express.deathReason, .wall)
+        XCTAssertEqual(express.deathVisualCause, .subwayExpress)
+        XCTAssertEqual(express.epitaphKey, "subwayExpress")
+
+        let rail = PlayerController()
+        rail.reset(at: .zero)
+        _ = rail.applySubwayShock()
+        XCTAssertEqual(rail.deathReason, .wall)
+        XCTAssertEqual(rail.deathVisualCause, .thirdRail)
+        XCTAssertEqual(rail.epitaphKey, "thirdRail")
+
+        let stamp = PlayerController()
+        stamp.reset(at: .zero)
+        _ = stamp.kill(reason: .wall, epitaphKey: "stamp")
+        XCTAssertEqual(stamp.deathReason, .wall)
+        XCTAssertEqual(stamp.epitaphKey, "stamp")
+
+        let builder = build(city: .newYork, seed: 3, untilX: 4_000)
+        L10n.preferredLanguage = .en
+        XCTAssertEqual(builder.epitaph(for: rail.epitaphKey, distanceMeters: 500, nearX: 1_000).title, L10n.epitaphThirdRailTitle)
+        XCTAssertEqual(builder.epitaph(for: stamp.epitaphKey, distanceMeters: 500, nearX: 1_000).title, L10n.epitaphStampTitle)
+        XCTAssertNotEqual(builder.epitaph(for: express.epitaphKey, distanceMeters: 500, nearX: 1_000).title, L10n.epitaphWallTitle)
+    }
 }

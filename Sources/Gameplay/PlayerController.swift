@@ -790,7 +790,11 @@ public final class PlayerController {
 
     /// Terminates the current run with the given reason and contextual epitaph key.
     @discardableResult
-    public func kill(reason: DeathReason, visualCause: DeathVisualCause? = nil) -> [PlayerEvent] {
+    public func kill(
+        reason: DeathReason,
+        visualCause: DeathVisualCause? = nil,
+        epitaphKey override: String? = nil
+    ) -> [PlayerEvent] {
         guard !isDead else { return [] }
 
         let cause = visualCause ?? DeathVisualCause.from(reason)
@@ -799,7 +803,7 @@ public final class PlayerController {
         deathVisualCause = cause
         deathElapsed = 0
         thirdRailCollapseTriggered = false
-        epitaphKey = reason.rawValue
+        epitaphKey = override ?? cause.rawValue
         isDashing = false
         isFlying = false
         isSliding = false

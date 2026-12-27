@@ -1769,7 +1769,7 @@ public final class GameScene: SKScene {
                     flashAlpha = max(flashAlpha, 0.18)
                     handlePlayerEvents([.smashedObstacle])
                 } else {
-                    let events = controller.kill(reason: .wall)
+                    let events = controller.kill(reason: .wall, epitaphKey: "stamp")
                     handlePlayerEvents(events)
                 }
 

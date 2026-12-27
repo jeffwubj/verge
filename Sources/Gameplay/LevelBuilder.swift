@@ -1115,13 +1115,13 @@ public final class LevelBuilder {
     }
 
     /// Returns a localized office-escape epitaph using `reasonKey`
-    /// (`"wall"`, `"fall"`, or `"bomb"`).
+    /// (`"wall"`, `"fall"`, `"bomb"`, `"subwayExpress"`, `"thirdRail"`, `"stamp"`, etc.).
     public func epitaph(
         for reasonKey: String,
         distanceMeters: Int,
         nearX: CGFloat
     ) -> (title: String, subtitle: String) {
-        let nearest = chunks.min(by: { abs($0.frame.midX - nearX) < abs($1.frame.midX - nearX) })
+        let nearest = closestChunk(to: nearX)
         let seqType = nearest?.type ?? currentType
         let key = reasonKey.lowercased()
 
@@ -1144,37 +1144,81 @@ public final class LevelBuilder {
         } else if key == "water" {
             title = L10n.epitaphWaterTitle
             flavor = L10n.epitaphWaterFlavor
+        } else if key == "subwayexpress" {
+            let theme = nearest?.subwaySection?.theme
+                ?? chunks.compactMap { $0.subwaySection?.theme }.first
+            let copy = L10n.subwayExpressEpitaph(theme: theme)
+            title = copy.title
+            flavor = copy.flavor
+        } else if key == "thirdrail" {
+            title = L10n.epitaphThirdRailTitle
+            flavor = L10n.epitaphThirdRailFlavor
+        } else if key == "stamp" {
+            title = L10n.epitaphStampTitle
+            flavor = L10n.epitaphStampFlavor
         } else if key == "wall" {
-            switch seqType {
-            case .hallway:
-                title = L10n.epitaphHallwayTitle
-                flavor = L10n.epitaphHallwayFlavor
-            case .collapse:
-                title = L10n.epitaphCollapseTitle
-                flavor = L10n.epitaphCollapseFlavor
-            case .bomb:
-                title = L10n.epitaphBombWallTitle
-                flavor = L10n.epitaphBombWallFlavor
-            case .crane:
-                title = L10n.epitaphCraneTitle
-                flavor = L10n.epitaphCraneFlavor
-            case .billboard:
-                title = L10n.epitaphBillboardTitle
-                flavor = L10n.epitaphBillboardFlavor
-            case .leg:
-                title = L10n.epitaphStampTitle
-                flavor = L10n.epitaphStampFlavor
-            case .boss:
-                title = L10n.epitaphBombTitle
-                flavor = L10n.epitaphBossFlavor
-            case .roof:
-                title = L10n.epitaphWallTitle
-                flavor = L10n.epitaphWallFlavor
+            if nearest?.subwaySection != nil {
+                title = L10n.epitaphSubwayWallTitle
+                flavor = L10n.epitaphSubwayWallFlavor
+            } else if nearest?.swimWater != nil {
+                title = L10n.epitaphSwimWallTitle
+                flavor = L10n.epitaphSwimWallFlavor
+            } else if nearest?.slopeSurface != nil {
+                title = L10n.epitaphSlopeWallTitle
+                flavor = L10n.epitaphSlopeWallFlavor
+            } else if nearest?.citySetPiece == .carRoofs {
+                title = L10n.epitaphCarRoofsWallTitle
+                flavor = L10n.epitaphCarRoofsWallFlavor
+            } else if nearest?.citySetPiece == .waterCrossing {
+                title = L10n.epitaphBoatWallTitle
+                flavor = L10n.epitaphBoatWallFlavor
+            } else {
+                switch seqType {
+                case .hallway:
+                    title = L10n.epitaphHallwayTitle
+                    flavor = L10n.epitaphHallwayFlavor
+                case .collapse:
+                    title = L10n.epitaphCollapseTitle
+                    flavor = L10n.epitaphCollapseFlavor
+                case .bomb:
+                    title = L10n.epitaphBombWallTitle
+                    flavor = L10n.epitaphBombWallFlavor
+                case .crane:
+                    title = L10n.epitaphCraneTitle
+                    flavor = L10n.epitaphCraneFlavor
+                case .billboard:
+                    title = L10n.epitaphBillboardTitle
+                    flavor = L10n.epitaphBillboardFlavor
+                case .leg:
+                    title = L10n.epitaphStampTitle
+                    flavor = L10n.epitaphStampFlavor
+                case .boss:
+                    title = L10n.epitaphBossTitle
+                    flavor = L10n.epitaphBossFlavor
+                case .roof:
+                    title = L10n.epitaphWallTitle
+                    flavor = L10n.epitaphWallFlavor
+                }
             }
         } else if hitsWater(CGRect(x: nearX - 10, y: -10_000, width: 20, height: 20_000)) {
             // "fall" into the water of a set piece crossing, not a plain gap.
             title = L10n.epitaphWaterTitle
             flavor = L10n.epitaphWaterFlavor
+        } else if nearest?.subwaySection != nil {
+            title = L10n.epitaphSubwayFallTitle
+            flavor = L10n.epitaphSubwayFallFlavor
+        } else if nearest?.swimWater != nil {
+            title = L10n.epitaphSwimFallTitle
+            flavor = L10n.epitaphSwimFallFlavor
+        } else if nearest?.slopeSurface != nil {
+            title = L10n.epitaphSlopeFallTitle
+            flavor = L10n.epitaphSlopeFallFlavor
+        } else if nearest?.citySetPiece == .carRoofs {
+            title = L10n.epitaphCarRoofsFallTitle
+            flavor = L10n.epitaphCarRoofsFallFlavor
+        } else if nearest?.citySetPiece == .brokenBridge {
+            title = L10n.epitaphBrokenBridgeFallTitle
+            flavor = L10n.epitaphBrokenBridgeFallFlavor
         } else {
             // "fall" or default
             switch lastPassedType {
@@ -1200,6 +1244,41 @@ public final class LevelBuilder {
         }
 
         return (title, "\(flavor) · \(distanceMeters)m")
+    }
+
+    /// Picks the chunk containing `nearX`, or the chunk whose horizontal edge is closest.
+    /// Avoids `midX` bias when wide terrain theatres (subway, swim, slopes) sit next to short roofs.
+    private func closestChunk(to nearX: CGFloat) -> SequenceChunk? {
+        chunks.min { lhs, rhs in
+            let ld = horizontalEdgeDistance(from: nearX, to: chunkSpan(lhs))
+            let rd = horizontalEdgeDistance(from: nearX, to: chunkSpan(rhs))
+            if ld != rd { return ld < rd }
+            return abs(lhs.frame.midX - nearX) < abs(rhs.frame.midX - nearX)
+        }
+    }
+
+    private func chunkSpan(_ chunk: SequenceChunk) -> ClosedRange<CGFloat> {
+        var lo = chunk.frame.minX
+        var hi = chunk.frame.maxX
+        if let sub = chunk.subwaySection {
+            lo = min(lo, sub.minX)
+            hi = max(hi, sub.maxX)
+        }
+        if let swim = chunk.swimWater {
+            lo = min(lo, swim.minX)
+            hi = max(hi, swim.maxX)
+        }
+        if let slope = chunk.slopeSurface {
+            lo = min(lo, slope.minX)
+            hi = max(hi, slope.maxX)
+        }
+        return lo...max(lo, hi)
+    }
+
+    private func horizontalEdgeDistance(from x: CGFloat, to range: ClosedRange<CGFloat>) -> CGFloat {
+        if x < range.lowerBound { return range.lowerBound - x }
+        if x > range.upperBound { return x - range.upperBound }
+        return 0
     }
 
     /// Localized city cast death line. The nearest roof may be a neighbour of the one that

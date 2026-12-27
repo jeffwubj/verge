@@ -233,6 +233,252 @@ extension L10n {
         )
     }
 
+    // MARK: - Subway Theatre
+
+    /// Hit by the oncoming express train inside a 3-tier subway/rail theatre.
+    public static func subwayExpressEpitaph(theme: SubwayTheme?) -> (title: String, flavor: String) {
+        let flavor = pick(
+            zh: "警示灯亮起时，赶紧跳上车顶或检修走道避开",
+            ja: "警告灯が光ったら、車両の屋根か点検通路へ跳んで避けよう",
+            ko: "경고등이 켜지면 전철 지붕이나 점검 통로로 뛰어 피해라",
+            en: "When the signal flashes, jump onto a car roof or catwalk to dodge it",
+            fr: "Quand le signal clignote, sautez sur un toit de wagon ou la passerelle",
+            es: "Cuando parpadee la señal, salta al techo de un vagón o a la pasarela"
+        )
+        let title: String
+        switch theme {
+        case .newYorkElevated:
+            title = pick(
+                zh: "撞上迎面纽约快车", ja: "向かってくるNY急行に激突", ko: "마주 오는 뉴욕 급행열차에 충돌",
+                en: "Hit by an Oncoming NYC Express", fr: "Percuté par l'express de New York", es: "Atropellado por el expreso de Nueva York"
+            )
+        case .londonTube:
+            title = pick(
+                zh: "撞上迎面伦敦地铁", ja: "向かってくるロンドン地下鉄に激突", ko: "마주 오는 런던 지하철에 충돌",
+                en: "Hit by an Oncoming Tube Train", fr: "Percuté par le métro de Londres", es: "Atropellado por el metro de Londres"
+            )
+        case .tokyoExpress:
+            title = pick(
+                zh: "撞上迎面东京急行", ja: "向かってくる東京急行に激突", ko: "마주 오는 도쿄 급행열차에 충돌",
+                en: "Hit by an Oncoming Tokyo Express", fr: "Percuté par l'express de Tokyo", es: "Atropellado por el expreso de Tokio"
+            )
+        case .bangkokBTS:
+            title = pick(
+                zh: "撞上迎面曼谷天铁", ja: "向かってくるバンコクBTSに激突", ko: "마주 오는 방콕 BTS에 충돌",
+                en: "Hit by an Oncoming BTS Skytrain", fr: "Percuté par le skytrain BTS", es: "Atropellado por el skytrain BTS"
+            )
+        case nil:
+            title = pick(
+                zh: "撞上迎面地铁快车", ja: "向かってくる急行電車に激突", ko: "마주 오는 급행열차에 충돌",
+                en: "Hit by an Oncoming Express Train", fr: "Percuté par un train express", es: "Atropellado por un tren expreso"
+            )
+        }
+        return (title, flavor)
+    }
+
+    /// Electrocuted by the live third rail along the lower subway track bed.
+    public static var epitaphThirdRailTitle: String {
+        pick(
+            zh: "误触地铁高压第三轨", ja: "高圧の第三軌条に感電", ko: "고압 제3궤조에 감전",
+            en: "Electrocuted by the Live Third Rail", fr: "Électrocuté par le troisième rail", es: "Electrocutado por el tercer riel"
+        )
+    }
+
+    public static var epitaphThirdRailFlavor: String {
+        pick(
+            zh: "底层轨道通电危险，踩蒸汽格栅或跳上车顶通行",
+            ja: "下の線路は通電中。蒸気グリッドか車両の屋根を通ろう",
+            ko: "하단 선로는 통전 중입니다. 증기 격자나 전철 지붕으로 이동하세요",
+            en: "The lower track bed is live. Use steam grates or ride the car roofs",
+            fr: "La voie basse est sous tension. Utilisez les grilles ou les toits de wagons",
+            es: "La vía inferior tiene corriente. Usa las rejillas de vapor o los techos"
+        )
+    }
+
+    public static var epitaphSubwayWallTitle: String {
+        pick(
+            zh: "撞上地铁站台边缘", ja: "駅のホーム端に激突", ko: "지하철 승강장 끝에 충돌",
+            en: "Hit the Subway Platform Edge", fr: "Percuté le bord du quai", es: "Choque contra el borde del andén"
+        )
+    }
+
+    public static var epitaphSubwayWallFlavor: String {
+        pick(
+            zh: "下班赶不上末班车，还撞进了高架轨道",
+            ja: "終電に間に合わず、高架のホームにぶつかった",
+            ko: "막차도 놓치고 고가 승강장 벽에 부딪혔다",
+            en: "Missed the last train and slammed into the viaduct edge",
+            fr: "Dernier métro raté, mur du viaduc en prime",
+            es: "Perdiste el último tren y chocaste con el viaducto"
+        )
+    }
+
+    public static var epitaphSubwayFallTitle: String {
+        pick(
+            zh: "跌落地铁高架轨道", ja: "高架線路から転落", ko: "고가 선로에서 추락",
+            en: "Fell off the Subway Track", fr: "Tombé de la voie ferrée", es: "Caída desde la vía del metro"
+        )
+    }
+
+    public static var epitaphSubwayFallFlavor: String {
+        pick(
+            zh: "没踩稳车顶或检修走道，下次看好落脚点再跳",
+            ja: "車両の屋根か通路を踏み外した。次は着地点を見て跳ぼう",
+            ko: "전철 지붕이나 통로를 놓쳤다. 다음엔 발 디딜 곳을 보고 뛰자",
+            en: "Missed the car roof or catwalk. Time the jump next time",
+            fr: "Toit de wagon ou passerelle manqué. Calculez mieux le saut",
+            es: "Fallaste el techo o la pasarela. Calcula mejor el salto"
+        )
+    }
+
+    // MARK: - Swim Basins & Slopes
+
+    public static var epitaphSwimWallTitle: String {
+        pick(
+            zh: "撞上泳池岸壁", ja: "プールの縁に激突", ko: "수영장 벽면에 충돌",
+            en: "Hit the Pool Bank Wall", fr: "Percuté le rebord de la piscine", es: "Choque contra el borde de la piscina"
+        )
+    }
+
+    public static var epitaphSwimWallFlavor: String {
+        pick(
+            zh: "出水起跳晚了一拍，下次靠近斜坡再加速冲出",
+            ja: "上がるタイミングが遅れた。次はスロープで勢いをつけよう",
+            ko: "물 밖으로 나오는 타이밍이 늦었다. 다음엔 경사로에서 가속하자",
+            en: "Exited the water a beat too late. Ride the exit ramp up and over",
+            fr: "Sortie de l'eau trop tardive. Prenez la rampe pour franchir le bord",
+            es: "Saliste del agua tarde. Usa la rampa para superar el borde"
+        )
+    }
+
+    public static var epitaphSwimFallTitle: String {
+        pick(
+            zh: "跌落无边泳池间隙", ja: "プールの隙間に墜落", ko: "수영장 사이로 추락",
+            en: "Fell Between the Pools", fr: "Tombé entre les piscines", es: "Caída entre las piscinas"
+        )
+    }
+
+    public static var epitaphSwimFallFlavor: String {
+        pick(
+            zh: "没跨过泳池之间的断口，下次瞄准水面或对岸起跳",
+            ja: "プールの隙間を跳び越えられなかった。水面か対岸を狙おう",
+            ko: "수영장 사이를 넘지 못했다. 수면이나 건너편을 노리자",
+            en: "Missed the gap between the pools. Aim for the water or far rim",
+            fr: "Espace entre les piscines raté. Visez l'eau ou le bord opposé",
+            es: "No cruzaste el hueco entre piscinas. Apunta al agua o al otro borde"
+        )
+    }
+
+    public static var epitaphSlopeWallTitle: String {
+        pick(
+            zh: "冲下陡坡撞上山脊", ja: "急坂の先で尾根に激突", ko: "급경사 끝 능선에 충돌",
+            en: "Slammed into the Slope Ridge", fr: "Percuté la crête après la descente", es: "Choque contra la cresta de la cuesta"
+        )
+    }
+
+    public static var epitaphSlopeWallFlavor: String {
+        pick(
+            zh: "下坡提速太猛，在坡底翘起处提前起跳",
+            ja: "下りで勢いがつきすぎた。坂の跳ね上げで早めに跳ぼう",
+            ko: "내리막에서 너무 빨랐다. 끝부분 턱에서 일찍 뛰어오르자",
+            en: "Carried too much speed off the slope. Jump early off the kicker lip",
+            fr: "Trop de vitesse dans la descente. Sautez plus tôt sur le tremplin",
+            es: "Demasiada velocidad al bajar. Salta antes desde el borde"
+        )
+    }
+
+    public static var epitaphSlopeFallTitle: String {
+        pick(
+            zh: "从大斜坡滑入谷底", ja: "大斜面から谷底へ墜落", ko: "큰 경사로에서 계곡으로 추락",
+            en: "Dropped off the Big Slope", fr: "Tombé de la grande pente", es: "Caída desde la gran pendiente"
+        )
+    }
+
+    public static var epitaphSlopeFallFlavor: String {
+        pick(
+            zh: "没借上上坡翘台的势头，下次在坡顶全力起跳",
+            ja: "上りの勢いに乗り損ねた。次は頂上でしっかり跳ぼう",
+            ko: "오르막 탄력을 놓쳤다. 다음엔 꼭대기에서 힘껏 뛰자",
+            en: "Missed the launch off the uphill lip. Jump cleanly at the crest",
+            fr: "Élan de la montée manqué. Sautez franchement à la crête",
+            es: "Perdiste el impulso de subida. Salta con fuerza en la cresta"
+        )
+    }
+
+    // MARK: - City Set Pieces
+
+    public static var epitaphCarRoofsWallTitle: String {
+        pick(
+            zh: "撞上堵车车队", ja: "渋滞の車列に激突", ko: "정체된 차량에 충돌",
+            en: "Hit the Jammed Traffic", fr: "Percuté la file de voitures", es: "Choque contra el tráfico atascado"
+        )
+    }
+
+    public static var epitaphCarRoofsWallFlavor: String {
+        pick(
+            zh: "早高峰车阵纹丝不动，起跳早半拍",
+            ja: "朝の渋滞はビクともしない。半拍早く跳ぼう",
+            ko: "출근길 정체는 꼼짝도 안 한다. 반 박자 일찍 뛰자",
+            en: "Gridlock didn't budge. Jump half a beat earlier",
+            fr: "Le bouchon n'a pas bougé. Sautez un demi-temps plus tôt",
+            es: "El atasco no se movió. Salta medio tiempo antes"
+        )
+    }
+
+    public static var epitaphCarRoofsFallTitle: String {
+        pick(
+            zh: "掉进高架车流", ja: "車の列の間へ転落", ko: "차량 사이로 추락",
+            en: "Dropped into Traffic", fr: "Tombé dans le trafic", es: "Caída entre el tráfico"
+        )
+    }
+
+    public static var epitaphCarRoofsFallFlavor: String {
+        pick(
+            zh: "没跳上前面车顶，下班路比堵车还难",
+            ja: "次の車の屋根を逃した。帰り道は渋滞より険しい",
+            ko: "다음 차 지붕을 놓쳤다. 퇴근길이 정체보다 험하다",
+            en: "Missed the next car roof. Rush hour wins this round",
+            fr: "Toit de voiture suivant manqué. L'heure de pointe gagne",
+            es: "Fallaste el siguiente techo. La hora punta gana esta vez"
+        )
+    }
+
+    public static var epitaphBrokenBridgeFallTitle: String {
+        pick(
+            zh: "跌落断桥缺口", ja: "壊れた橋の隙間へ墜落", ko: "끊긴 다리 틈으로 추락",
+            en: "Fell into the Broken Bridge Gap", fr: "Tombé dans la brèche du pont", es: "Caída en el hueco del puente roto"
+        )
+    }
+
+    public static var epitaphBrokenBridgeFallFlavor: String {
+        pick(
+            zh: "桥断得太突然，起跳晚了半拍",
+            ja: "橋が途切れるのが早かった。ジャンプが半拍遅れた",
+            ko: "다리가 너무 갑자기 끊겼다. 점프가 반 박자 늦었다",
+            en: "The span ended abruptly. Jump half a beat sooner",
+            fr: "Le tablier s'arrêtait net. Sautez un demi-temps plus tôt",
+            es: "El puente se cortó de golpe. Salta medio tiempo antes"
+        )
+    }
+
+    public static var epitaphBoatWallTitle: String {
+        pick(
+            zh: "撞上渡船船舷", ja: "船の側面に激突", ko: "배 측면에 충돌",
+            en: "Hit the Boat Hull", fr: "Percuté la coque du bateau", es: "Choque contra el casco del barco"
+        )
+    }
+
+    public static var epitaphBoatWallFlavor: String {
+        pick(
+            zh: "差一点就踩上甲板，起跳再早一点",
+            ja: "あと少しで甲板だった。もう少し早く跳ぼう",
+            ko: "갑판에 거의 닿았지만 조금 늦었다. 더 일찍 뛰자",
+            en: "Just short of the deck. Jump a touch earlier",
+            fr: "À un cheveu du pont. Sautez un peu plus tôt",
+            es: "Por poco alcanzas la cubierta. Salta un poco antes"
+        )
+    }
+
     private static func lines(
         zh: (String, String), ja: (String, String), ko: (String, String),
         en: (String, String), fr: (String, String), es: (String, String)

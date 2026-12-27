@@ -93,7 +93,7 @@ final class RunAbilityTests: XCTestCase {
         for _ in 0..<400 {
             runnerX += slowSpeed * (1.0 / 60.0)
             let events = chase.update(ChaseBossFrame(
-                dt: 1.0 / 60.0, isEndless: true, distanceMeters: 1200,
+                dt: 1.0 / 60.0, isEndless: true, distanceMeters: ChaseBossTuning.startDistanceMeters + 100,
                 runnerX: runnerX, runnerSpeed: slowSpeed, runnerFeetY: 100,
                 runnerAlive: true, exclusion: nil, terrain: terrain, briefcaseActive: false
             ))
@@ -106,7 +106,7 @@ final class RunAbilityTests: XCTestCase {
         for _ in 0..<240 {
             runnerX += slowSpeed * (1.0 / 60.0)
             let events = chase.update(ChaseBossFrame(
-                dt: 1.0 / 60.0, isEndless: true, distanceMeters: 1200,
+                dt: 1.0 / 60.0, isEndless: true, distanceMeters: ChaseBossTuning.startDistanceMeters + 100,
                 runnerX: runnerX, runnerSpeed: slowSpeed, runnerFeetY: 100,
                 runnerAlive: true, exclusion: nil, terrain: terrain, briefcaseActive: true
             ))

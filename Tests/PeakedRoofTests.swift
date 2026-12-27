@@ -255,7 +255,7 @@ final class PeakedRoofTests: XCTestCase {
     func testEndlessGenerationSpawnsPeakedRoofsWithCooldownAndSafeCollectibles() {
         var peakedCount = 0
         for city in [GameCity.london, .tokyo, .barcelona, .newYork] {
-            for seed in UInt64(1)...8 {
+            for seed in UInt64(1)...16 {
                 let world = SKNode(), front = SKNode()
                 let builder = LevelBuilder(worldLayer: world, foregroundLayer: front, theme: GameTheme.day.palette)
                 let mods = RunModifiers.combine(city: city, theme: .day)
@@ -263,7 +263,7 @@ final class PeakedRoofTests: XCTestCase {
                 var probeX: CGFloat = 0
                 var seenPeakedIndices: [Int] = []
                 var seenChunkIndices = Set<Int>()
-                while probeX < 18_000 {
+                while probeX < 32_000 {
                     _ = builder.update(dt: dt, playerPosition: CGPoint(x: probeX, y: -1_000),
                                        playerVelocityX: 320, isPlayerDashing: false,
                                        cameraLeftX: probeX - 300, cameraRightX: probeX + 400)

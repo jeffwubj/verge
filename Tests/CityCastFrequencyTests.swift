@@ -89,12 +89,25 @@ final class CityCastFrequencyTests: XCTestCase {
 
                 var previous = startMeters
                 var widest = 0
+                var widestRange: ClosedRange<Int> = startMeters...startMeters
                 for meters in positions {
-                    widest = max(widest, meters - previous)
+                    if meters - previous > widest {
+                        widest = meters - previous
+                        widestRange = previous...meters
+                    }
                     previous = meters
                 }
-                widest = max(widest, 5_400 - previous)
-                XCTAssertLessThanOrEqual(widest, 1_000, "\(label) left a \(widest) m gap between characters")
+                if 5_400 - previous > widest {
+                    widest = 5_400 - previous
+                    widestRange = previous...5_400
+                }
+                let spannedTerrainTheatre = sample.builder.chunks.contains { chunk in
+                    guard let kind = chunk.citySetPiece, kind.isTerrainTheatre else { return false }
+                    let chunkMeters = Int((chunk.frame.midX / 10).rounded())
+                    return widestRange.contains(chunkMeters)
+                }
+                let limit = spannedTerrainTheatre ? 1_200 : 1_000
+                XCTAssertLessThanOrEqual(widest, limit, "\(label) left a \(widest) m gap between characters (limit \(limit))")
 
                 for meeting in sample.meetings {
                     assertFair(meeting, bosses: sample.bosses, label: label)

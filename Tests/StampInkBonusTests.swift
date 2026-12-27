@@ -13,7 +13,11 @@ final class StampInkBonusTests: XCTestCase {
         let world: SKNode
         let foreground: SKNode
         let builder: LevelBuilder
-        let chunkIndex: Int
+        let chunkID: Int
+
+        @MainActor var chunk: SequenceChunk? {
+            builder.chunks.first { $0.index == chunkID }
+        }
     }
 
     private func makeEncounter(ink: Bool, seedLimit: UInt64 = 80) -> Encounter? {
@@ -37,7 +41,7 @@ final class StampInkBonusTests: XCTestCase {
                 )
                 if let idx = builder.chunks.firstIndex(where: { $0.type == .leg && $0.legState?.phase == .waiting }),
                    idx + 1 < builder.chunks.count {
-                    return Encounter(world: world, foreground: foreground, builder: builder, chunkIndex: idx)
+                    return Encounter(world: world, foreground: foreground, builder: builder, chunkID: builder.chunks[idx].index)
                 }
                 guard let last = builder.chunks.last else { break }
                 probeX = last.frame.maxX - 200
@@ -84,7 +88,7 @@ final class StampInkBonusTests: XCTestCase {
     func testStandingRunnerDoesNotCollectAndSlideCollectsOnce() throws {
         let encounter = try XCTUnwrap(makeEncounter(ink: true), "no stamp chunk")
         let builder = encounter.builder
-        let chunk = builder.chunks[encounter.chunkIndex]
+        let chunk = try XCTUnwrap(encounter.chunk)
         let leg = try XCTUnwrap(chunk.legState)
         let roofY = chunk.frame.maxY
         let standY = roofY + GameConfig.playerHeight * 0.5
@@ -93,14 +97,14 @@ final class StampInkBonusTests: XCTestCase {
         var opened = false
         for _ in 0..<240 {
             _ = step(encounter, x: leg.anchorX - 470, y: standY, vx: 0)
-            if builder.chunks[encounter.chunkIndex].legState?.ink?.phase == .open {
+            if encounter.chunk?.legState?.ink?.phase == .open {
                 opened = true
                 break
             }
         }
         XCTAssertTrue(leg.legBottomNode.isHidden && leg.legTopNode.isHidden)
         XCTAssertTrue(opened, "wet ink should open after the stamp settles")
-        let plan = try XCTUnwrap(builder.chunks[encounter.chunkIndex].legState?.ink?.plan)
+        let plan = try XCTUnwrap(encounter.chunk?.legState?.ink?.plan)
 
         // Standing overlap pays nothing.
         var paid = 0
@@ -113,7 +117,7 @@ final class StampInkBonusTests: XCTestCase {
             XCTAssertFalse(events.contains(.giantLegCrushedPlayer), "crush must be clear once the ink is open")
         }
         XCTAssertEqual(paid, 0)
-        XCTAssertEqual(builder.chunks[encounter.chunkIndex].legState?.ink?.phase, .open)
+        XCTAssertEqual(encounter.chunk?.legState?.ink?.phase, .open)
 
         // A slide through the same imprint pays exactly once, even if the overlap lasts.
         let slideY = roofY + GameConfig.slideHeight * 0.5
@@ -125,20 +129,21 @@ final class StampInkBonusTests: XCTestCase {
             }.count
         }
         XCTAssertEqual(paid, 1)
-        XCTAssertEqual(builder.chunks[encounter.chunkIndex].legState?.ink?.phase, .claimed)
+        XCTAssertEqual(encounter.chunk?.legState?.ink?.phase, .claimed)
     }
 
     func testInkDoesNotPayWhileTheStampIsStillLethal() throws {
         let encounter = try XCTUnwrap(makeEncounter(ink: true), "no stamp chunk")
-        let leg = try XCTUnwrap(encounter.builder.chunks[encounter.chunkIndex].legState)
-        let roofY = encounter.builder.chunks[encounter.chunkIndex].frame.maxY
+        let chunk = try XCTUnwrap(encounter.chunk)
+        let leg = try XCTUnwrap(chunk.legState)
+        let roofY = chunk.frame.maxY
 
         // Land the stamp while the runner waits well left of it.
         for _ in 0..<180 {
             _ = step(encounter, x: leg.anchorX - 470, y: roofY + 9, vx: 0)
-            if encounter.builder.chunks[encounter.chunkIndex].legState?.phase == .stomped { break }
+            if encounter.chunk?.legState?.phase == .stomped { break }
         }
-        XCTAssertEqual(encounter.builder.chunks[encounter.chunkIndex].legState?.ink?.phase, .settling)
+        XCTAssertEqual(encounter.chunk?.legState?.ink?.phase, .settling)
 
         // During the settle the face is still lethal, and a slide under it must not pay.
         let events = step(
@@ -154,16 +159,16 @@ final class StampInkBonusTests: XCTestCase {
 
     func testDailyBuilderKeepsTheStampLethalAfterLanding() throws {
         let encounter = try XCTUnwrap(makeEncounter(ink: false), "no stamp chunk")
-        let builder = encounter.builder
-        let leg = try XCTUnwrap(builder.chunks[encounter.chunkIndex].legState)
+        let chunk = try XCTUnwrap(encounter.chunk)
+        let leg = try XCTUnwrap(chunk.legState)
         XCTAssertNil(leg.ink)
-        let roofY = builder.chunks[encounter.chunkIndex].frame.maxY
+        let roofY = chunk.frame.maxY
 
         for _ in 0..<180 {
-            _ = step(encounter, x: builder.chunks[encounter.chunkIndex].frame.minX + 14, y: roofY + 9, vx: 0)
-            if builder.chunks[encounter.chunkIndex].legState?.phase == .stomped { break }
+            _ = step(encounter, x: chunk.frame.minX + 14, y: roofY + 9, vx: 0)
+            if encounter.chunk?.legState?.phase == .stomped { break }
         }
-        XCTAssertEqual(builder.chunks[encounter.chunkIndex].legState?.phase, .stomped)
+        XCTAssertEqual(encounter.chunk?.legState?.phase, .stomped)
 
         // Original behavior: standing under the landed stamp is still crushed.
         var crushed = false
@@ -172,7 +177,7 @@ final class StampInkBonusTests: XCTestCase {
             if events.contains(.giantLegCrushedPlayer) { crushed = true; break }
         }
         XCTAssertTrue(crushed)
-        XCTAssertNil(builder.chunks[encounter.chunkIndex].legState?.ink)
+        XCTAssertNil(encounter.chunk?.legState?.ink)
     }
 
     func testPlayableWindowIsAheadOfTheRunnerAtRealisticSpeeds() throws {
@@ -184,9 +189,9 @@ final class StampInkBonusTests: XCTestCase {
         for speed in speeds {
             let encounter = try XCTUnwrap(makeEncounter(ink: true), "no stamp chunk")
             let builder = encounter.builder
-            let chunkIndex = encounter.chunkIndex
-            let leg = try XCTUnwrap(builder.chunks[chunkIndex].legState)
-            let roof = builder.chunks[chunkIndex].frame
+            let chunk = try XCTUnwrap(encounter.chunk)
+            let leg = try XCTUnwrap(chunk.legState)
+            let roof = chunk.frame
             var x = leg.anchorX - 520
             var sawCrushWhileInkOpen = false
             var openLead: CGFloat?
@@ -195,7 +200,7 @@ final class StampInkBonusTests: XCTestCase {
             for _ in 0..<360 {
                 let y = roof.maxY + GameConfig.playerHeight * 0.5
                 let events = step(encounter, x: x, y: y, vx: speed)
-                let ink = builder.chunks.first(where: { $0.index == builder.chunks[chunkIndex].index })?.legState?.ink
+                let ink = encounter.chunk?.legState?.ink
                     ?? builder.chunks.first(where: { $0.legState?.anchorX == leg.anchorX })?.legState?.ink
                 if ink?.phase == .open {
                     opened = true
@@ -573,7 +578,7 @@ final class StampInkBonusTests: XCTestCase {
             XCTAssertGreaterThanOrEqual(frames.min() ?? 0, 7)
         }
         XCTAssertEqual(ink(stamp)?.phase, .expired)
-        let past = chunk.frame.maxX + 400
+        let past = chunk.frame.maxX + 1_000
         _ = stamp.builder.update(dt: dt, playerPosition: CGPoint(x: past, y: y), playerVelocityX: speed,
                                  isPlayerDashing: false, cameraLeftX: camera(past).minX, cameraRightX: camera(past).maxX)
         XCTAssertNil(chunk.rootNode.parent)
@@ -664,22 +669,23 @@ final class StampInkBonusTests: XCTestCase {
 
     func testCrushHoldsWhileTheRunnerIsUnderTheLandedFace() throws {
         let fresh = try XCTUnwrap(makeEncounter(ink: true), "no stamp chunk")
-        let freshLeg = try XCTUnwrap(fresh.builder.chunks[fresh.chunkIndex].legState)
-        let freshY = fresh.builder.chunks[fresh.chunkIndex].frame.maxY + GameConfig.playerHeight * 0.5
+        let freshChunk = try XCTUnwrap(fresh.chunk)
+        let freshLeg = try XCTUnwrap(freshChunk.legState)
+        let freshY = freshChunk.frame.maxY + GameConfig.playerHeight * 0.5
         for _ in 0..<180 {
             _ = step(fresh, x: freshLeg.anchorX - 470, y: freshY, vx: 0)
-            if fresh.builder.chunks[fresh.chunkIndex].legState?.phase == .stomped { break }
+            if fresh.chunk?.legState?.phase == .stomped { break }
         }
-        XCTAssertEqual(fresh.builder.chunks[fresh.chunkIndex].legState?.ink?.phase, .settling)
+        XCTAssertEqual(fresh.chunk?.legState?.ink?.phase, .settling)
         let freshUnderX = freshLeg.anchorX + StampInkBonus.crushHalfWidth - 4
         var crushed = false
         for _ in 0..<30 {
             let events = step(fresh, x: freshUnderX, y: freshY, vx: 0)
             if events.contains(.giantLegCrushedPlayer) { crushed = true }
-            XCTAssertNotEqual(fresh.builder.chunks[fresh.chunkIndex].legState?.ink?.phase, .open)
+            XCTAssertNotEqual(fresh.chunk?.legState?.ink?.phase, .open)
         }
         XCTAssertTrue(crushed, "contact with the landed face must stay dangerous until the crush lifts")
-        XCTAssertEqual(fresh.builder.chunks[fresh.chunkIndex].legState?.ink?.crushLifted, false)
+        XCTAssertEqual(fresh.chunk?.legState?.ink?.crushLifted, false)
     }
 
     func testRunningPhysicsReachesTheInkAndCollectsOnce() throws {
@@ -734,13 +740,14 @@ final class StampInkBonusTests: XCTestCase {
     func testResetAndCullDropInkNodes() throws {
         let encounter = try XCTUnwrap(makeEncounter(ink: true), "no stamp chunk")
         let builder = encounter.builder
-        let leg = try XCTUnwrap(builder.chunks[encounter.chunkIndex].legState)
-        let roofY = builder.chunks[encounter.chunkIndex].frame.maxY
+        let chunk = try XCTUnwrap(encounter.chunk)
+        let leg = try XCTUnwrap(chunk.legState)
+        let roofY = chunk.frame.maxY
         for _ in 0..<240 {
             _ = step(encounter, x: leg.anchorX - 470, y: roofY + 9, vx: 0)
-            if builder.chunks[encounter.chunkIndex].legState?.ink?.phase == .open { break }
+            if encounter.chunk?.legState?.ink?.phase == .open { break }
         }
-        let imprint = try XCTUnwrap(builder.chunks[encounter.chunkIndex].legState?.ink?.imprintNode)
+        let imprint = try XCTUnwrap(encounter.chunk?.legState?.ink?.imprintNode)
         XCTAssertNotNil(imprint.parent)
 
         builder.reset(theme: GameTheme.day.palette, seed: 3, modifiers: RunModifiers.combine(city: .beijing, theme: .day))
@@ -865,14 +872,15 @@ final class StampInkBonusTests: XCTestCase {
 
     func testDailyStampNeverCycles() throws {
         let encounter = try XCTUnwrap(makeEncounter(ink: false), "no stamp chunk")
-        let leg = try XCTUnwrap(encounter.builder.chunks[encounter.chunkIndex].legState)
+        let chunk = try XCTUnwrap(encounter.chunk)
+        let leg = try XCTUnwrap(chunk.legState)
         XCTAssertNil(leg.ink?.route)
-        let roofY = encounter.builder.chunks[encounter.chunkIndex].frame.maxY
+        let roofY = chunk.frame.maxY
         for _ in 0..<600 {
             _ = step(encounter, x: leg.anchorX - 470, y: roofY + 9, vx: 0)
         }
-        XCTAssertEqual(encounter.builder.chunks[encounter.chunkIndex].legState?.phase, .stomped)
-        XCTAssertNil(encounter.builder.chunks[encounter.chunkIndex].rootNode.childNode(withName: StampWarningVisuals.nodeName))
+        XCTAssertEqual(encounter.chunk?.legState?.phase, .stomped)
+        XCTAssertNil(encounter.chunk?.rootNode.childNode(withName: StampWarningVisuals.nodeName))
         var crushed = false
         for _ in 0..<30 where !crushed {
             crushed = step(encounter, x: leg.anchorX, y: roofY + 9, vx: 0).contains(.giantLegCrushedPlayer)

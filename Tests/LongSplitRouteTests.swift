@@ -14,7 +14,7 @@ final class LongSplitRouteTests: XCTestCase {
         builder.reset(theme: city.recommendedTheme.palette, seed: seed,
                       modifiers: RunModifiers.combine(city: city, theme: city.recommendedTheme), mode: mode)
         _ = builder.update(dt: 1/60, playerPosition: .zero, playerVelocityX: 450,
-                           isPlayerDashing: false, cameraLeftX: 0, cameraRightX: 20_000)
+                           isPlayerDashing: false, cameraLeftX: 0, cameraRightX: 24_000)
         return builder
     }
 
@@ -36,7 +36,7 @@ final class LongSplitRouteTests: XCTestCase {
     func testNineCitiesManySeedsHaveReservedContinuousLongRoutes() throws {
         var count = 0
         for city in GameCity.allCases {
-            for seed in UInt64(1)...8 {
+            for seed in UInt64(1)...12 {
                 let builder = build(city: city, seed: seed)
                 for route in longRoutes(builder) {
                     count += 1

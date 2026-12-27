@@ -82,6 +82,19 @@ public struct SteamGrate: Equatable, Sendable {
     }
 }
 
+/// Electrified live third-rail segment along L0. Touching it while grounded & unshielded shocks the runner.
+public struct ThirdRailHazard: Equatable, Sendable {
+    public let minX: CGFloat
+    public let maxX: CGFloat
+    public let baseY: CGFloat
+
+    public init(minX: CGFloat, maxX: CGFloat, baseY: CGFloat) {
+        self.minX = minX
+        self.maxX = maxX
+        self.baseY = baseY
+    }
+}
+
 /// Trackside warning signal that telegraphs the oncoming express train.
 public struct SubwaySignal: Equatable, Sendable {
     public let x: CGFloat
@@ -105,6 +118,7 @@ public enum SubwayEvent: Equatable, Sendable {
     /// Forgiving collision outcome: caller sheds an outfit/stumbles and bounces runner upward.
     case expressHitBounce(suggestedLiftY: CGFloat)
     case steamGrateBoost(velocityY: CGFloat)
+    case thirdRailShock
     case railClack
 }
 
@@ -143,6 +157,7 @@ public struct SubwaySection: Equatable, Sendable {
     public let catwalkRects: [CGRect]
     public let stationName: String
     public let steamGrates: [SteamGrate]
+    public let thirdRails: [ThirdRailHazard]
     public var cars: [SubwayCar]
     public var oncomingExpress: SubwayCar?
     public var signal: SubwaySignal
@@ -306,6 +321,23 @@ public struct SubwaySection: Equatable, Sendable {
 
         let extraWaves = clampedLength >= 1_900 ? 1 : 0
 
+        // Live electrified third-rail segments along L0 (strictly clear of portals & steam grates).
+        var thirdRails: [ThirdRailHazard] = []
+        if clampedLength >= 1_600 {
+            let railWidth: CGFloat = theme == .newYorkElevated ? 68 : 56
+            let strideX: CGFloat = theme == .newYorkElevated ? 520 : 680
+            var rx = startX + 340
+            while rx + railWidth < endX - 240 {
+                let clearOfGrates = steamGrates.allSatisfy { rx > $0.maxX + 64 || rx + railWidth < $0.minX - 64 }
+                if clearOfGrates {
+                    thirdRails.append(ThirdRailHazard(minX: rx, maxX: rx + railWidth, baseY: baseY))
+                    rx += strideX
+                } else {
+                    rx += 120
+                }
+            }
+        }
+
         return SubwaySection(
             theme: theme,
             minX: startX,
@@ -316,6 +348,7 @@ public struct SubwaySection: Equatable, Sendable {
             catwalkRects: catwalkRects,
             stationName: stationName,
             steamGrates: steamGrates,
+            thirdRails: thirdRails,
             cars: cars,
             oncomingExpress: oncomingExpress,
             signal: signal,
@@ -470,6 +503,16 @@ public struct SubwaySection: Equatable, Sendable {
             if horizontalOverlap && verticalOnL0 && grateCooldowns[index] <= 0 {
                 grateCooldowns[index] = Self.grateCooldownDuration
                 events.append(.steamGrateBoost(velocityY: grate.boostVelocityY))
+            }
+        }
+
+        // Electrified third-rail contact on L0 (real hazard — jump over or ride L1/L2!).
+        for rail in thirdRails {
+            let horizontalOverlap = runnerHitbox.maxX > rail.minX + 4 && runnerHitbox.minX < rail.maxX - 4
+            let touchingRail = runnerHitbox.minY >= baseY - 4 && runnerHitbox.minY <= baseY + 6
+            if horizontalOverlap && touchingRail {
+                events.append(.thirdRailShock)
+                break
             }
         }
 

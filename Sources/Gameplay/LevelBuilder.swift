@@ -1976,6 +1976,23 @@ public final class LevelBuilder {
                 )
                 slopeNode.zPosition = 2
                 rootNode.addChild(slopeNode)
+                if slope.profile == .ramp {
+                    let apronColor = UIColor(red: 0.24, green: 0.26, blue: 0.30, alpha: 1)
+                    let trimColor = UIColor(red: 0.92, green: 0.74, blue: 0.18, alpha: 0.95)
+                    for seam in [(slope.minX, slope.startY), (slope.maxX, slope.endY)] {
+                        let plate = SKSpriteNode(color: apronColor, size: CGSize(width: 24, height: 8))
+                        plate.anchorPoint = CGPoint(x: 0.5, y: 1)
+                        plate.position = CGPoint(x: seam.0, y: seam.1 + 1)
+                        plate.zPosition = 3.5
+                        rootNode.addChild(plate)
+
+                        let lip = SKSpriteNode(color: trimColor, size: CGSize(width: 24, height: 2))
+                        lip.anchorPoint = CGPoint(x: 0.5, y: 1)
+                        lip.position = CGPoint(x: seam.0, y: seam.1 + 1)
+                        lip.zPosition = 3.6
+                        rootNode.addChild(lip)
+                    }
+                }
             }
             if let swim = step.swimWater {
                 chunk.swimWater = swim

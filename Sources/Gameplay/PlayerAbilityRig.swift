@@ -467,31 +467,16 @@ public final class PlayerAbilityRig: SKNode {
         rushRoot.isHidden = true
     }
 
-    // 1. GROW (New York): Pixel-art golden crown crest + flowing cloth headband ribbons + stomp shockwaves.
+    // 1. GROW (New York): Clean giant scale + stomp shockwaves + slide plow (no crown or ribbons).
     private func buildGrowRig() {
         growRoot.name = NodeName.grow
         growRoot.zPosition = 0.7
 
-        growCrestSprite.texture = AbilitySpriteArt.growCrest()
-        growCrestSprite.size = CGSize(width: 15, height: 7)
-        // Anchor near the crown's lower band so it seats snugly on the runner's head top.
-        growCrestSprite.anchorPoint = CGPoint(x: 0.5, y: 0.14)
-        growCrestSprite.position = CGPoint(x: 3.5, y: 16.5)
-        growRoot.addChild(growCrestSprite)
-
-        growRibbonTop.strokeColor = Self.brass
-        growRibbonTop.lineWidth = 2.0
-        growRibbonTop.lineCap = .round
-        growRibbonTop.fillColor = .clear
-        growRibbonTop.zPosition = -0.35
-        growRoot.addChild(growRibbonTop)
-
-        growRibbonBottom.strokeColor = Self.goldBright
-        growRibbonBottom.lineWidth = 1.4
-        growRibbonBottom.lineCap = .round
-        growRibbonBottom.fillColor = .clear
-        growRibbonBottom.zPosition = -0.35
-        growRoot.addChild(growRibbonBottom)
+        // Keep .grow clean and bold: giant scale + stomp shockwaves + slide plow, no crown or ribbons.
+        growCrestSprite.texture = nil
+        growCrestSprite.isHidden = true
+        growRibbonTop.isHidden = true
+        growRibbonBottom.isHidden = true
 
         let plowPath = CGMutablePath()
         plowPath.move(to: CGPoint(x: 6, y: 6))
@@ -761,40 +746,10 @@ public final class PlayerAbilityRig: SKNode {
         parent: SKNode?,
         worldPos: CGPoint
     ) {
-        let wave = reduced ? 0 : CGFloat(sin(rigTime * 16.0))
-        let crestPos: CGPoint
-        if controller.isSliding {
-            crestPos = CGPoint(x: -7.0, y: 2.2 + wave * 0.30)
-        } else if !controller.isOnFloor {
-            if controller.velocity.y > 0 {
-                crestPos = CGPoint(x: 3.8, y: 18.0 + wave * 0.35)
-            } else {
-                crestPos = CGPoint(x: 1.8, y: 17.3 + wave * 0.35)
-            }
-        } else {
-            crestPos = CGPoint(x: 3.5, y: 16.5 + wave * 0.45)
-        }
-        growCrestSprite.position = crestPos
-        growCrestSprite.size = AbilitySpriteArt.growCrest().size()
-        growCrestSprite.setScale(1.0 + wave * 0.04)
+        growCrestSprite.isHidden = true
+        growRibbonTop.isHidden = true
+        growRibbonBottom.isHidden = true
         growPlow.isHidden = !controller.isSliding
-
-        // Flowing heroic golden cloth ribbon tails whipping behind the giant runner's crown band.
-        let rTop = CGMutablePath()
-        rTop.move(to: CGPoint(x: crestPos.x - 4, y: crestPos.y + 1.4))
-        rTop.addQuadCurve(
-            to: CGPoint(x: crestPos.x - 21 - abs(wave) * 3, y: crestPos.y + 4.0 + wave * 3.0),
-            control: CGPoint(x: crestPos.x - 12, y: crestPos.y + 0.8 - wave * 1.5)
-        )
-        growRibbonTop.path = rTop
-
-        let rBot = CGMutablePath()
-        rBot.move(to: CGPoint(x: crestPos.x - 4, y: crestPos.y + 0.2))
-        rBot.addQuadCurve(
-            to: CGPoint(x: crestPos.x - 17 - abs(wave) * 2, y: crestPos.y - 1.2 - wave * 2.5),
-            control: CGPoint(x: crestPos.x - 10, y: crestPos.y + 1.6 + wave * 1.8)
-        )
-        growRibbonBottom.path = rBot
 
         // Heavy footstep stomp shockwave ring + billowing dust clouds directly at the giant's feet.
         if controller.isOnFloor && !reduced, let parent {

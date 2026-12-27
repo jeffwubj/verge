@@ -218,4 +218,76 @@ final class TerrainIntegrationTests: XCTestCase {
         XCTAssertGreaterThanOrEqual(subwaySeen, 3, "New York should reliably spawn subway shortly after unlock by 3800m")
         XCTAssertGreaterThanOrEqual(swimSeen, 3, "New York should reliably spawn swim shortly after unlock by 3800m")
     }
+
+    func testSubwayExpressHitAndThirdRailShockAreLethalOrGuarded() {
+        // Unshielded oncoming express hit is lethal.
+        let unshieldedExpress = PlayerController()
+        unshieldedExpress.reset(at: CGPoint(x: 200, y: 110))
+        let expressDeathEvents = unshieldedExpress.applySubwayExpressHit(liftY: 160)
+        XCTAssertTrue(unshieldedExpress.isDead)
+        XCTAssertEqual(unshieldedExpress.deathReason, .wall)
+        XCTAssertFalse(expressDeathEvents.isEmpty)
+
+        // Shielded express hit absorbs, lifts safely, and respects invuln window on consecutive frame.
+        let guardedExpress = PlayerController()
+        guardedExpress.reset(at: CGPoint(x: 200, y: 110))
+        guardedExpress.setAbility(.briefcaseGuard)
+        let firstSave = guardedExpress.applySubwayExpressHit(liftY: 160)
+        let secondFrame = guardedExpress.applySubwayExpressHit(liftY: 160)
+        XCTAssertFalse(guardedExpress.isDead)
+        XCTAssertTrue(firstSave.contains(.shieldSaved))
+        XCTAssertTrue(secondFrame.isEmpty)
+        XCTAssertGreaterThanOrEqual(guardedExpress.position.y, 160)
+
+        // Unshielded live third-rail shock is lethal.
+        let unshieldedRail = PlayerController()
+        unshieldedRail.reset(at: CGPoint(x: 200, y: 110))
+        let shockEvents = unshieldedRail.applySubwayShock()
+        XCTAssertTrue(unshieldedRail.isDead)
+        XCTAssertEqual(unshieldedRail.deathReason, .wall)
+        XCTAssertFalse(shockEvents.isEmpty)
+
+        // Shielded third-rail shock pops upward and ignores immediate follow-up overlap frame.
+        let guardedRail = PlayerController()
+        guardedRail.reset(at: CGPoint(x: 200, y: 110))
+        guardedRail.setAbility(.briefcaseGuard)
+        let railSave = guardedRail.applySubwayShock()
+        let railFollowUp = guardedRail.applySubwayShock()
+        XCTAssertFalse(guardedRail.isDead)
+        XCTAssertTrue(railSave.contains(.shieldSaved))
+        XCTAssertTrue(railFollowUp.isEmpty)
+        XCTAssertGreaterThan(guardedRail.velocity.y, 0)
+    }
+
+    func testSubwayEntryRampMatchesPrecedingRoofExactly() {
+        var checked = 0
+        for city in [GameCity.newYork, .bangkok] {
+            for seed in UInt64(1)...4 {
+                let builder = build(city: city, seed: seed, mode: .endless, untilX: 64_000)
+                let chunks = builder.chunks
+                for idx in 1..<chunks.count {
+                    let chunk = chunks[idx]
+                    guard let slope = chunk.slopeSurface,
+                          slope.profile == .ramp,
+                          idx + 1 < chunks.count,
+                          chunks[idx + 1].subwaySection != nil else { continue }
+                    let prev = chunks[idx - 1]
+                    XCTAssertEqual(
+                        slope.minX,
+                        prev.frame.maxX,
+                        accuracy: 0.5,
+                        "\(city) subway entry ramp must touch preceding roof X"
+                    )
+                    XCTAssertEqual(
+                        slope.startY,
+                        prev.frame.maxY,
+                        accuracy: 0.5,
+                        "\(city) subway entry ramp startY must match preceding roof maxY exactly"
+                    )
+                    checked += 1
+                }
+            }
+        }
+        XCTAssertGreaterThan(checked, 0, "Expected to verify at least one subway entry ramp seam")
+    }
 }

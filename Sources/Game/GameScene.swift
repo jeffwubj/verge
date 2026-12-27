@@ -3141,10 +3141,20 @@ public final class GameScene: SKScene {
                     lightHaptic.impactOccurred()
                 }
             case .expressHitBounce(let suggestedLiftY):
-                let bounceEvents = controller.applySubwayBounce(liftY: suggestedLiftY)
-                handlePlayerEvents(bounceEvents)
-                quakeIntensity = max(quakeIntensity, 0.08)
+                let hitEvents = controller.applySubwayExpressHit(liftY: suggestedLiftY)
+                handlePlayerEvents(hitEvents)
+                flashAlpha = max(flashAlpha, 0.45)
+                quakeIntensity = max(quakeIntensity, 0.11)
                 mediumHaptic.impactOccurred()
+            case .thirdRailShock:
+                let shockEvents = controller.applySubwayShock()
+                if !shockEvents.isEmpty {
+                    handlePlayerEvents(shockEvents)
+                    flashAlpha = max(flashAlpha, 0.40)
+                    quakeIntensity = max(quakeIntensity, 0.09)
+                    TerrainSynth.shared.play(.steamHiss, volume: 0.9)
+                    mediumHaptic.impactOccurred()
+                }
             case .steamGrateBoost(let velocityY):
                 controller.applySteamBoost(velocityY: velocityY)
                 TerrainSynth.shared.play(.steamHiss)

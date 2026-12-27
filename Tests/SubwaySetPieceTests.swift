@@ -306,4 +306,31 @@ final class SubwaySetPieceTests: XCTestCase {
         }
         XCTAssertEqual(warningCount, 2, "Long subway theatres should telegraph 2 oncoming express waves")
     }
+
+    func testLongSubwayPlacesThirdRailsClearOfGratesAndShocksOnL0() {
+        var section = SubwaySection.build(
+            theme: .newYorkElevated,
+            startX: 1000,
+            length: 2400,
+            baseY: 60,
+            referenceSpeed: 500,
+            seed: 42
+        )
+        XCTAssertFalse(section.thirdRails.isEmpty, "Long NY subway theatres must include live third-rail hazards")
+        for rail in section.thirdRails {
+            for grate in section.steamGrates {
+                let separated = rail.minX > grate.maxX + 60 || rail.maxX < grate.minX - 60
+                XCTAssertTrue(separated, "Third rail must never overlap or crowd a steam grate")
+            }
+        }
+
+        guard let firstRail = section.thirdRails.first else { return XCTFail("Expected third rail") }
+        let groundedBox = CGRect(x: firstRail.minX + 10, y: section.baseY, width: 16, height: 32)
+        let groundedEvents = section.advance(dt: 1.0 / 60.0, runnerHitbox: groundedBox, runnerVelocityX: 0, runnerOnFloor: true)
+        XCTAssertTrue(groundedEvents.contains(.thirdRailShock), "Touching live third rail on L0 must emit .thirdRailShock")
+
+        let jumpedBox = CGRect(x: firstRail.minX + 10, y: section.baseY + 24, width: 16, height: 32)
+        let jumpedEvents = section.advance(dt: 1.0 / 60.0, runnerHitbox: jumpedBox, runnerVelocityX: 0, runnerOnFloor: false)
+        XCTAssertFalse(jumpedEvents.contains(.thirdRailShock), "Jumping over a live third rail must stay safe")
+    }
 }

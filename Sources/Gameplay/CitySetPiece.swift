@@ -902,21 +902,19 @@ enum CitySetPiecePlanner {
         finishUphill: Bool,
         rng: inout SeededRNG
     ) -> [CitySetPieceStep]? {
-        let entryTop = clampedRoofY(entrance.maxY)
-        let baseY: CGFloat = max(12, entryTop - 56)
+        // Match the preceding rooftop EXACTLY so the subway entry ramp never jumps or drops at the seam.
+        let entryTop = entrance.maxY
+        let baseY: CGFloat = max(12, min(148, entryTop - 56))
         let subwayW = floor(rng.cgFloat(in: lengthRange))
         let exitTop = clampedRoofY(finishUphill ? max(164, entryTop) : entryTop)
         let exitW = floor(rng.cgFloat(in: 280...340))
 
         var steps: [CitySetPieceStep] = []
-        // Connect seamlessly right from the city rooftop edge so there is no awkward floating gap before the station ramp.
         var cursor = entrance.maxX
 
-        if theme != .bangkokBTS {
-            let entryRampW: CGFloat = 240
-            steps.append(slopeStep(minX: cursor, maxX: cursor + entryRampW, startY: entryTop, endY: baseY, profile: .ramp))
-            cursor += entryRampW
-        }
+        let entryRampW: CGFloat = theme == .bangkokBTS ? 180 : 240
+        steps.append(slopeStep(minX: cursor, maxX: cursor + entryRampW, startY: entryTop, endY: baseY, profile: .ramp))
+        cursor += entryRampW
 
         var sub = step(.subway, .roof, x: cursor, top: baseY, width: subwayW)
         sub.subwayTheme = theme
@@ -928,8 +926,8 @@ enum CitySetPiecePlanner {
             let upW = floor(rng.cgFloat(in: 360...440))
             steps.append(slopeStep(minX: cursor, maxX: cursor + upW, startY: baseY, endY: exitTop, profile: .grandUphill))
             cursor += upW
-        } else if theme != .bangkokBTS {
-            let exitRampW: CGFloat = 240
+        } else {
+            let exitRampW: CGFloat = theme == .bangkokBTS ? 180 : 240
             steps.append(slopeStep(minX: cursor, maxX: cursor + exitRampW, startY: baseY, endY: exitTop, profile: .ramp))
             cursor += exitRampW
         }

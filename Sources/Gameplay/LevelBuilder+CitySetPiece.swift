@@ -532,6 +532,67 @@ extension LevelBuilder {
         sign.zPosition = 1.8
         rootNode.addChild(sign)
 
+        // Live electrified third-rail hazards on L0 (jump over or ride L1/L2).
+        for (railIndex, rail) in section.thirdRails.enumerated() {
+            let railWidth = max(12, rail.maxX - rail.minX)
+            let plate = SKSpriteNode(
+                color: UIColor(red: 0.14, green: 0.14, blue: 0.16, alpha: 1),
+                size: CGSize(width: railWidth, height: 6)
+            )
+            plate.anchorPoint = CGPoint(x: 0, y: 0)
+            plate.position = CGPoint(x: rail.minX, y: rail.baseY - 1)
+            plate.zPosition = 2.2
+            rootNode.addChild(plate)
+
+            let stripeCount = max(3, Int(railWidth / 10))
+            let stripeW = railWidth / CGFloat(stripeCount)
+            for s in 0..<stripeCount {
+                let isYellow = s.isMultiple(of: 2)
+                let stripe = SKSpriteNode(
+                    color: isYellow
+                        ? UIColor(red: 0.98, green: 0.80, blue: 0.12, alpha: 1)
+                        : UIColor(red: 0.10, green: 0.10, blue: 0.12, alpha: 1),
+                    size: CGSize(width: stripeW, height: 3)
+                )
+                stripe.anchorPoint = CGPoint(x: 0, y: 0)
+                stripe.position = CGPoint(x: rail.minX + CGFloat(s) * stripeW, y: rail.baseY + 2)
+                stripe.zPosition = 2.3
+                rootNode.addChild(stripe)
+            }
+
+            let railGlow = SKSpriteNode(
+                color: UIColor(red: 0.42, green: 0.90, blue: 1.0, alpha: 0.34),
+                size: CGSize(width: railWidth + 4, height: 10)
+            )
+            railGlow.anchorPoint = CGPoint(x: 0, y: 0)
+            railGlow.position = CGPoint(x: rail.minX - 2, y: rail.baseY)
+            railGlow.zPosition = 2.35
+            railGlow.run(SKAction.repeatForever(SKAction.sequence([
+                SKAction.fadeAlpha(to: 0.58, duration: 0.16),
+                SKAction.fadeAlpha(to: 0.16, duration: 0.22)
+            ])))
+            rootNode.addChild(railGlow)
+
+            for sparkIdx in 0..<2 {
+                let arc = SKSpriteNode(
+                    color: UIColor(red: 0.78, green: 0.97, blue: 1.0, alpha: 0.95),
+                    size: CGSize(width: 2, height: 9)
+                )
+                let frac = sparkIdx == 0 ? 0.28 : 0.72
+                arc.position = CGPoint(x: rail.minX + railWidth * frac, y: rail.baseY + 8)
+                arc.zRotation = sparkIdx == 0 ? 0.38 : -0.34
+                arc.zPosition = 2.45
+                arc.run(SKAction.repeatForever(SKAction.sequence([
+                    SKAction.wait(forDuration: 0.08 * Double((railIndex + sparkIdx) % 3)),
+                    SKAction.fadeAlpha(to: 1.0, duration: 0.05),
+                    SKAction.fadeAlpha(to: 0.08, duration: 0.07),
+                    SKAction.fadeAlpha(to: 0.92, duration: 0.04),
+                    SKAction.fadeAlpha(to: 0.0, duration: 0.18)
+                ])))
+                rootNode.addChild(arc)
+            }
+        }
+
         // Steam grates on L0.
         for grate in section.steamGrates {
             let grateNode = TerrainArtGenerator.makeSteamGrateNode(width: grate.maxX - grate.minX)

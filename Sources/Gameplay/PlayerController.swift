@@ -213,6 +213,53 @@ public final class PlayerController {
         airJumpsRemaining = max(airJumpsRemaining, 1)
     }
 
+    /// Lethal oncoming express train impact in the subway: shield or briefcase guard saves & lifts;
+    /// otherwise the runner is struck and the run ends.
+    public func applySubwayExpressHit(liftY: CGFloat) -> [PlayerEvent] {
+        guard !isDead, !isFlying else { return [] }
+        if shieldInvulnTimer > 0 || shedInvulnTimer > 0 {
+            position.y = max(position.y, liftY + size.height * 0.5)
+            velocity.y = max(velocity.y, 260)
+            return []
+        }
+        if shieldCharges > 0 || activeAbility?.blocksHits == true || abilityGuardCharges > 0 {
+            lastGuardWasAbility = shieldCharges == 0
+            if shieldCharges > 0 {
+                shieldCharges -= 1
+            } else if activeAbility?.blocksHits != true {
+                abilityGuardCharges -= 1
+            }
+            shieldInvulnTimer = 0.85
+            position.y = max(position.y, liftY + size.height * 0.5)
+            velocity.y = max(velocity.y, 320)
+            isOnFloor = false
+            airJumpsRemaining = max(airJumpsRemaining, 1)
+            return [.shieldSaved]
+        }
+        return kill(reason: .wall)
+    }
+
+    /// Lethal live third-rail shock on L0: shield or briefcase guard absorbs & pops upward;
+    /// otherwise the runner is electrocuted and the run ends.
+    public func applySubwayShock() -> [PlayerEvent] {
+        guard !isDead, !isFlying else { return [] }
+        if shieldInvulnTimer > 0 || shedInvulnTimer > 0 { return [] }
+        if shieldCharges > 0 || activeAbility?.blocksHits == true || abilityGuardCharges > 0 {
+            lastGuardWasAbility = shieldCharges == 0
+            if shieldCharges > 0 {
+                shieldCharges -= 1
+            } else if activeAbility?.blocksHits != true {
+                abilityGuardCharges -= 1
+            }
+            shieldInvulnTimer = 0.85
+            velocity.y = max(velocity.y, 320)
+            isOnFloor = false
+            airJumpsRemaining = max(airJumpsRemaining, 1)
+            return [.shieldSaved]
+        }
+        return kill(reason: .wall)
+    }
+
     /// Launches from a city route prop; the usual collision and abyss rules still apply.
     public func launchCityRoute(vertical: CGFloat, horizontalBoost: CGFloat, glide: TimeInterval) {
         guard !isDead, !isFlying else { return }

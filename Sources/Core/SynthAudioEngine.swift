@@ -213,7 +213,8 @@ public final class SynthAudioEngine {
         let clampedVol = max(0, min(volume, 1))
         let duration = Double(buffer.frameLength) / Self.sampleRate
         voiceBusyUntil[index] = CACurrentMediaTime() + duration
-        Self.sfxQueue.async {
+        Self.sfxQueue.async { [weak engine = self.engine] in
+            guard let engine, engine.isRunning, voice.engine === engine else { return }
             voice.stop()
             voice.volume = clampedVol
             voice.scheduleBuffer(buffer, at: nil, options: [], completionHandler: nil)

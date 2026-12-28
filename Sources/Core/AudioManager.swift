@@ -366,7 +366,8 @@ public final class AudioManager {
         // 21.3ms render quantum lock can never stall gameplay frames on landing or impact.
         let player = voice.player
         let speed = voice.speed
-        Self.sfxQueue.async {
+        Self.sfxQueue.async { [weak engine = self.engine] in
+            guard let engine, engine.isRunning, player.engine === engine else { return }
             player.stop()
             speed.rate = clampedRate
             player.volume = clampedVol

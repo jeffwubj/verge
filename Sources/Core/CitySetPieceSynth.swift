@@ -96,7 +96,8 @@ public final class CitySetPieceSynth {
         guard prepare(), let buffer = nextBuffer(for: cue), !voices.isEmpty else { return }
         let voice = voices.first(where: { !$0.isPlaying }) ?? voices[0]
         let clampedVol = max(0, min(volume, 1))
-        Self.sfxQueue.async {
+        Self.sfxQueue.async { [weak engine = self.engine] in
+            guard let engine, engine.isRunning, voice.engine === engine else { return }
             voice.stop()
             voice.volume = clampedVol
             voice.scheduleBuffer(buffer, at: nil, options: [], completionHandler: nil)

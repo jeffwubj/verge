@@ -16,6 +16,63 @@ public enum ArtStyle: String, CaseIterable, Identifiable, Sendable {
     /// Currently active art style, read by procedural art builders and parallax layers.
     @MainActor public static var current: ArtStyle = loadSaved()
 
+    /// Pre-warms procedural textures for the active `ArtStyle` during the splash screen
+    /// so Run #1 never compiles cardstock/skyline/facade textures mid-frame.
+    @MainActor
+    public static func prewarmActiveStyle(theme: ThemePalette, city: GameCity) {
+        var texturesToUpload: [SKTexture] = []
+        switch current {
+        case .classic:
+            break
+        case .diorama:
+            _ = DioramaPapercraftArt.paperGrainImage()
+            texturesToUpload.append(DioramaPapercraftArt.sunTexture())
+            texturesToUpload.append(contentsOf: DioramaPapercraftArt.cloudTextures())
+            texturesToUpload.append(DioramaPapercraftArt.contactShadowTexture())
+            texturesToUpload.append(DioramaPapercraftArt.paperTreeTexture())
+            texturesToUpload.append(DioramaPapercraftArt.waterTowerTexture())
+            // Warm common building facade buckets so Run #1 landings never miss cache.
+            for w in [192, 256, 320, 384] {
+                let dummy = CGRect(x: 0, y: 0, width: w, height: 192)
+                _ = DioramaPapercraftArt.buildFacadeNode(frame: dummy, wallType: 0, windowType: 0, isCracked: false, isHallway: false, theme: theme)
+                _ = DioramaPapercraftArt.buildFacadeNode(frame: dummy, wallType: 1, windowType: 1, isCracked: false, isHallway: false, theme: theme)
+            }
+        case .lightbox:
+            let lp = LightboxPaperRenderer.LayerPalette.from(theme: theme)
+            let r = LightboxPaperRenderer.shared
+            texturesToUpload.append(r.skyTexture(palette: lp))
+            texturesToUpload.append(r.orbTexture(palette: lp))
+            texturesToUpload.append(r.horizonBacklightTexture(palette: lp))
+            texturesToUpload.append(r.cloudLayerTexture(palette: lp, front: false))
+            texturesToUpload.append(r.cloudLayerTexture(palette: lp, front: true))
+            texturesToUpload.append(r.farSkylineTexture(palette: lp))
+            texturesToUpload.append(r.midSkylineTexture(palette: lp))
+            texturesToUpload.append(r.nearSkylineTexture(palette: lp))
+            texturesToUpload.append(r.waterTowerTexture(palette: lp))
+            for w in [192, 256, 320, 384] {
+                for b in 0..<3 {
+                    texturesToUpload.append(r.rooftopFacadeTexture(palette: lp, width: CGFloat(w), height: 192, seed: UInt64(b)))
+                }
+            }
+        case .cardboard:
+            let isNight = (theme.weatherKind == .neon)
+            texturesToUpload.append(CardboardCraftArt.skyPaperBackdropTexture(size: CGSize(width: 960, height: 480), weatherKind: theme.weatherKind))
+            for seed: UInt64 in [11, 22, 33, 44] {
+                texturesToUpload.append(CardboardCraftArt.cottonCloudTexture(seed: seed))
+            }
+            texturesToUpload.append(CardboardCraftArt.skylineTexture(size: CGSize(width: 560, height: 150), layer: 0, city: city, seed: 101, isNight: isNight))
+            texturesToUpload.append(CardboardCraftArt.skylineTexture(size: CGSize(width: 540, height: 220), layer: 1, city: city, seed: 202, isNight: isNight))
+            for w in [192, 256, 320, 384] {
+                for b: UInt64 in 0..<3 {
+                    texturesToUpload.append(CardboardCraftArt.buildingFacadeTexture(size: CGSize(width: w, height: 192), seed: b, isHallway: false, isCracked: false, isNight: isNight))
+                }
+            }
+        }
+        if !texturesToUpload.isEmpty {
+            SKTexture.preload(texturesToUpload) { }
+        }
+    }
+
     public static func loadSaved() -> ArtStyle {
         #if DEBUG
         for arg in ProcessInfo.processInfo.arguments {

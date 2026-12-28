@@ -1340,6 +1340,24 @@ public final class PlayerNode: SKNode {
         SKTexture.preload([cachedJumpRingTexture]) { }
     }
 
+    /// Synchronously builds and GPU-preloads all 5 outfit stages (0...4) for the active art style
+    /// during the splash screen so Run #1 obstacle impacts never stall on stage generation.
+    public func prewarmAllOutfitStagesForSplash() {
+        prewarmToken &+= 1
+        var allTextures: [SKTexture] = []
+        for stage in 0...4 {
+            if stageFrames[stage] == nil {
+                stageFrames[stage] = buildStageFrames(stage: stage)
+            }
+            if let list = stageFrames[stage] {
+                allTextures.append(contentsOf: list)
+            }
+        }
+        if !allTextures.isEmpty {
+            SKTexture.preload(allTextures) { }
+        }
+    }
+
     public func spawnJumpRing(at position: CGPoint, in parent: SKNode, color: UIColor) {
         let ring = SKSpriteNode(texture: Self.cachedJumpRingTexture, size: CGSize(width: 20, height: 20))
         ring.color = color

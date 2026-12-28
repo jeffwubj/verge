@@ -519,6 +519,10 @@ public final class GameScene: SKScene {
         TerrainSynth.shared.prepare()
         AssetManifest.shared.prewarmGameplayTextures()
         PlayerNode.prewarmEffects()
+        // Pre-build and GPU-upload all active art-style textures and every player outfit stage
+        // during the splash screen so Run #1 feels identically smooth to Run #2.
+        ArtStyle.prewarmActiveStyle(theme: hud.selectedTheme.palette, city: hud.selectedCity)
+        playerNode.prewarmAllOutfitStagesForSplash()
         // Pre-upload hot Run #1 textures to Metal GPU memory and wake the Taptic Engine
         // behind the studio splash screen so the very first landing and impact never stall.
         lightHaptic.prepare()
